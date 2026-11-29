@@ -2,7 +2,10 @@
 # goalforge-status.sh — read-only tree printer: feature → WPs → tasks.
 #
 # Usage:
-#   goalforge-status.sh [--feature <slug>] [--json] [<plans-dir>]
+#   goalforge-status.sh [--feature <slug>] [--json] [<plans-dir>|<feature-dir>]
+#
+# A feature dir (overview.md plus wp-*/ subdirs) resolves to its parent plans
+# dir with --feature defaulting to the dir name. A WP dir exits 2.
 #
 # Prints a status-annotated tree of the plans directory by reading
 # frontmatter `status:` fields. Replaces gsd-stats and folder-ls.
@@ -49,6 +52,21 @@ PLANS_DIR=$(python3 -c "import os,sys; print(os.path.abspath(sys.argv[1]))" "$PL
 if [ ! -d "$PLANS_DIR" ]; then
     echo "ERROR: plans dir not found: $PLANS_DIR" >&2
     exit 1
+fi
+
+# Path-arg auto-resolve. A dir holding overview.md is a feature dir when it has
+# wp-* subdirs (print that feature only), and a WP dir when its own name is
+# wp-NN-* (not a valid target: there is no tree below a WP).
+if [[ -f "$PLANS_DIR/overview.md" ]]; then
+    _base="$(basename "$PLANS_DIR")"
+    if [[ "$_base" =~ ^wp-[0-9]+ ]]; then
+        echo "ERROR: $PLANS_DIR is a WP dir — pass the plans root or feature dir" >&2
+        exit 2
+    fi
+    if compgen -G "$PLANS_DIR/wp-[0-9]*/" >/dev/null; then
+        FEATURE_FILTER="${FEATURE_FILTER:-$_base}"
+        PLANS_DIR="$(dirname "$PLANS_DIR")"
+    fi
 fi
 
 python3 - "$PLANS_DIR" "$FEATURE_FILTER" "$JSON_OUT" <<'PYEOF'

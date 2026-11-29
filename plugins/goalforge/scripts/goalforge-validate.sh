@@ -1175,6 +1175,30 @@ for _arch_name in ARCHIVE_DIRS:
         if _aslug and _aslug not in name_index:
             name_index[_aslug] = (_entry, {'status': 'completed'})
 
+# ── Sibling-WP resolution for a WP-scoped scan ──────────────────────────────
+# When the walked root is a single WP dir (plans/<feature>/wp-NN-*/ holding an
+# overview.md), sibling WPs are outside the walk, so a depends_on on a sibling
+# would falsely report "target not found". Add each sibling wp-* overview's
+# name + frontmatter to name_index for LOOKUP ONLY (never to all_files, so
+# siblings are not field-validated). Walked entries take precedence.
+_WP_DIR_RE = re.compile(r'^wp-\d+')
+if (plans_dir / 'overview.md').is_file() and _WP_DIR_RE.match(plans_dir.resolve().name):
+    _feat_dir = plans_dir.resolve().parent
+    for _sib in sorted(_feat_dir.iterdir()):
+        if not _sib.is_dir() or not _WP_DIR_RE.match(_sib.name):
+            continue
+        if _sib == plans_dir.resolve():
+            continue
+        _sov = _sib / 'overview.md'
+        if not _sov.is_file():
+            continue
+        _sfm, _ = parse_frontmatter(_sov)
+        if not _sfm or isinstance(_sfm, _YamlBroken):
+            continue
+        _sslug = str(_sfm.get('name', '') or '')
+        if _sslug and _sslug not in name_index:
+            name_index[_sslug] = (_sov, _sfm)
+
 # ── Projection mode: --list-status <enum> ────────────────────────────────────
 # Emit feature-level slugs whose feature status == <enum>, one per line, exit 0.
 # Pure projection: no validation, no integrity output. _archived/ is already

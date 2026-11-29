@@ -34,7 +34,7 @@ The stage writes one proposal dir and never touches `spec.md`:
 
 That is `respec/<YYYY-MM-DD>-<slug>/proposed-spec.md` under the feature dir.
 Each goal facet the revision changes gets a row in the proposal's own
-`## Goal Changelog` (add the H2 when absent), written by the one changelog
+`## Goal Changelog` (the writer creates the H2 when absent), written by the one changelog
 writer:
 
 ```bash
