@@ -342,10 +342,26 @@ N_NOBREAK="$(grep -c . <<<"$OUT_NOBREAK")"
     || bad "head backstop is not capping: $N_NOBREAK lines with the break removed"
 
 # (iv) V1 sabotage: a hook that falls through an explicit-but-missing root
-OUT_FT="$(run_hook_on "$STUBDIR/fallthrough.sh" "$WORK/no-such-plans-root" "$HANDOFFS")"
-[ -n "$OUT_FT" ] \
-    && ok "sabotage caught: fall-through on a missing explicit root reads another tree" \
-    || bad "sabotage NOT caught: fall-through stub printed nothing (assertion may be vacuous)"
+# Runs in its own seeded repo and HOME under $WORK so the result does not
+# depend on the caller's cwd or ambient plans tree (R27). The seeded repo is
+# the first fall-through candidate; the HOME export only isolates the caller's.
+mkdir -p "$WORK/ft-repo/plans" "$WORK/home"
+cp -r "$WORK/fixture/plans-root/." "$WORK/ft-repo/plans/"   # hermetic-seed
+git init -q "$WORK/ft-repo"   # hermetic-seed
+ft_run() { # <hook or stub>: missing explicit root, cwd = the seeded repo
+    ( cd "$WORK/ft-repo" || exit 1
+      export HOME="$WORK/home"   # hermetic-home
+      run_hook_on "$1" "$WORK/no-such-plans-root" "$WORK/empty" )
+}
+OUT_FT="$(ft_run "$STUBDIR/fallthrough.sh")"
+case "$OUT_FT" in *"feat-alpha: wp-02 [ready]"*)
+        ok "sabotage caught: fall-through reads the seeded repo (feat-alpha: wp-02 [ready])" ;;
+    *)  bad "sabotage NOT caught: fall-through stub did not print the seeded feature: '$OUT_FT'" ;; esac
+# control: the real hook must stay silent on the same inputs
+OUT_CTRL="$(ft_run "$HOOK")"; rc=$?
+{ [ "$rc" -eq 0 ] && [ -z "$OUT_CTRL" ]; } \
+    && ok "control: real hook on a missing explicit root stays silent in the seeded repo" \
+    || bad "control: real hook exit $rc out='$OUT_CTRL'"
 
 # (v) V4 sabotage: a hook that does not skip completed features
 OUT_NOSKIP="$(run_hook_on "$STUBDIR/noskip.sh" "$V4" "$WORK/empty")"
