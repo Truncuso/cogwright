@@ -3,7 +3,7 @@ name: verify
 description: "goalforge-internal — use entry commands; do not auto-trigger Verify a work package at `status: implemented`: gate A deterministic (lint, typecheck, verification.command, diff ⊆ owned_files), gate B one fresh-context review of the WP diff, gate C goal judge plus one second opinion. Advances `implemented → verified` — the sole authority for that edge. TRIGGER: /verify <wp-path>, or when the chain reaches the verify step."
 metadata:
   skill-kind: preference
-  version: 3.1.0
+  version: 3.1.1
 ---
 
 # goalforge-verify
@@ -49,12 +49,12 @@ Gates A, B and C all re-run after any return to `implemented` (gate A BLOCK or g
 ## Gate A — deterministic
 
 1. Repo lint and type-check, whole-repo, once: run the repo-declared command(s) (CLAUDE.md, Makefile, manifest). Any not declared: `gate.result` `warn`, `reason: none-declared`, and continue (steps 2-3 still run); if only one of lint/type-check is declared, run it and record the other `none-declared`.
-2. The WP's `goal.verification.command`, exactly as written.
+2. The WP's `goal.verification.command`, exactly as written, then each sibling WP's
+   command whose oracle reads a path this diff touches (all if unsure).
 3. **Boundary check:** every path in the cumulative diff is inside the WP's
    `owned_files:`. A path outside it BLOCKS — the WP wrote where it does not own.
-   **Exemption:** `plugins/goalforge/` is a generated artifact regenerated at
-   commit time (spec C5); paths under `plugins/goalforge/` never BLOCK and
-   appear in no `owned_files:`.
+   **Exemption:** `plugins/goalforge/` is generated at commit time (spec C5);
+   paths under `plugins/goalforge/` never BLOCK and appear in no `owned_files:`.
 
 Any failure BLOCKs: record it in `<wp>/findings.md` and send the WP back to
 `executing` with a `--reason`. B and C do not run on a red gate A.
