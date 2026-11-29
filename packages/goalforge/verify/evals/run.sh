@@ -60,6 +60,7 @@ check "gate A: no declared lint command records none-declared, never a silent pa
 check "gate A: goal.verification.command exactly as written" "The WP's \`goal.verification.command\`, exactly as written"
 check "gate A: boundary check — diff paths inside owned_files, else BLOCK" "every path in the cumulative diff is inside the WP's"
 check "gate A failure sends the WP back to executing" "send the WP back to"
+check "gate A: runs sibling WP verification commands whose oracles read touched paths" "each sibling WP's"
 check "gate A boundary check exempts the generated plugins/goalforge/ artifact" "paths under \`plugins/goalforge/\` never BLOCK"
 
 # Gate B
