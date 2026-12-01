@@ -21,6 +21,12 @@ for s in status validate; do
     || chk "$s: workbench layout (rc=$RC out=$OUT)" fail
 done
 
+# --quiet (session-end hook contract): one-line summary, always exit 0
+OUT="$(cd "$WORK/wb" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-validate.sh" --quiet 2>&1)"; RC=$?
+{ [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l)" -eq 1 ] && echo "$OUT" | grep -q 'SDD_PLANS_DIR'; } \
+  && chk "validate --quiet: workbench layout -> exit 0, one line" pass \
+  || chk "validate --quiet: workbench layout (rc=$RC out=$OUT)" fail
+
 # the override still works
 OUT="$(cd "$WORK/wb" && SDD_PLANS_DIR="$WORK/wb" HOME="$WORK/home" bash "$SCRIPTS/goalforge-status.sh" 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'feat'; } \

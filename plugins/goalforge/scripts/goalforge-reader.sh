@@ -148,7 +148,7 @@ def resolve_slug(root: Path) -> str:
     if slug:
         return slug
     warn_once("no reader slug (GOALFORGE_READER / goalforge.yaml / "
-              "git user.email all unset); profile disabled for this run")
+              "git user.email all unset or unusable); profile disabled for this run")
     return ANON
 
 
