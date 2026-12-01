@@ -234,9 +234,9 @@ the exit-2 fail-close above names the file and the token. Fix it and re-run.
 **Claim** — stamp `claimed_by` + `claimed_at` (`YYYY-MM-DD`, never a full ISO
 stamp) **only**. Status stays `open` (no `claimed` status value). Claiming is
 **MANDATORY before dispatch or resolve** — never dispatch or resolve an
-unclaimed ticket; the stamp is the only signal another session has that the
-ticket is live work, so working one unclaimed invites a concurrent dispatch over
-the same decision.
+unclaimed ticket (except the gated-repository case in Gotchas); the stamp is the
+only signal another session has that the ticket is live work, so working one
+unclaimed invites a concurrent dispatch over the same decision.
 
 **Dispatch** per the ticket's `ticket_type` (mode is a pure derivation of type,
 NOT stored — except the one `task` override). Consult the map's `## Notes`
@@ -358,14 +358,14 @@ which point the map is simply `working` again (no status unwind needed).
 
 - **An uncommitted claim is invisible to parallel sessions.** A stamp in your
   working tree protects nothing until it reaches shared git state (live failure
-  2026-08-20: base-map ticket-41 resolved by one session while another, holding
-  only a local claim, dispatched a duplicate research agent). On concurrent maps, COMMIT the claim stamp immediately after claiming (not
-  batched into the end-of-session commit); before claiming, re-read the ticket
-  and check `git log` freshness (a parallel resolution may postdate your frontier).
-  **Gated-repository exception** (only when every write and commit waits for the
-  user, so the ticket may not exist on disk yet): research MAY be dispatched
-  against a staged, unwritten ticket; write `claimed_by` / `claimed_at` with the
-  ticket at approval time and record the staging session id in the findings.
+  2026-08-20: ticket-41 resolved in one session while another, holding only a
+  local claim, dispatched a duplicate agent). On concurrent maps, COMMIT the
+  claim stamp immediately after claiming; immediately before claiming, re-read
+  the ticket and check `git log` (a same-day parallel resolution may postdate
+  your frontier). **Gated-repository exception** (only when every write and
+  commit waits for the user, so the ticket may not be on disk yet): research MAY
+  be dispatched against a staged, unwritten ticket; write `claimed_by` /
+  `claimed_at` at approval time, record the staging session id in the findings.
 
 - **A stale claim is not a free ticket.** `claimed_by` + `claimed_at` are
   stamp-only and the ticket status stays `open`, so a claimed ticket is excluded

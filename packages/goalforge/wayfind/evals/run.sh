@@ -791,10 +791,16 @@ claim_lc="$(lc "$(section '**Claim** —' '**Dispatch** per')")"
 if contains "$claim_lc" 'mandatory before dispatch or resolve'; then pass "$name"
 else fail "$name" "work-flow Claim slice does not state that claiming is MANDATORY before dispatch or resolve"; fi
 
+# The normative Claim step must point at the Gotchas exception, so a reader of
+# the Claim step alone does not contradict it.
+name=doc-claim-step-points-to-gated-exception
+if contains "$claim_lc" 'gated-repository case in gotchas'; then pass "$name"
+else fail "$name" "Claim step does not reference the gated-repository exception in Gotchas"; fi
+
 # Gated-repository exception (Gotchas): sanctioned, with its precondition, while
 # the default commit-the-claim-at-once rule stays. Sliced to the first Gotcha.
 name=doc-claim-gated-exception
-gated_lc="$(lc "$(section 'An uncommitted claim is invisible' 'A stale claim is not a free ticket')")"
+gated_lc="$(lc "$(section 'An uncommitted claim is invisible' 'A stale claim is not a free ticket')" | tr '\n' ' ' | tr -s ' ')"
 missing=""
 contains "$gated_lc" 'gated-repository exception'            || missing="$missing exception"
 contains "$gated_lc" 'every write and commit waits'           || missing="$missing precondition"
@@ -802,6 +808,8 @@ contains "$gated_lc" 'staged, unwritten ticket'               || missing="$missi
 contains "$gated_lc" 'at approval time'                       || missing="$missing approval-time"
 contains "$gated_lc" 'staging session id'                     || missing="$missing session-id"
 contains "$gated_lc" 'commit the claim stamp immediately'     || missing="$missing default-rule"
+contains "$gated_lc" 'immediately before claiming'          || missing="$missing immediately-cue"
+contains "$gated_lc" 'same-day parallel resolution'         || missing="$missing same-day-cue"
 if [ -z "$missing" ]; then pass "$name"; else fail "$name" "missing:$missing"; fi
 
 # Cross-surface NN-width consistency. The rule is pinned ONCE as an AUTHORING
