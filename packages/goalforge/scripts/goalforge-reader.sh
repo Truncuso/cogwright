@@ -13,7 +13,12 @@
 #   goalforge-reader.sh --seen    [--repo <dir>]      # one seen id per line
 #
 # Exit codes:
-#   0  resolved (or anonymous: exactly one WARN on stderr, no profile path)
+#   0  resolved (or anonymous: exactly one WARN on stderr, no profile path;
+#      --slug is the exception, see 3)
+#   3  --slug only: no reader profile configured (no env/yaml, and git
+#      user.email is unset or a template placeholder). stderr says how to
+#      configure; no slug is printed. Callers that can run without a profile
+#      treat 3 as "anonymous".
 #   2  REFUSED — an asserted slug that is not `^[a-z0-9][a-z0-9._-]*$`, or a
 #      resolved profile path outside `<repo>/.memory/user/`. Nothing is read or
 #      written and no profile path is emitted.
@@ -27,6 +32,9 @@ import sys
 from pathlib import Path
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+# Template values people leave in git config; never a real reader.
+PLACEHOLDER_LOCALS = {"your.email", "your-email", "your_email", "youremail",
+                      "you", "user", "username", "name", "email"}
 PROFILE_NAME = "goalforge-communication-profile.md"
 ANON = "anonymous"
 
@@ -106,6 +114,8 @@ def from_email(root: Path):
     if "@" not in email:
         return None
     local = email.split("@", 1)[0].strip().lower()
+    if local in PLACEHOLDER_LOCALS:
+        return None
     return local if SLUG_RE.match(local) else None
 
 
@@ -178,6 +188,13 @@ def main() -> int:
     slug = resolve_slug(root)
 
     if "--slug" in argv:
+        if slug == ANON:
+            print("goalforge-reader: no reader profile configured. Set "
+                  "GOALFORGE_READER=<slug>, add 'reader: <slug>' to "
+                  "<repo>/goalforge.yaml, or set a real git user.email "
+                  "(placeholders like your.email@... are ignored).",
+                  file=sys.stderr)
+            return 3
         print(slug)
         return 0
 

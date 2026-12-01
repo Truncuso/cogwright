@@ -82,6 +82,8 @@ def reader_call(*flags) -> str:
         res = subprocess.run(cmd, capture_output=True, text=True)
     except OSError:
         return ""
+    if res.returncode == 3 and "--slug" in flags:
+        return ""  # no reader configured: render as anonymous (never blocks)
     if res.returncode != 0:
         # A refused slug is the reader's own hard error; surface it verbatim.
         sys.stderr.write(res.stderr)

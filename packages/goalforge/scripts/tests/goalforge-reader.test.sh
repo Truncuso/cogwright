@@ -74,9 +74,22 @@ mkdir -p "$R3/feature"
 ERRF="$WORK/warn.err"
 OUT="$(run_reader "$R3" X=1 -- --slug --feature-dir "$R3/feature" 2>"$ERRF")"; RC=$?
 WARNS="$(grep -c 'WARN' "$ERRF" || true)"
-{ [ "$RC" -eq 0 ] && [ "$OUT" = "anonymous" ] && [ "$WARNS" -eq 1 ]; } \
-  && chk "rung 4: anonymous prints exactly one WARN and exits 0" pass \
-  || chk "rung 4: anonymous (rc=$RC slug='$OUT' warns=$WARNS)" fail
+{ [ "$RC" -eq 3 ] && [ -z "$OUT" ] && [ "$WARNS" -eq 1 ] \
+  && grep -q 'no reader profile configured' "$ERRF" \
+  && grep -q 'GOALFORGE_READER' "$ERRF"; } \
+  && chk "rung 4: --slug with nothing configured prints one WARN, no slug, exit 3 + how to configure" pass \
+  || chk "rung 4: --slug unconfigured (rc=$RC slug='$OUT' warns=$WARNS)" fail
+# non-slug modes still degrade to anonymous (exit 0, no path)
+run_reader "$R3" X=1 -- --seen >/dev/null 2>&1 \
+  && chk "rung 4: --seen stays exit 0 when anonymous" pass \
+  || chk "rung 4: --seen stays exit 0 when anonymous" fail
+# placeholder git email (template value) is NOT a reader
+R3P="$(mkrepo)"
+git -C "$R3P" config user.email "your.email@example.com"
+OUT="$(run_reader "$R3P" X=1 -- --slug 2>"$WORK/ph.err")"; RC=$?
+{ [ "$RC" -eq 3 ] && [ -z "$OUT" ] && grep -q 'no reader profile configured' "$WORK/ph.err"; } \
+  && chk "placeholder git email your.email@ fails loudly, never emits 'your.email'" pass \
+  || chk "placeholder git email (rc=$RC slug='$OUT')" fail
 # and the WARN is once per feature, not once per call
 run_reader "$R3" X=1 -- --slug --feature-dir "$R3/feature" 2>"$WORK/warn2.err" >/dev/null
 [ "$(grep -c 'WARN' "$WORK/warn2.err" || true)" -eq 0 ] \
