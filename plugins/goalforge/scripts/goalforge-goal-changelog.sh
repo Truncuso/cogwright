@@ -6,7 +6,8 @@
 #   goalforge-goal-changelog.sh --self-test
 #
 # Appends one versioned row to the `## Goal Changelog` section of
-# `<wp-path>/overview.md`, using the task-01 row schema:
+# `<wp-path>/overview.md` (the section is created at EOF, with a stderr note,
+# when absent), using the task-01 row schema:
 #   - v<N> <date> facet=<facet> <old>→<new>; reason: <text>
 # `<N>` is monotonic (highest existing v<N> + 1; first row = v1). `<date>` is
 # today in UTC (YYYY-MM-DD). `<facet>` ∈
@@ -59,8 +60,12 @@ for i, ln in enumerate(lines):
     if re.match(r"^##\s+Goal Changelog\s*$", ln):
         hdr = i; break
 if hdr is None:
-    sys.stderr.write("ERROR: no '## Goal Changelog' section in %s\n" % overview)
-    sys.exit(1)
+    # Auto-create the section at EOF (the file itself must already exist).
+    while lines and lines[-1] == "":
+        lines.pop()
+    lines += ["", "## Goal Changelog", ""]
+    hdr = len(lines) - 2
+    sys.stderr.write("note: created section '## Goal Changelog' in %s\n" % overview)
 
 # The section runs from hdr+1 to the next "## " heading (or EOF).
 sec_end = len(lines)
@@ -189,6 +194,19 @@ EOF
         ok "idempotent-reappend-noop"
     else
         no "idempotent-reappend-noop"
+    fi
+
+    # (d) a file without the section gets exactly one header and the v1 row
+    local wp2="$_ST_TMP/wp-02-y" n_hdr
+    mkdir -p "$wp2"
+    printf -- '---\nname: wp-02-y\nstatus: ready\n---\n\n# no changelog yet\n' > "$wp2/overview.md"
+    bash "$SELF" append "$wp2" outcome "old-A" "new-B" --reason "r1" >/dev/null 2>&1 || true
+    n_hdr="$(grep -Ec '^## Goal Changelog$' "$wp2/overview.md" || true)"
+    if [[ "$n_hdr" -eq 1 ]] \
+       && grep -Eq '^- v1 [0-9]{4}-[0-9]{2}-[0-9]{2} facet=outcome old-A→new-B; reason: r1$' "$wp2/overview.md"; then
+        ok "missing-section-auto-created"
+    else
+        no "missing-section-auto-created"
     fi
 
     echo ""

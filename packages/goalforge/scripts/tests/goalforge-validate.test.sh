@@ -362,6 +362,27 @@ doc_present_re "schema.md register gate note: absent is an ERROR at schema_versi
 doc_present_re "template carries a judge comment line with {artifact, rubric, block_on}" \
     '^ *#.*judge.*\{artifact, rubric, block_on\}' "$TEMPLATE_MD"
 
+# ── I4: WP-dir scan resolves sibling depends_on targets ─────────────────────
+# Validating one WP dir must not report a sibling WP dep as "target not found";
+# an unknown slug must still error.
+I4="$ROOT/i4"
+mkfeature "$I4" f
+mkwp "$I4" f wp-01-a ready '[]'
+mkwp "$I4" f wp-02-b spec '[wp-01-a]'
+mkwp "$I4" f wp-03-c spec '[wp-99]'
+out="$(bash "$VALIDATE" --show "$I4/f/wp-02-b" 2>&1)"; rc=$?
+if [[ $rc -eq 0 ]] && echo "$out" | grep -q 'overview.md' && ! echo "$out" | grep -qE '^ERROR|target not found'; then
+    ok "wp-dir-scan-resolves-sibling-dep"
+else
+    bad "wp-dir-scan-resolves-sibling-dep"; echo "$out" | sed 's/^/        /'
+fi
+out="$(bash "$VALIDATE" --show "$I4/f/wp-03-c" 2>&1)"
+if echo "$out" | grep -q '`depends_on: wp-99` — target not found'; then
+    ok "wp-dir-scan-unknown-dep-still-errors"
+else
+    bad "wp-dir-scan-unknown-dep-still-errors"; echo "$out" | sed 's/^/        /'
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then
