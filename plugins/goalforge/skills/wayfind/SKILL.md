@@ -351,16 +351,16 @@ which point the map is simply `working` again (no status unwind needed).
 
 ## Gotchas
 
-- **An uncommitted claim is invisible to parallel sessions.** The claim stamp
-  only synchronizes once it reaches the shared git state — a stamp sitting in
-  your working tree protects nothing, and a parallel session can resolve the
-  same ticket while you dispatch over it (live failure 2026-08-20: base-map
-  ticket-41 resolved by one session while another, holding only a local claim,
-  dispatched a duplicate research agent). On a map worked by concurrent
-  sessions, COMMIT the claim stamp immediately after claiming — do not batch it
-  into the end-of-session commit — and immediately before claiming, re-read the
-  ticket file and check `git log` freshness for the map: a same-day parallel
-  resolution may postdate the frontier output you are holding.
+- **An uncommitted claim is invisible to parallel sessions.** A stamp in your
+  working tree protects nothing until it reaches shared git state (live failure
+  2026-08-20: base-map ticket-41 resolved by one session while another, holding
+  only a local claim, dispatched a duplicate research agent). On concurrent maps, COMMIT the claim stamp immediately after claiming (not
+  batched into the end-of-session commit); before claiming, re-read the ticket
+  and check `git log` freshness (a parallel resolution may postdate your frontier).
+  **Gated-repository exception** (only when every write and commit waits for the
+  user, so the ticket may not exist on disk yet): research MAY be dispatched
+  against a staged, unwritten ticket; write `claimed_by` / `claimed_at` with the
+  ticket at approval time and record the staging session id in the findings.
 
 - **A stale claim is not a free ticket.** `claimed_by` + `claimed_at` are
   stamp-only and the ticket status stays `open`, so a claimed ticket is excluded
