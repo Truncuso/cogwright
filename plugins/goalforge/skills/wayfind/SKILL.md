@@ -229,9 +229,9 @@ the exit-2 fail-close above names the file and the token. Fix it and re-run.
 **Claim** — stamp `claimed_by` + `claimed_at` (`YYYY-MM-DD`, never a full ISO
 stamp) **only**. Status stays `open` (no `claimed` status value). Claiming is
 **MANDATORY before dispatch or resolve** — never dispatch or resolve an
-unclaimed ticket; the stamp is the only signal another session has that the
-ticket is live work, so working one unclaimed invites a concurrent dispatch over
-the same decision.
+unclaimed ticket (except the gated-repository case in Gotchas); the stamp is the
+only signal another session has that the ticket is live work, so working one
+unclaimed invites a concurrent dispatch over the same decision.
 
 **Dispatch** per the ticket's `ticket_type` (mode is a pure derivation of type,
 NOT stored — except the one `task` override). Consult the map's `## Notes`
@@ -339,9 +339,9 @@ which point the map is simply `working` again (no status unwind needed).
 
 ## Constraints (inline)
 
-- **Frontier script is read-only** and the **sole computer of convergence** —
-  SKILL.md never re-implements frontier logic; `goalforge-frontier.sh` is never
-  modified (wayfind ships a sibling).
+- **Frontier script is read-only**, the **sole computer of convergence** — SKILL.md
+  never re-implements frontier logic; `goalforge-frontier.sh` is never modified
+  (wayfind ships a sibling).
 - **No new handoff mode** — the map is the resume point.
 - **`map.md` is a pointer-index** — decision bodies live in tickets/findings.
 - **Blind-spot pass is propose-only** — it never writes tickets itself; the user
@@ -351,16 +351,17 @@ which point the map is simply `working` again (no status unwind needed).
 
 ## Gotchas
 
-- **An uncommitted claim is invisible to parallel sessions.** The claim stamp
-  only synchronizes once it reaches the shared git state — a stamp sitting in
-  your working tree protects nothing, and a parallel session can resolve the
-  same ticket while you dispatch over it (live failure 2026-08-20: base-map
-  ticket-41 resolved by one session while another, holding only a local claim,
-  dispatched a duplicate research agent). On a map worked by concurrent
-  sessions, COMMIT the claim stamp immediately after claiming — do not batch it
-  into the end-of-session commit — and immediately before claiming, re-read the
-  ticket file and check `git log` freshness for the map: a same-day parallel
-  resolution may postdate the frontier output you are holding.
+- **An uncommitted claim is invisible to parallel sessions.** A stamp in your
+  working tree protects nothing until it reaches shared git state (live failure
+  2026-08-20: ticket-41 resolved in one session while another, holding only a local
+  claim, dispatched a duplicate agent). On concurrent maps, COMMIT the claim stamp
+  immediately after claiming, never batched into the end-of-session commit;
+  immediately before claiming, re-read the ticket and check `git log` freshness (a
+  same-day parallel resolution may postdate your frontier). **Gated-repository
+  exception** (only when every write and commit waits for the user, so the ticket
+  may not be on disk yet): research MAY be dispatched against a staged, unwritten
+  ticket; write `claimed_by` / `claimed_at` at approval time, record the staging
+  session id in the findings.
 
 - **A stale claim is not a free ticket.** `claimed_by` + `claimed_at` are
   stamp-only and the ticket status stays `open`, so a claimed ticket is excluded
@@ -392,8 +393,7 @@ which point the map is simply `working` again (no status unwind needed).
 ## Dependencies
 
 Dispatch targets wayfind reaches for, and what it does when one is absent. A
-missing dependency **degrades, never blocks** — wayfind ships no vendored copy
-of any of them.
+missing dependency **degrades, never blocks** — wayfind ships no vendored copy.
 
 | Target | Kind | Availability | Degrade path |
 |---|---|---|---|

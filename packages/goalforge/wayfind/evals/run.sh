@@ -46,7 +46,8 @@
 #   audit-4  invocation surface          → doc-work-loop-plans-root,
 #                                          doc-plans-root-citation (+ e2e.sh)
 #   audit-9  two out-of-scope homes      → doc-out-of-scope-split
-#   audit-10 claim-before-dispatch       → doc-claim-before-dispatch (prose only)
+#   audit-10 claim-before-dispatch       → doc-claim-before-dispatch (prose only),
+#                                          doc-claim-gated-exception
 #   audit-11 scope discriminator         → doc-graduate-scope-discriminator
 #   stream-1a `## Notes` override        → validate-map-invalid-notes-table,
 #                                          doc-map-notes-section,
@@ -786,9 +787,32 @@ else fail "$name" "chart step 1 map body-section list missing ## Notes / the pin
 # The Claim step owns claim-before-dispatch: a mandatory-claim sentence anywhere
 # else in the file (or in the Gotchas) must NOT satisfy this.
 name=doc-claim-before-dispatch
-claim_lc="$(lc "$(section '**Claim** —' '**Dispatch** per')")"
+claim_lc="$(lc "$(section '**Claim** —' '**Dispatch** per')" | tr '\n' ' ' | tr -s ' ')"
 if contains "$claim_lc" 'mandatory before dispatch or resolve'; then pass "$name"
 else fail "$name" "work-flow Claim slice does not state that claiming is MANDATORY before dispatch or resolve"; fi
+
+# The normative Claim step must point at the Gotchas exception, so a reader of
+# the Claim step alone does not contradict it.
+name=doc-claim-step-points-to-gated-exception
+if contains "$claim_lc" 'gated-repository case in gotchas'; then pass "$name"
+else fail "$name" "Claim step does not reference the gated-repository exception in Gotchas"; fi
+
+# Gated-repository exception (Gotchas): sanctioned, with its precondition, while
+# the default commit-the-claim-at-once rule stays. Sliced to the first Gotcha.
+name=doc-claim-gated-exception
+gated_lc="$(lc "$(section 'An uncommitted claim is invisible' 'A stale claim is not a free ticket')" | tr '\n' ' ' | tr -s ' ')"
+missing=""
+contains "$gated_lc" 'gated-repository exception'            || missing="$missing exception"
+contains "$gated_lc" 'every write and commit waits'           || missing="$missing precondition"
+contains "$gated_lc" 'staged, unwritten ticket'               || missing="$missing staged"
+contains "$gated_lc" 'at approval time'                       || missing="$missing approval-time"
+contains "$gated_lc" 'staging session id'                     || missing="$missing session-id"
+contains "$gated_lc" 'commit the claim stamp immediately'     || missing="$missing default-rule"
+contains "$gated_lc" 'immediately before claiming'          || missing="$missing immediately-cue"
+contains "$gated_lc" 'same-day parallel resolution'         || missing="$missing same-day-cue"
+contains "$gated_lc" 'never batched into the end-of-session commit' || missing="$missing anti-batching"
+contains "$gated_lc" 'git log` freshness'                  || missing="$missing freshness"
+if [ -z "$missing" ]; then pass "$name"; else fail "$name" "missing:$missing"; fi
 
 # Cross-surface NN-width consistency. The rule is pinned ONCE as an AUTHORING
 # rule on exactly two surfaces (SKILL.md chart step 2, validate-ticket.sh's
