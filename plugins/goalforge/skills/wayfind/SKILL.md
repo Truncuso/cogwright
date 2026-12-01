@@ -339,9 +339,9 @@ which point the map is simply `working` again (no status unwind needed).
 
 ## Constraints (inline)
 
-- **Frontier script is read-only** and the **sole computer of convergence** —
-  SKILL.md never re-implements frontier logic; `goalforge-frontier.sh` is never
-  modified (wayfind ships a sibling).
+- **Frontier script is read-only**, the **sole computer of convergence** — SKILL.md
+  never re-implements frontier logic; `goalforge-frontier.sh` is never modified
+  (wayfind ships a sibling).
 - **No new handoff mode** — the map is the resume point.
 - **`map.md` is a pointer-index** — decision bodies live in tickets/findings.
 - **Blind-spot pass is propose-only** — it never writes tickets itself; the user
@@ -353,14 +353,15 @@ which point the map is simply `working` again (no status unwind needed).
 
 - **An uncommitted claim is invisible to parallel sessions.** A stamp in your
   working tree protects nothing until it reaches shared git state (live failure
-  2026-08-20: ticket-41 resolved in one session while another, holding only a
-  local claim, dispatched a duplicate agent). On concurrent maps, COMMIT the
-  claim stamp immediately after claiming; immediately before claiming, re-read
-  the ticket and check `git log` (a same-day parallel resolution may postdate
-  your frontier). **Gated-repository exception** (only when every write and
-  commit waits for the user, so the ticket may not be on disk yet): research MAY
-  be dispatched against a staged, unwritten ticket; write `claimed_by` /
-  `claimed_at` at approval time, record the staging session id in the findings.
+  2026-08-20: ticket-41 resolved in one session while another, holding only a local
+  claim, dispatched a duplicate agent). On concurrent maps, COMMIT the claim stamp
+  immediately after claiming, never batched into the end-of-session commit;
+  immediately before claiming, re-read the ticket and check `git log` freshness (a
+  same-day parallel resolution may postdate your frontier). **Gated-repository
+  exception** (only when every write and commit waits for the user, so the ticket
+  may not be on disk yet): research MAY be dispatched against a staged, unwritten
+  ticket; write `claimed_by` / `claimed_at` at approval time, record the staging
+  session id in the findings.
 
 - **A stale claim is not a free ticket.** `claimed_by` + `claimed_at` are
   stamp-only and the ticket status stays `open`, so a claimed ticket is excluded
@@ -392,8 +393,7 @@ which point the map is simply `working` again (no status unwind needed).
 ## Dependencies
 
 Dispatch targets wayfind reaches for, and what it does when one is absent. A
-missing dependency **degrades, never blocks** — wayfind ships no vendored copy
-of any of them.
+missing dependency **degrades, never blocks** — wayfind ships no vendored copy.
 
 | Target | Kind | Availability | Degrade path |
 |---|---|---|---|

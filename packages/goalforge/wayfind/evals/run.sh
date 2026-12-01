@@ -787,7 +787,7 @@ else fail "$name" "chart step 1 map body-section list missing ## Notes / the pin
 # The Claim step owns claim-before-dispatch: a mandatory-claim sentence anywhere
 # else in the file (or in the Gotchas) must NOT satisfy this.
 name=doc-claim-before-dispatch
-claim_lc="$(lc "$(section '**Claim** —' '**Dispatch** per')")"
+claim_lc="$(lc "$(section '**Claim** —' '**Dispatch** per')" | tr '\n' ' ' | tr -s ' ')"
 if contains "$claim_lc" 'mandatory before dispatch or resolve'; then pass "$name"
 else fail "$name" "work-flow Claim slice does not state that claiming is MANDATORY before dispatch or resolve"; fi
 
@@ -810,6 +810,8 @@ contains "$gated_lc" 'staging session id'                     || missing="$missi
 contains "$gated_lc" 'commit the claim stamp immediately'     || missing="$missing default-rule"
 contains "$gated_lc" 'immediately before claiming'          || missing="$missing immediately-cue"
 contains "$gated_lc" 'same-day parallel resolution'         || missing="$missing same-day-cue"
+contains "$gated_lc" 'never batched into the end-of-session commit' || missing="$missing anti-batching"
+contains "$gated_lc" 'git log` freshness'                  || missing="$missing freshness"
 if [ -z "$missing" ]; then pass "$name"; else fail "$name" "missing:$missing"; fi
 
 # Cross-surface NN-width consistency. The rule is pinned ONCE as an AUTHORING
