@@ -34,7 +34,9 @@ per project, and nothing reads `~/.claude/.memory/`.
 | 1 | `GOALFORGE_READER` | REFUSED, exit 2. Present-but-empty is an assertion, so it is refused too; only an UNSET variable falls through. |
 | 2 | `reader:` in `<repo-root>/goalforge.yaml` | REFUSED, exit 2. The file itself is OPTIONAL — absent is a skip, never an error. |
 | 3 | local-part of `git config user.email`, lowercased | degrades to rung 4 (derived, not asserted) |
-| 4 | `anonymous` | one WARN, profile disabled for the run, the chain never blocks |
+| 4 | `anonymous` | one WARN, profile disabled for the run, the chain never blocks. `--slug` alone exits 3 with "no reader profile configured" and how to set one; callers treat that as `anonymous`. |
+
+Placeholder git-email local-parts (`your.email`, `you`, `user`, `name`, `email`, ...) are not a reader: rung 3 skips them.
 
 Every slug is anchored to `^[a-z0-9][a-z0-9._-]*$`, so `.`, `..`, `../../etc`,
 `a/b`, the empty string and `Mixed@Case` never reach a path join. The resolved

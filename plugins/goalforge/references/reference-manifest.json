@@ -190,6 +190,10 @@
       "path": "references/schema/finding.schema.json"
     },
     {
+      "from": "references/gotchas.md",
+      "path": "references/gotchas.md"
+    },
+    {
       "from": "references/harness-dependencies.md",
       "path": "references/harness-primitives.txt"
     },

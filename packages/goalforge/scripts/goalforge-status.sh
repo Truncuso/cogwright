@@ -38,6 +38,11 @@ if [[ -z "$PLANS_DIR" ]]; then
     else
         GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || true
         if [[ -n "$GIT_ROOT" ]]; then
+            if [[ ! -d "${GIT_ROOT}/plans" ]] && compgen -G "${GIT_ROOT}/*/overview.md" >/dev/null; then
+                echo "ERROR: no plans/ dir in ${GIT_ROOT}, but feature dirs sit at its top level" >&2
+                echo "       (workbench layout). Pass the root explicitly: set SDD_PLANS_DIR=${GIT_ROOT} or give it as the <plans-dir> argument." >&2
+                exit 2
+            fi
             PLANS_DIR="${GIT_ROOT}/plans"
         elif [[ -d "$(pwd)/plans" ]]; then
             PLANS_DIR="$(pwd)/plans"

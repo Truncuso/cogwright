@@ -147,7 +147,9 @@ correctness never depends on that hook being wired.
 
 Resolve the reader slug at feature creation, so an `anonymous` reader WARNs at
 the FRONT of the chain rather than at the first gate that wanted a profile. The
-call never blocks: an unresolvable reader is one WARN and a disabled profile.
+call never blocks the chain: an unresolvable reader makes `--slug` exit 3 with
+"no reader profile configured" and how to set one; treat that as `anonymous`
+(profile disabled), surface the message once, and continue.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-reader.sh" --slug --feature-dir <PLANS_ROOT>/<feature>

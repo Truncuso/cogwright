@@ -853,6 +853,16 @@ if [[ -z "$PLANS_DIR" ]]; then
         PLANS_DIR="$SDD_PLANS_DIR"
     else
         GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || true
+        if [[ -n "$GIT_ROOT" ]] && [[ ! -d "${GIT_ROOT}/plans" ]] && compgen -G "${GIT_ROOT}/*/overview.md" >/dev/null; then
+            # --quiet keeps its contract (one line, exit 0) for the session-end hook.
+            if [ "$QUIET" = "1" ]; then
+                echo "goalforge-validate: skipped — workbench layout at ${GIT_ROOT} (no plans/); set SDD_PLANS_DIR=${GIT_ROOT}"
+                exit 0
+            fi
+            echo "ERROR: no plans/ dir in ${GIT_ROOT}, but feature dirs sit at its top level" >&2
+            echo "       (workbench layout). Pass the root explicitly: set SDD_PLANS_DIR=${GIT_ROOT} or give it as the <plans-dir> argument." >&2
+            exit 2
+        fi
         if [[ -n "$GIT_ROOT" && -d "${GIT_ROOT}/plans" ]]; then
             PLANS_DIR="${GIT_ROOT}/plans"
         elif [[ -d "$(pwd)/plans" ]]; then
