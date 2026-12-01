@@ -148,7 +148,7 @@ fi
 cmd_plans_root_ok() {
   local f="$1"
   grep -q 'PLANS_ROOT' "$f" || return 1
-  grep -q 'wayfind-frontier\.sh <PLANS_ROOT>/<effort-slug>' "$f" || return 1
+  grep -q 'wayfind-frontier\.sh" <PLANS_ROOT>/<effort-slug>' "$f" || return 1
   if grep -q 'plans/<effort-slug>' "$f"; then return 1; fi
   return 0
 }
