@@ -25,6 +25,12 @@ this contract without scraping markdown.
   is independent of `goalforge-transition.sh`'s `flock -9` on
   `.sdd-transitions.lock` — the transition emit call sits OUTSIDE that critical
   section (after `flock -u 9`) so the two locks never nest.
+- **Fixtures guard:** `emit()` resolves the feature dir and rejects (exit 2,
+  `goalforge-trace-emit: rejected:`) any path with a whole component named
+  `fixtures`, before creating a dir, lock or log; there is no override. The match
+  covers every component of the resolved absolute path, including directories
+  above the repo, so a checkout under a directory named `fixtures` has every
+  emit refused (by design, R13/R15).
 
 ## Envelope (every event)
 

@@ -23,7 +23,8 @@ JSON comes from `--event <json>` or stdin.
 
 Exit codes:
   0  row appended (or a degrade-not-block I/O failure warned to stderr)
-  2  validation / bad-JSON / usage error — zero log bytes written
+  2  validation / bad-JSON / usage error, or a feature dir whose resolved path
+     has a component named `fixtures` (rejected) — zero log bytes written
 
 Zero-breakage: a runtime I/O or lock failure warns to stderr and exits 0 so it
 never blocks the underlying chain operation; only a caller contract violation
@@ -229,10 +230,19 @@ class EmitReject(Exception):
 
 def emit(feature_dir: Path, event: dict, *, schema: dict) -> dict:
     """Validate + append one row. Returns the written row. Raises EmitReject
-    (exit 2) on schema/JSON violation; I/O failures degrade-not-block (exit 0
-    is applied by the caller)."""
+    (exit 2) on schema/JSON violation or when the resolved feature_dir has a
+    component named `fixtures` (checked before any dir, lock or log is
+    created); I/O failures degrade-not-block (exit 0 is applied by the caller)."""
     if not isinstance(event, dict):
         raise EmitReject("event is not a JSON object")
+
+    # Checked-in eval fixtures are read-only inputs: refuse any feature dir
+    # whose RESOLVED path has a whole component named `fixtures` (a relative,
+    # symlinked or dotdot argument is judged by where it lands), before any
+    # directory, lock or log is created. No override by design.
+    feature_dir = feature_dir.resolve()
+    if "fixtures" in feature_dir.parts:
+        raise EmitReject(f"feature dir is under a fixtures path: {feature_dir}")
 
     log_path = feature_dir / LOG_NAME
     lock_path = feature_dir / LOCK_NAME
