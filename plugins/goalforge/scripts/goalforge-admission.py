@@ -330,9 +330,10 @@ def _git_env(*, isolate_config: bool) -> dict[str, str]:
     WITHOUT it, because hiding that setting would hide what `git commit` runs.
     ``GIT_NO_REPLACE_OBJECTS`` is set AFTER the scrub: a ``refs/replace`` entry
     would otherwise substitute HEAD bytes the pre-commit guard never saw.
-    ``_git`` also passes ``-c core.useReplaceRefs=false``: a repository-local
-    ``core.useReplaceRefs=true`` overrides the variable, command-line config
-    outranks it (v15 (b))."""
+    ``_git`` also passes ``-c core.useReplaceRefs=false``: on git 2.41 and
+    older a repository-local ``core.useReplaceRefs=true`` overrides the
+    variable, and command-line config outranks it (v15 (b)). From git 2.42 the
+    variable outranks repository config; the flag stays for git 2.41 and older."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
     if isolate_config:

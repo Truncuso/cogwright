@@ -98,9 +98,11 @@ need no git work tree.
    tracked hook in place is the accepted forged-hook residual.
 5. Every git call of the binding and the brief's HEAD read runs
    `git -c core.useReplaceRefs=false` with `GIT_NO_REPLACE_OBJECTS=1` set
-   after the `GIT_*` scrub. The variable alone is not enough: a
-   repository-local `core.useReplaceRefs=true` re-enables replace refs over
-   it, while command-line config outranks repository config. Together they
+   after the `GIT_*` scrub. On git 2.41 and older the variable alone is
+   not enough: a repository-local `core.useReplaceRefs=true` re-enables
+   replace refs over it, while command-line config outranks repository
+   config. From git 2.42 the variable outranks repository config, and the
+   flag stays as the defence for git 2.41 and older. Together they
    keep a `refs/replace` entry from substituting bytes the pre-commit guard
    never saw.
 
