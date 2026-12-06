@@ -133,14 +133,14 @@ MAX_PAYLOAD_BYTES="$MAX_PAYLOAD_DEFAULT"
 # a WARN rather than honoured into an exec failure (exit 126).
 MAX_PAYLOAD_CEILING=$((100 * 1024))
 
-emit() { # $1=event type  $2=reason  $3=decision_ref (optional; $PROVIDER/$MODEL from env)
+emit() { # $1=event type  $2=reason  $3=decision_ref (optional)  $4=leaf_reason (optional); $PROVIDER/$MODEL from env
     local emitter="$SD/goalforge-trace-emit"
     [[ -f "$emitter" ]] || return 0
     command -v python3 >/dev/null 2>&1 || return 0
-    TYPE="$1" WP="$WP_NAME" REASON="$2" PROVIDER="${PROVIDER:-}" MODEL="${MODEL:-}" DECISION_REF="${3:-}" python3 -c '
+    TYPE="$1" WP="$WP_NAME" REASON="$2" PROVIDER="${PROVIDER:-}" MODEL="${MODEL:-}" DECISION_REF="${3:-}" LEAF_REASON="${4:-}" python3 -c '
 import json, os, sys
 row = {"type": os.environ["TYPE"], "wp": os.environ["WP"], "reason": os.environ["REASON"]}
-for key in ("provider", "model", "decision_ref"):
+for key in ("provider", "model", "decision_ref", "leaf_reason"):
     val = os.environ.get(key.upper(), "")
     if val:
         row[key] = val
@@ -477,7 +477,11 @@ elif [[ "$LEAF_EXIT" -eq 4 && ( "$LEAF_REASON" == "budget_exceeded" || "$LEAF_RE
         emit second_opinion.invalid "${LEAF_RESULT}${REASON_SUFFIX}; overspend: $LEAF_REASON; non-verdict-result" "$DECISION_REF"
     fi
 else
-    emit second_opinion.skipped "leaf-exit-${LEAF_EXIT}${REASON_SUFFIX}"
+    # Keep the leaf's own reason (model_not_found, credential_store_missing, ...):
+    # the exit code alone let a wrong root cause stand (2026-11-29).
+    SKIP_REASON="leaf-exit-${LEAF_EXIT}"
+    [[ -n "$LEAF_REASON" ]] && SKIP_REASON="${SKIP_REASON}; leaf-reason: ${LEAF_REASON}"
+    emit second_opinion.skipped "${SKIP_REASON}${REASON_SUFFIX}" "" "$LEAF_REASON"
 fi
 
 exit 0

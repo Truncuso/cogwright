@@ -330,6 +330,7 @@ from a skip); consumers must not treat a skip as a failure.
 | `provider` | string | no | Provider that was unavailable, if known. |
 | `model` | string | no | Model that would have run, if known. |
 | `reason` | string | no | Why it was skipped (e.g. `"headless_dispatch not present"`). |
+| `leaf_reason` | string | no | The leaf's own failure reason (`.codex.reason` of its output envelope, e.g. `model_not_found`, `credential_store_missing`), present only on a `leaf-exit-N` skip where the leaf reported one. Additive. `reason` also carries it as `; leaf-reason: <x>`. |
 
 Plus attribution fields.
 
@@ -810,6 +811,7 @@ these; validators select the branch set by the row's `schema_version`.
         "provider": { "type": "string" },
         "model": { "type": "string" },
         "reason": { "type": "string" },
+        "leaf_reason": { "type": "string" },
         "actor": { "type": "string" },
         "session": { "type": "string" },
         "agent": { "type": "string" },
