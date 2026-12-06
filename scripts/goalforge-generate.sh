@@ -21,7 +21,9 @@
 #                                                       suites, run by hand under packages/. CI does not execute them in
 #                                                       either tree -- it runs the hooks' --self-test entrypoints, the smoke
 #                                                       and doctor scripts, and `claude plugin validate --strict`.)
-#   **/__pycache__/**, *.pyc                          -> EXCLUDED
+#   **/__pycache__/**, *.pyc                          -> EXCLUDED (also ignored by --check:
+#                                                        interpreters write them into the
+#                                                        gitignored live plugin tree)
 #
 # Path-rewrite rule table (pinned, wp-17 harden panel — classes i..vii):
 #   i.   root-script sibling refs ($SCRIPT_DIR/../references, ../hooks)     -> no-op (depth preserved at plugin root)
@@ -465,7 +467,10 @@ printf '%s\n' \
 # Exit 2 on any divergence; 0 when byte-identical. No writes into plugins/,
 # no git status/HEAD consulted, staging cleaned up by the EXIT trap.
 if [ "$CHECK" = 1 ]; then
-    _excl=()
+    # Same rule as the copy pass: __pycache__/ and *.pyc are never generated, and
+    # any Python run against the live plugin root (a SourceFileLoader import of
+    # goalforge-trace-read, say) writes them there; they are gitignored, not drift.
+    _excl=( --exclude=__pycache__ --exclude='*.pyc' )
     for k in "${PRESERVE[@]}"; do _excl+=( --exclude="$k" ); done
     if diff_out="$(diff -rq "${_excl[@]}" "$REAL_DST" "$DST" 2>&1)"; then
         :
