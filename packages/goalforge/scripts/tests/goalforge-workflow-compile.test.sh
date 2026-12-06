@@ -1440,7 +1440,9 @@ case_b15_xvb() {
 case_b15_xva
 case_b15_xvb
 # (xv-c) v15 (b): (xv-a)/(xv-b) under a repository-local core.useReplaceRefs=true
-# (setup only), which re-enables replace refs over GIT_NO_REPLACE_OBJECTS=1.
+# (setup only). On git 2.41 and older that setting overrides
+# GIT_NO_REPLACE_OBJECTS=1; from git 2.42 the variable outranks repository
+# config, so only dropping both the variable and the -c flag reopens it there.
 case_b15_xvc() {
     "${GITQ[@]}" -C "$RA" config core.useReplaceRefs true
     if [ "$("${GITQ[@]}" -C "$RA" config --local --get core.useReplaceRefs)" = true ]; then
@@ -1621,13 +1623,42 @@ RED_ROOT="$RA" red "b15(m) historical lock: no GIT_NO_REPLACE_OBJECTS and no -c 
     "$ADM_PY:no-replace-flag" -- case_b15_xva
 RED_ROOT="$RA" red "b15(m) historical lock: no GIT_NO_REPLACE_OBJECTS and no -c core.useReplaceRefs=false, (xv-b)" "marker=yes" \
     "$ADM_PY:no-replace-flag" -- case_b15_xvb
+RED_ROOT="$RA" red "b15(m) historical lock: no GIT_NO_REPLACE_OBJECTS and no -c core.useReplaceRefs=false, (xv-c)" "marker=yes" \
+    "$ADM_PY:no-replace-flag" -- case_b15_xvc
 # v15 known-bads (p), (q), (r).
 for c in xvia xvib; do
     RED_ROOT="$RA" red "b15(p) the cd3fe47 caller-passed TABLE, ($c)" "marker=yes" \
         "$ADM_PY:caller-table" "scripts/goalforge-leaf-exec.sh:wrapper-table-arg" -- "case_b15_$c"
 done
-RED_ROOT="$RA" red "b15(q) _git without -c core.useReplaceRefs=false, env var kept, (xv-c)" "marker=yes" \
-    "$ADM_PY:no-replace-config" -- case_b15_xvc
+# b15(q) precedence probe: git 2.41 and older let a repository-local
+# core.useReplaceRefs=true override GIT_NO_REPLACE_OBJECTS=1, so dropping the -c
+# flag is a real regression there; from git 2.42 the variable outranks repository
+# config and the flag drop is an equivalent mutant. Measure the host, not the
+# version string.
+b15q_probe_repo="$T/b15q-probe"
+"${GITQ[@]}" init -q "$b15q_probe_repo" 2>/dev/null
+printf 'original\n' > "$b15q_probe_repo/f"
+"${GITQ[@]}" -C "$b15q_probe_repo" add f
+"${GITQ[@]}" -C "$b15q_probe_repo" -c core.hooksPath=/dev/null commit -qm probe </dev/null >/dev/null 2>&1
+b15q_orig="$("${GITQ[@]}" -C "$b15q_probe_repo" rev-parse HEAD:f 2>/dev/null)"
+b15q_repl="$(printf 'replacement\n' | "${GITQ[@]}" -C "$b15q_probe_repo" hash-object -w --stdin 2>/dev/null)"
+"${GITQ[@]}" -C "$b15q_probe_repo" replace "$b15q_orig" "$b15q_repl" >/dev/null 2>&1
+"${GITQ[@]}" -C "$b15q_probe_repo" config core.useReplaceRefs true
+b15q_control="$(env -u GIT_NO_REPLACE_OBJECTS "${GITQ[@]}" -C "$b15q_probe_repo" show HEAD:f 2>&1)"
+b15q_out="$(env GIT_NO_REPLACE_OBJECTS=1 "${GITQ[@]}" -C "$b15q_probe_repo" show HEAD:f 2>&1)"
+b15q_cfg="$("${GITQ[@]}" -C "$b15q_probe_repo" config --local --get core.useReplaceRefs 2>&1)"
+if [ "$b15q_cfg" != true ]; then
+    bad "b15(q) precedence probe inconclusive: repository-local core.useReplaceRefs is '$b15q_cfg', not true"
+elif [ "$b15q_control" != replacement ]; then
+    bad "b15(q) precedence probe inconclusive: control read $b15q_control"
+elif [ "$b15q_out" = replacement ]; then
+    RED_ROOT="$RA" red "b15(q) _git without -c core.useReplaceRefs=false, env var kept, (xv-c)" "marker=yes" \
+        "$ADM_PY:no-replace-config" -- case_b15_xvc
+elif [ "$b15q_out" = original ]; then
+    ok "b15(q) equivalent on $(git --version): env outranks repo config (git>=2.42)"
+else
+    bad "b15(q) precedence probe inconclusive: $b15q_out"
+fi
 RED_ROOT="$RA" red "b15(r) no top-level-contains-package check, (xvii)" "marker=yes" \
     "$ADM_PY:no-top-contains-pkg" -- case_b15_xvii
 # R3-H1 known-bads: (s) and (t) single-condition, (u) the 5f071b3 identity.
