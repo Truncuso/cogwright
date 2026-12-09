@@ -15,10 +15,10 @@
         "source": "git-subdir",
         "url": "https://github.com/Truncuso/elicitforge.git",
         "path": "adapters/claude-code",
-        "ref": "v1.2.1",
-        "sha": "f390e381244487a8f1396ba5203bfd785e0995e9"
+        "ref": "v1.2.2",
+        "sha": "32ed7b57607ea87b5decb3e4a9945002d6f6f865"
       },
-      "description": "Harness-agnostic interview engine (socratic, adversarial, divergent, teachback, rapid presets) for grilling plans, specs, and ideas before they're acted on."
+      "description": "Harness-agnostic interview engine for grilling plans, specs, and ideas before they're acted on. Run it with a preset (preset: spec-grill, wayfind-probe, capture-intake, ...) or as a bare grill (/grill); socratic, adversarial, rapid, teachback and divergent are the style playbooks a preset selects, not preset names."
     }
   ]
 }
