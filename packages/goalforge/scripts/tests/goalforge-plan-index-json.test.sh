@@ -16,6 +16,9 @@
 #                 opens no task-*.md file for writing.
 #   agreement   : the compiler's parse_checklist and the generator read the same
 #                 ids in the same order from one shared fixture.
+#   plans root  : wp-04 b11 — with no --plans-root the root comes from the
+#                 resolver's --print CLI form: refusal (exit 2 naming
+#                 SDD_PLANS_DIR) and allow cases on the sibling-repo fixture.
 set -uo pipefail
 
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -198,6 +201,23 @@ print(f"compiler={comp_ids} generator={gen_ids}")
 sys.exit(0 if comp_ids == gen_ids == expected else 1)
 PY
 if [ $? -eq 0 ]; then ok "compiler and generator agree on checklist ids"; else bad "compiler and generator agree on checklist ids ($(tail -1 "$TMP/agree.out"))"; fi
+
+# ── wp-04 T7 (b11): plans root from the resolver's --print CLI form ─────────
+SIB="$TMP/sib"
+bash "$SD/fixtures/sibling-repo/build.sh" "$SIB" >/dev/null 2>&1 || bad "sibling-repo builder failed"
+PRR="$SIB/plans-repo"
+err="$(cd "$PRR" && env -u SDD_PLANS_DIR python3 "$GEN" 2>&1 >/dev/null)"; rc=$?
+if [ "$rc" -eq 2 ] && grep -q SDD_PLANS_DIR <<<"$err" && [ -z "$(find "$PRR" -name plan-index.json)" ]; then
+    ok "refusal: SDD_PLANS_DIR unset in a repo without plans/ -> exit 2 naming SDD_PLANS_DIR, nothing written"
+else
+    bad "refusal (rc=$rc err=$err)"
+fi
+out="$(cd "$PRR" && SDD_PLANS_DIR="$PRR" python3 "$GEN" -o - 2>"$TMP/pj.err")"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '"generated_from"' <<<"$out" && grep -qF "$PRR" <<<"$out"; then
+    ok "allow: SDD_PLANS_DIR set -> resolves the plans repository"
+else
+    bad "allow (rc=$rc err=$(cat "$TMP/pj.err"))"
+fi
 
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

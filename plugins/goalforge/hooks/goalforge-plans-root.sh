@@ -1,28 +1,46 @@
 #!/usr/bin/env bash
-# goalforge-plans-root.sh — SOURCED helper: the ONE PLANS_ROOT resolution used
-# by every goalforge hook fast path.
+# goalforge-plans-root.sh — the ONE PLANS_ROOT rule, as a sourced library plus
+# a --print CLI form (spec Interface Contract 9; references/schema.md, section
+# "PLANS_ROOT resolution", is the written rule).
 #
-# Resolution order (spec §Interface Contract, "PLANS_ROOT resolution"):
-#   1. $SDD_PLANS_DIR          (explicit override; smoke/test harnesses set it)
-#   2. <git-root>/plans        (git root of the EDITED file, not of $PWD)
-#   2b. <git-root>             when the git root IS itself named `plans` — a
-#                              plans tree kept as its OWN git repo, nested in
-#                              and gitignored by a public parent repo. Without
-#                              this leg, leg 2 resolves to `<...>/plans/plans`
-#                              and NO plan file in such a tree is ever in scope,
-#                              silently disabling every goalforge hook there.
-#   3. $HOME/.claude/plans     (the global plans root)
+# Two entry points share this file:
+#   goalforge_resolve_plans_root [<anchor>]   FAIL-CLOSED resolver for scripts
+#       (goalforge-validate.sh, -status.sh, -archive.sh, -archive-batch.sh,
+#       -doctor.sh source this file; the two Python sites run the CLI form).
+#       Prints the root and returns 0, or writes ONE stderr line naming
+#       SDD_PLANS_DIR and returns 2. Order:
+#         1. $SDD_PLANS_DIR          (explicit override, first priority)
+#         inside a git repository (git root of <anchor>, default $PWD) ONLY:
+#         2. <git-root>/plans        when it holds a feature directory
+#         2b. <git-root>             when the git root IS itself named `plans`
+#                                    (a plans tree kept as its own git repo) and
+#                                    holds a feature directory
+#         else refuse: an absent or empty plans/, or one with no feature
+#         directory (ideas-only, archive-only), is an error, never a fallback.
+#         outside git ONLY:
+#         3. <anchor>/plans          when it is a directory
+#         4. $HOME/.claude/plans     (the global plans root)
+#       A feature directory is an immediate subdirectory holding a regular
+#       overview.md whose name is not dot-prefixed and not _archived/_archive.
+#   bash goalforge-plans-root.sh --print [--from <dir>]   the CLI form, active
+#       only when this file is executed, never when sourced: prints the root and
+#       exits 0, or exits 2 with one stderr line naming SDD_PLANS_DIR; no
+#       argument prints usage and exits 2; -h/--help prints usage and exits 0.
 #
-# A hardcoded `$HOME/.claude/plans`-only resolution is a defect — no hook may
-# re-implement this; source this file and call `goalforge_under_plans_root`.
+# The HOOK path keeps the candidate list below: goalforge_plans_roots,
+# goalforge_under_plans_root, goalforge_feature_dir_for and goalforge_wp_for.
+# No hook may re-implement it; source this file and call
+# `goalforge_under_plans_root`.
 #
 # Layout-independent by construction: this file is sourced from the hook's OWN
 # directory after `readlink -f` on ${BASH_SOURCE[0]}, so the package, plugin and
 # dotfiles-symlink install routes all find it beside the hook that needs it.
 #
-# ZERO-BREAKAGE: no function here exits, blocks, or writes outside stdout.
-# `goalforge_under_plans_root` returns 1 (not under a plans root) on any doubt —
-# a hook's fast path must fall silent, never block, when resolution fails.
+# ZERO-BREAKAGE (hook path): no hook-path function exits, blocks, or writes
+# outside stdout; `goalforge_under_plans_root` returns 1 (not under a plans
+# root) on any doubt — a hook's fast path must fall silent, never block, when
+# resolution fails. Only goalforge_resolve_plans_root writes stderr (its one
+# refusal line), and no hook-path function calls it.
 
 # Normalise an ABSOLUTE path: drop `.` and empty segments, resolve `..`
 # lexically. Pure bash — no python3/realpath dependency on the fast path, which
@@ -48,7 +66,7 @@ goalforge_normpath() {
     printf '%s' "${out:-/}"
 }
 
-# Print the candidate plans roots, in spec order, one per line.
+# HOOK path: print the candidate plans roots, in spec order, one per line.
 # $1 (optional): the file being judged — its directory anchors the git-root leg.
 goalforge_plans_roots() {
     local file="${1:-}" gitroot
@@ -181,3 +199,88 @@ sys.stdout.write(json.dumps({
 ' 2>/dev/null | "$emit" --feature-dir "$feat_dir" >/dev/null 2>&1 || true
     return 0
 }
+
+# True (0) iff $1 holds a feature directory: an immediate subdirectory with a
+# regular overview.md, not dot-prefixed, not _archived/_archive. Frontmatter is
+# not parsed and _archived/ is not descended into. Restores the caller's
+# noglob/nullglob/dotglob state (this file is sourced into the caller's shell).
+goalforge_has_feature_dir() {
+    local root="${1:-}" ov name found=1 noglob=0 restore
+    [ -n "$root" ] && [ -d "$root" ] || return 1
+    case "$-" in *f*) noglob=1 ;; esac
+    restore="$(shopt -p nullglob dotglob)"
+    set +f; shopt -u nullglob dotglob
+    for ov in "$root"/*/overview.md; do
+        [ -f "$ov" ] || continue
+        name="${ov%/overview.md}"; name="${name##*/}"
+        case "$name" in .*|_archived|_archive) continue ;; esac
+        found=0; break
+    done
+    eval "$restore"
+    [ "$noglob" -eq 0 ] || set -f
+    return "$found"
+}
+
+# SCRIPT path: the fail-closed resolver (see the header for the order).
+# $1 (optional): the anchor directory (or a file in it); default $PWD.
+goalforge_resolve_plans_root() {
+    local anchor="${1:-$PWD}" gitroot
+    if [ -n "${SDD_PLANS_DIR:-}" ]; then
+        printf '%s\n' "$SDD_PLANS_DIR"
+        return 0
+    fi
+    [ -d "$anchor" ] || anchor="$(dirname -- "$anchor")"
+    gitroot="$(git -C "$anchor" rev-parse --show-toplevel 2>/dev/null)" || gitroot=""
+    if [ -n "$gitroot" ]; then
+        if goalforge_has_feature_dir "$gitroot/plans"; then
+            printf '%s\n' "$gitroot/plans"
+            return 0
+        fi
+        case "${gitroot##*/}" in
+            plans)
+                if goalforge_has_feature_dir "$gitroot"; then
+                    printf '%s\n' "$gitroot"
+                    return 0
+                fi ;;
+        esac
+        printf 'goalforge: no plans root in git repository %s (plans/ absent, empty or without a feature directory); set SDD_PLANS_DIR to the plans root\n' "$gitroot" >&2
+        return 2
+    fi
+    if [ -d "$anchor/plans" ]; then
+        printf '%s\n' "$anchor/plans"
+        return 0
+    fi
+    if [ -n "${HOME:-}" ]; then
+        printf '%s\n' "$HOME/.claude/plans"
+        return 0
+    fi
+    printf 'goalforge: no plans root outside git (no plans/ in %s, HOME unset); set SDD_PLANS_DIR to the plans root\n' "$anchor" >&2
+    return 2
+}
+
+goalforge__plans_root_usage() {
+    printf '%s\n' \
+        'usage: bash goalforge-plans-root.sh --print [--from <dir>]' \
+        '  --print        print the resolved plans root (exit 0) or refuse with one' \
+        '                 stderr line naming SDD_PLANS_DIR (exit 2)' \
+        '  --from <dir>   anchor directory for the git-root legs (default: $PWD)' \
+        '  -h, --help     this text'
+}
+
+# CLI form — runs only when this file is executed, never when it is sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    case "${1:-}" in
+        -h|--help) goalforge__plans_root_usage; exit 0 ;;
+        --print)
+            shift
+            _gf_from=""
+            if [ "${1:-}" = "--from" ]; then
+                [ -n "${2:-}" ] || { goalforge__plans_root_usage >&2; exit 2; }
+                _gf_from="$2"; shift 2
+            fi
+            [ "$#" -eq 0 ] || { goalforge__plans_root_usage >&2; exit 2; }
+            goalforge_resolve_plans_root "$_gf_from" || exit 2
+            exit 0 ;;
+        *) goalforge__plans_root_usage >&2; exit 2 ;;
+    esac
+fi

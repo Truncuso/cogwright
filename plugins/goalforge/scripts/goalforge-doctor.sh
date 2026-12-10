@@ -289,30 +289,28 @@ check_plans_root() {
     fi
     # shellcheck source=/dev/null
     . "$helper" || { warn "plans-root (helper could not be sourced)"; return; }
-    if ! command -v goalforge_plans_roots >/dev/null 2>&1; then
-        warn "plans-root (helper defines no goalforge_plans_roots)"
+    if ! command -v goalforge_resolve_plans_root >/dev/null 2>&1; then
+        warn "plans-root (helper defines no goalforge_resolve_plans_root)"
         return
     fi
 
-    # The helper emits the <git-root>/plans leg ONLY for a non-empty file
-    # argument; a bare call silently drops it and reports the global root.
-    local first="" line
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        [ -n "$first" ] || first="$line"
-    done < <(goalforge_plans_roots "$PWD/.")
-
-    if [ -z "$first" ]; then
-        warn "plans-root (no candidate resolved)"
+    # The ONE fail-closed resolver, anchored on the cwd (the user project). A
+    # refusal is reported through warnx, which --strict exempts: the doctor's
+    # exit status is never decided by the plans root (reported, never a failure).
+    # The resolver writes stdout only on success and one stderr line only on a
+    # refusal, so one merged capture carries either the root or the reason.
+    local first=""
+    if ! first="$(goalforge_resolve_plans_root "$PWD" 2>&1)"; then
+        warnx "plans-root (unresolved: ${first:-resolver refused})"
         return
     fi
     local leg
-    if [ -n "${SDD_PLANS_DIR:-}" ] && [ "$first" = "$SDD_PLANS_DIR" ]; then
+    if [ -n "${SDD_PLANS_DIR:-}" ]; then
         leg="leg 1: SDD_PLANS_DIR"
-    elif [ -n "${HOME:-}" ] && [ "$first" = "$HOME/.claude/plans" ]; then
-        leg="leg 3: global plans root"
-    else
+    elif git -C "$PWD" rev-parse --show-toplevel >/dev/null 2>&1; then
         leg="leg 2: git-root plans"
+    else
+        leg="leg 3: outside git (cwd or global plans root)"
     fi
     # Resolution is cwd-anchored and does not require the directory to exist
     # (capture creates it) — disclose non-existence so a headless run from an
@@ -376,7 +374,7 @@ check_git_hook() {
 }
 
 # ---------------------------------------------------------------------------
-# Self-test — 14 hermetic offline cases proving each arm actually fires.
+# Self-test — 15 hermetic offline cases proving each arm actually fires.
 #
 # Every case runs the doctor against a SYNTHETIC root with PATH narrowed to a
 # shim dir, so the suite never consults the host's PATH, its site-packages, or a
@@ -571,11 +569,11 @@ self_test() {
         fi
         if [ -n "$why" ]; then
             fail=$(( fail + 1 ))
-            printf 'case %d/14: %s FAIL (%s)\n' "$n" "$name" "$why"
+            printf 'case %d/15: %s FAIL (%s)\n' "$n" "$name" "$why"
             while IFS= read -r line; do printf '    | %s\n' "$line"; done <<<"$out"
         else
             pass=$(( pass + 1 ))
-            printf 'case %d/14: %s PASS\n' "$n" "$name"
+            printf 'case %d/15: %s PASS\n' "$n" "$name"
         fi
     }
 
@@ -594,6 +592,13 @@ self_test() {
     make_root "$r_manual" manual --no-manifest || return 3
     make_root "$r_nomani" plugin --no-manifest || return 3
     mkdir -p "$r_bad" "$leg2" "$fake_home" || return 3
+    # seed_feature <repo> — a plans/ holding one feature directory, so the
+    # fail-closed resolver resolves <repo>/plans (an empty plans/ is refused).
+    seed_feature() {
+        mkdir -p "$1/plans/feat" || return 1
+        printf -- '---\nname: feat\n---\n' > "$1/plans/feat/overview.md"
+    }
+    seed_feature "$leg2" || return 3
     write_manifest "$sandbox/dangling-manifest.json" \
         'references/schema.md' 'references/does-not-exist.md'
 
@@ -615,6 +620,7 @@ self_test() {
     mkdir -p "$worktree_hooks" || return 3
     printf '#!/bin/sh\nexit 0\n' > "$worktree_hooks/pre-commit" || return 3
     chmod +x "$worktree_hooks/pre-commit"
+    seed_feature "$worktree" || return 3
 
     # Cases 13 and 14's fixtures: real work trees whose pre-commit carries a
     # goalforge block. d1's hook is written by the real installer (the sibling
@@ -630,6 +636,15 @@ self_test() {
     printf '#!/usr/bin/env bash\n# >>> sdd-pre-commit >>>\nbash "%s" || exit $?\n# <<< sdd-pre-commit <<<\n' \
         "$SCRIPT_DIR/../hooks/goalforge-pre-commit.sh" > "$hook_legacy/.git/hooks/pre-commit" || return 3
     chmod +x "$hook_legacy/.git/hooks/pre-commit"
+    seed_feature "$hook_new" || return 3
+    seed_feature "$hook_legacy" || return 3
+
+    # Case 15's fixture: a real work tree with NO plans/ — the resolver refuses
+    # (fail closed), and the doctor must report that through warnx and exit 0.
+    local noplans="$sandbox/noplans-repo"
+    mkdir -p "$noplans" || return 3
+    noplans="$(cd "$noplans" && pwd -P)" || return 3
+    "$real_git" -C "$noplans" init -q >/dev/null 2>&1 || return 3
 
     local shim_full="$sandbox/shim-full"
     local shim_nojq="$sandbox/shim-nojq"
@@ -690,6 +705,19 @@ self_test() {
         return "$rc1"
     }
 
+    # Case 15 pairs bare and --strict: a plans-root refusal is a warnx
+    # warning, so both runs exit 0 (reported, never a failure).
+    case_plans_root_refused() {
+        local rc1 rc2
+        cd "$noplans" || return 3
+        "${base[@]}" PATH="$shim_realgit" HOME="$fake_home" GF_DOCTOR_ROOT="$r_plugin" \
+            "$real_bash" "$SELF"; rc1=$?
+        "${base[@]}" PATH="$shim_realgit" HOME="$fake_home" GF_DOCTOR_ROOT="$r_plugin" \
+            "$real_bash" "$SELF" --strict; rc2=$?
+        [ "$rc2" -eq 0 ] || return 3
+        return "$rc1"
+    }
+
     # Case 9 needs the cwd inside the fixture repo: the helper anchors the
     # git-root leg on the file argument's directory.
     case_plans_root_leg2() {
@@ -698,7 +726,7 @@ self_test() {
             GF_DOCTOR_ROOT="$r_plugin" "$real_bash" "$SELF"
     }
 
-    printf '=== goalforge doctor self-test (14 cases) ===\n'
+    printf '=== goalforge doctor self-test (15 cases) ===\n'
 
     run_case positive-control 0 'ok   route plugin' "$hard;WARN:" \
         "${base[@]}" PATH="$shim_full" GF_DOCTOR_ROOT="$r_plugin" \
@@ -754,6 +782,9 @@ self_test() {
     run_case git-hook-legacy-block 0 'ok   git-hook;rerun goalforge-install-hooks.sh' \
         "$hard;WARN:;carries no goalforge block" \
         case_git_hook_marked "$hook_legacy"
+
+    run_case plans-root-refused 0 'WARN: plans-root (unresolved:;SDD_PLANS_DIR' "$hard;PLANS_ROOT:" \
+        case_plans_root_refused
 
     printf '=== self-test: %d passed, %d failed ===\n' "$pass" "$fail"
     [ "$fail" -eq 0 ]

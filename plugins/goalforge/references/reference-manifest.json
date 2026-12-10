@@ -247,6 +247,10 @@
     },
     {
       "from": "references/schema.md",
+      "path": "hooks/goalforge-plans-root.sh"
+    },
+    {
+      "from": "references/schema.md",
       "path": "references/admission.md"
     },
     {

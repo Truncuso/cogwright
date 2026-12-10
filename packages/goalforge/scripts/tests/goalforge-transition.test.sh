@@ -131,7 +131,7 @@ why() { echo "      - $1"; }
 
 mirror() {  # $1 transition SUT -> prints its path inside a fresh package copy
     local c; c="$(mktemp -d "$T/pkg.XXXXXX")"
-    cp -a "$PKG/scripts" "$PKG/references" "$c/"
+    cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$c/"
     cp "$1" "$c/scripts/goalforge-transition.sh"
     printf '%s\n' "$c/scripts/goalforge-transition.sh"
 }

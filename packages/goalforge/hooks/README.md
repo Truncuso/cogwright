@@ -69,8 +69,9 @@ unless the edited file is under a resolved `PLANS_ROOT`.
 
 ## Not registered here
 
-- `goalforge-plans-root.sh` — shared library sourced by the hooks above, not a
-  hook itself.
+- `goalforge-plans-root.sh` — library plus --print CLI form: sourced by the
+  hooks above and by five goalforge scripts, run as `bash <helper> --print
+  [--from <dir>]` by the two Python sites; not a hook itself.
 - `goalforge-quota-read.sh` — quota adapter for the launch gate.
 - `goalforge-pre-commit.sh` — git hook, installed into `.git/hooks/`, not a
   Claude Code hook.

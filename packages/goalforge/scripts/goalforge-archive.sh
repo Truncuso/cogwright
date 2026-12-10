@@ -52,15 +52,13 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -z "$FEATURE" ]] && { echo "goalforge-archive: usage: goalforge-archive.sh <feature> [--supersedes <old>] [--plans-root <root>]" >&2; exit 2; }
 
-# Resolve plans root: --plans-root → SDD_PLANS_DIR → git-root/plans → CWD/plans → ~/.claude/plans
+# Resolve plans root: --plans-root, else the ONE resolver
+# (hooks/goalforge-plans-root.sh; references/schema.md "PLANS_ROOT resolution").
+# A refusal fails closed before any write: exit 2, stderr names SDD_PLANS_DIR.
 if [[ -z "$ROOT" ]]; then
-    if [[ -n "${SDD_PLANS_DIR:-}" ]]; then ROOT="$SDD_PLANS_DIR"
-    else
-        GR=$(git rev-parse --show-toplevel 2>/dev/null) || true
-        if [[ -n "${GR:-}" && -d "$GR/plans" ]]; then ROOT="$GR/plans"
-        elif [[ -d "$(pwd)/plans" ]]; then ROOT="$(pwd)/plans"
-        else ROOT="$HOME/.claude/plans"; fi
-    fi
+    # shellcheck source=../hooks/goalforge-plans-root.sh
+    . "$SD/../hooks/goalforge-plans-root.sh" || exit 2
+    ROOT="$(goalforge_resolve_plans_root)" || exit 2
 fi
 ROOT="$(cd "$ROOT" && pwd)"
 

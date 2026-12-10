@@ -34,6 +34,13 @@
 #   task-dep-pending-errors        Negative control for the TASK gate: a task at
 #                                  `in-progress` whose dep task is `pending`
 #                                  MUST still raise its task dep ERROR.
+#   b12-*                          wp-04 b12: a WP dep at `implemented` is
+#                                  satisfied (spec still errors); an
+#                                  `implemented` WP with an evolved goal is
+#                                  reported, an unchanged one is not.
+#   plans-root-*                   wp-04 b11/b14: validate resolves through the
+#                                  shared fail-closed resolver (sibling-repo
+#                                  fixture; block + allow; --quiet one line).
 #
 # wp-01 T10: the commit-gate exemption cases (commit-exempt-accepted,
 # commit-missing-still-errors, commit-exempt-empty-errors,
@@ -381,6 +388,119 @@ if echo "$out" | grep -q '`depends_on: wp-99` — target not found'; then
     ok "wp-dir-scan-unknown-dep-still-errors"
 else
     bad "wp-dir-scan-unknown-dep-still-errors"; echo "$out" | sed 's/^/        /'
+fi
+
+# ══ wp-04 plans-root cases (b11, b14): validate resolves through the shared
+#    fail-closed resolver. Fixtures: scripts/tests/fixtures/sibling-repo/ built
+#    under $ROOT; HOME points at an empty directory. ═════════════════════════
+SIB="$ROOT/sib"; PRHOME="$ROOT/prhome"; mkdir -p "$PRHOME"
+bash "$SD/fixtures/sibling-repo/build.sh" "$SIB" >/dev/null 2>&1 || bad "sibling-repo builder failed"
+vrun() { # $1 dir to run from, $2 SDD_PLANS_DIR ('' = unset), rest = args -> sets out, err, rc
+    local d="$1" sdd="$2"; shift 2
+    local ef="$ROOT/v.err"
+    if [ -z "$sdd" ]; then
+        out="$(cd "$d" && env -u SDD_PLANS_DIR HOME="$PRHOME" bash "$VALIDATE" "$@" 2>"$ef")"; rc=$?
+    else
+        out="$(cd "$d" && SDD_PLANS_DIR="$sdd" HOME="$PRHOME" bash "$VALIDATE" "$@" 2>"$ef")"; rc=$?
+    fi
+    err="$(cat "$ef")"
+}
+# block (b11, b14): no plans root resolvable -> non-zero, stderr names SDD_PLANS_DIR,
+# no silent fallback to ~/.claude/plans (HOME is empty; the walked tree is never named)
+for d in plans-repo code-repo ideas-only archive-only underscore-archive dot-only; do
+    vrun "$SIB/$d" ""
+    if [ "$rc" -ne 0 ] && grep -q SDD_PLANS_DIR <<<"$err" && ! grep -q '\.claude/plans' <<<"$out$err"; then
+        ok "plans-root-refused-$d"
+    else
+        bad "plans-root-refused-$d (rc=$rc)"; printf '%s\n%s\n' "$out" "$err" | sed 's/^/        /'
+    fi
+done
+# --quiet keeps its one-line exit-0 contract on a refusal (R42)
+vrun "$SIB/plans-repo" "" --quiet
+if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out$err" | wc -l)" -eq 1 ] && grep -q SDD_PLANS_DIR <<<"$out$err"; then
+    ok "plans-root-refused-quiet-one-line-exit-0"
+else
+    bad "plans-root-refused-quiet-one-line-exit-0 (rc=$rc)"; printf '%s\n%s\n' "$out" "$err" | sed 's/^/        /'
+fi
+# allow (b11, b14): SDD_PLANS_DIR set -> every run resolves the named root
+for d in plans-repo code-repo ideas-only; do
+    vrun "$SIB/$d" "$SIB/plans-repo" --quiet
+    if [ "$rc" -eq 0 ] && grep -qF "plans tree: $SIB/plans-repo" <<<"$out"; then
+        ok "plans-root-sdd-set-from-$d"
+    else
+        bad "plans-root-sdd-set-from-$d (rc=$rc)"; printf '%s\n%s\n' "$out" "$err" | sed 's/^/        /'
+    fi
+done
+# allow (b14): a plans/ holding a feature directory resolves without the variable
+vrun "$SIB/feature-plans" "" --quiet
+if [ "$rc" -eq 0 ] && grep -qF "plans tree: $SIB/feature-plans/plans" <<<"$out"; then
+    ok "plans-root-feature-plans-resolves-unset"
+else
+    bad "plans-root-feature-plans-resolves-unset (rc=$rc)"; printf '%s\n%s\n' "$out" "$err" | sed 's/^/        /'
+fi
+
+# ── wp-04 b12: `implemented` satisfies a WP dependency; evolved goal checked at implemented ──
+# block: a ready WP depending on a WP at `implemented` must validate clean (it errored
+# before T9); allow/negative control: the same dependency at `spec` still errors.
+I="$ROOT/impl-dep"; mkfeature "$I" feat
+mkwp "$I" feat wp-01-a implemented "[]"
+mkwp "$I" feat wp-02-b ready       "[wp-01-a]"
+assert_clean "b12-dep-at-implemented-satisfied: validates clean (0 errors, --strict exit 0)" "$I"
+I2="$ROOT/impl-dep-spec"; mkfeature "$I2" feat
+mkwp "$I2" feat wp-01-a spec  "[]"
+mkwp "$I2" feat wp-02-b ready "[wp-01-a]"
+OUT="$(bash "$VALIDATE" --show "$I2" 2>&1)"
+if echo "$OUT" | grep -q 'depends_on: wp-01-a.*is `spec`'; then
+    ok "b12-dep-at-spec-still-errors"
+else
+    bad "b12-dep-at-spec-still-errors"
+fi
+# block: an `implemented` WP whose goal no longer matches goal_approved_version is
+# reported as evolved-goal-without-reharden (R21); allow: the same WP stamped with
+# the current hash (via the single hash authority) is not.
+mkgoalwp() { # $1=plans-root $2=feature $3=wp-slug $4=status $5=stamp
+    mkdir -p "$1/$2/$3"
+    cat > "$1/$2/$3/overview.md" <<EOF
+---
+name: $3
+title: $3
+status: $4
+stage_updated: 2026-08-03
+severity: LOW
+parallel: false
+depends_on: []
+plan: $2
+relationships: []
+sources: []
+goal_approved_version: $5
+goal:
+  outcome: "the evolved-goal fixture outcome"
+  verification:
+    strategy: deterministic
+    command: "true"
+    check: "true"
+---
+
+# $3
+EOF
+}
+E="$ROOT/impl-evolved"; mkfeature "$E" feat
+mkgoalwp "$E" feat wp-01-a implemented abcdefabcdef
+OUT="$(bash "$VALIDATE" --show "$E" 2>&1)"
+if echo "$OUT" | grep -q 'evolved-goal-without-reharden'; then
+    ok "b12-implemented-evolved-goal-reported"
+else
+    bad "b12-implemented-evolved-goal-reported"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
+fi
+E2="$ROOT/impl-unchanged"; mkfeature "$E2" feat
+mkgoalwp "$E2" feat wp-01-a implemented abcdefabcdef
+H12="$(bash "$SD/../goalforge-goal-hash.sh" "$E2/feat/wp-01-a/overview.md" 2>/dev/null)"
+sed -i "s/^goal_approved_version: .*/goal_approved_version: $H12/" "$E2/feat/wp-01-a/overview.md"
+OUT="$(bash "$VALIDATE" --show "$E2" 2>&1)"
+if [ -n "$H12" ] && bash "$VALIDATE" --quiet "$E2" 2>&1 | grep -q ': 0 error(s)' && ! echo "$OUT" | grep -q 'evolved-goal'; then
+    ok "b12-implemented-unchanged-goal-clean"
+else
+    bad "b12-implemented-unchanged-goal-clean (hash=${H12:-<none>})"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
 fi
 
 echo ""

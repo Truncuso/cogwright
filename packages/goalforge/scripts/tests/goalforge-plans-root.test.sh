@@ -2,8 +2,11 @@
 # goalforge-plans-root.test.sh — a git root with feature dirs directly at its
 # top level (workbench layout: no plans/ subdir, SDD_PLANS_DIR unset) must make
 # goalforge-status.sh and goalforge-validate.sh fail loudly, naming
-# SDD_PLANS_DIR, instead of reading a wrong or empty root. Hermetic: throwaway
-# git repo, HOME redirected to an empty dir.
+# SDD_PLANS_DIR, instead of reading a wrong or empty root. Since wp-04 the
+# refusal comes from the shared resolver (hooks/goalforge-plans-root.sh,
+# goalforge_resolve_plans_root), not from a per-script workbench-layout check
+# (b27). Also pins goalforge-archive-batch.sh's refusal (b11). Hermetic:
+# throwaway git repos, HOME redirected to an empty dir.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
@@ -40,6 +43,18 @@ printf -- '---\nname: o\nstatus: spec\n---\n' > "$WORK/n/other/overview.md"
 OUT="$(cd "$WORK/n" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-status.sh" 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'feat'; } \
   && chk "status: repo with plans/ unaffected" pass || chk "status: repo with plans/ (rc=$RC)" fail
+
+# archive-batch (wp-04 T6, b11): refusal from the shared resolver, no file changed
+mkdir -p "$WORK/nb"; git -C "$WORK/nb" init -q; echo r > "$WORK/nb/README.md"
+before="$(cd "$WORK/nb" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
+OUT="$(cd "$WORK/nb" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-archive-batch.sh" 2>&1 >/dev/null)"; RC=$?
+after="$(cd "$WORK/nb" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
+{ [ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'SDD_PLANS_DIR' && [ "$before" = "$after" ]; } \
+  && chk "archive-batch: git repo without plans/, no override -> refused naming SDD_PLANS_DIR, no file changed" pass \
+  || chk "archive-batch: no plans root (rc=$RC out=$OUT)" fail
+OUT="$(cd "$WORK/nb" && SDD_PLANS_DIR="$WORK/n/plans" HOME="$WORK/home" bash "$SCRIPTS/goalforge-archive-batch.sh" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && chk "archive-batch: SDD_PLANS_DIR set -> preview of the named root, exit 0" pass \
+  || chk "archive-batch: SDD_PLANS_DIR set (rc=$RC out=$OUT)" fail
 
 echo ""; echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

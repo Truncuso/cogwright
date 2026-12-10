@@ -7,6 +7,8 @@
 #   plans-root-arg    the plans root still prints every feature
 #   empty-dir-arg     an empty dir still prints "no feature directories found"
 #   wp-dir-arg        a WP dir is rejected with a clear usage error
+#   no-plans-root     SDD_PLANS_DIR unset in a git repo with no plans/: refused
+#                     by the shared resolver (block), resolved when set (allow)
 set -uo pipefail
 
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,6 +57,26 @@ if [[ $rc -ne 0 ]] && echo "$out" | grep -q 'pass the plans root or feature dir'
     ok "wp-dir-arg rejected with usage error"
 else
     bad "wp-dir-arg rejected (rc=$rc)"; echo "$out" | sed 's/^/        /'
+fi
+
+# ── wp-04 T5 (b11, b27): plans-root refusal comes from the shared resolver ──
+# block: SDD_PLANS_DIR unset, git repo with no plans/, HOME empty -> non-zero,
+# stderr names SDD_PLANS_DIR, no file changed. allow: the variable set.
+NR="$ROOT/noplans"; mkdir -p "$NR" "$ROOT/home"; git -C "$NR" init -q
+echo readme > "$NR/README.md"
+before="$(cd "$NR" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
+out="$(cd "$NR" && env -u SDD_PLANS_DIR HOME="$ROOT/home" bash "$STATUS" 2>&1 >/dev/null)"; rc=$?
+after="$(cd "$NR" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
+if [[ $rc -ne 0 ]] && echo "$out" | grep -q 'SDD_PLANS_DIR' && [[ "$before" == "$after" ]]; then
+    ok "no-plans-root refused: non-zero, stderr names SDD_PLANS_DIR, no file changed"
+else
+    bad "no-plans-root refused (rc=$rc)"; echo "$out" | sed 's/^/        /'
+fi
+out="$(cd "$NR" && SDD_PLANS_DIR="$P" HOME="$ROOT/home" bash "$STATUS" --json 2>&1)"; rc=$?
+if [[ $rc -eq 0 ]] && echo "$out" | grep -q '"slug": "feat-a"'; then
+    ok "no-plans-root allow: SDD_PLANS_DIR set reads the named root"
+else
+    bad "no-plans-root allow (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 
 echo ""

@@ -28,28 +28,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Resolve PLANS_DIR when no explicit arg was given:
-#   1. SDD_PLANS_DIR env var
-#   2. <git-toplevel>/plans/ if inside a git repo, or <CWD>/plans/ if plans/ exists
-#   3. ~/.claude/plans (global fallback)
+# Resolve PLANS_DIR when no explicit arg was given, through the ONE resolver
+# (hooks/goalforge-plans-root.sh, goalforge_resolve_plans_root; the rule is
+# written in references/schema.md, section "PLANS_ROOT resolution"). A refusal
+# fails closed: exit 2, the resolver's stderr line names SDD_PLANS_DIR.
 if [[ -z "$PLANS_DIR" ]]; then
-    if [[ -n "${SDD_PLANS_DIR:-}" ]]; then
-        PLANS_DIR="$SDD_PLANS_DIR"
-    else
-        GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || true
-        if [[ -n "$GIT_ROOT" ]]; then
-            if [[ ! -d "${GIT_ROOT}/plans" ]] && compgen -G "${GIT_ROOT}/*/overview.md" >/dev/null; then
-                echo "ERROR: no plans/ dir in ${GIT_ROOT}, but feature dirs sit at its top level" >&2
-                echo "       (workbench layout). Pass the root explicitly: set SDD_PLANS_DIR=${GIT_ROOT} or give it as the <plans-dir> argument." >&2
-                exit 2
-            fi
-            PLANS_DIR="${GIT_ROOT}/plans"
-        elif [[ -d "$(pwd)/plans" ]]; then
-            PLANS_DIR="$(pwd)/plans"
-        else
-            PLANS_DIR="${HOME}/.claude/plans"
-        fi
-    fi
+    # shellcheck source=../hooks/goalforge-plans-root.sh
+    . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../hooks/goalforge-plans-root.sh" || exit 2
+    PLANS_DIR="$(goalforge_resolve_plans_root)" || exit 2
 fi
 
 PLANS_DIR=$(python3 -c "import os,sys; print(os.path.abspath(sys.argv[1]))" "$PLANS_DIR" 2>/dev/null) || exit 1

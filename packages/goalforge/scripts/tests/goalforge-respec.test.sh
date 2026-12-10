@@ -237,7 +237,7 @@ b4_case() {
 pkg_mirror() {  # $1 script basename, $2 SUT copied over it, [$3 table over references/state-machine.md]
   local c
   c="$(mktemp -d "$T/pkg.XXXXXX")"
-  cp -a "$PKG/scripts" "$PKG/references" "$c/"
+  cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$c/"
   cp "$2" "$c/scripts/$1"
   [[ -z "${3:-}" ]] || cp "$3" "$c/references/state-machine.md"
   printf '%s\n' "$c"

@@ -27,8 +27,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-plan-index.py" \
     [--plans-root <root>] [--include-archived] [-o <file|->]
 ```
 
-- **Plans root** resolves like the rest of the SDD chain: `--plans-root` -> env
-  `SDD_PLANS_DIR` -> git-root `plans/` -> CWD `plans/` -> `~/.claude/plans/`.
+- **Plans root**: `--plans-root`, else resolve `<PLANS_ROOT>` per `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution (fail-closed; set `SDD_PLANS_DIR` when it refuses).
 - **Output**: default writes `<PLANS_ROOT>/INDEX.md` — which project-track-sweep's
   `backfill_wps.py` also generates (see the header line in an existing INDEX.md);
   pass `-o` to avoid clobbering a sweep-generated index. `-o -` streams to stdout

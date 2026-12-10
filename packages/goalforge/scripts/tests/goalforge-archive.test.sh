@@ -15,6 +15,7 @@
 #   6 --supersedes writes both edges + archives both
 #   7 --relocate moves a stranded archived feature (no frontmatter edit)
 #   8 hygiene: production scripts keep their executable bit
+#   9 plans-root refusal (shared resolver, wp-04 b11): block + allow
 
 set -uo pipefail
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -123,6 +124,18 @@ rm -rf "$T"
 
 # ── Case 8: executable bits (subagent-rewrite gotcha) ────────────────────────
 [[ -x "$ARCHIVE" ]]; assert "goalforge-archive.sh keeps executable bit" $?
+
+# ── Case 9 (wp-04 T6, b11): plans-root refusal from the shared resolver ─────
+T=$(mktemp -d); mkdir -p "$T/home"; git -C "$T" init -q; mk_feature "$T" feat-r completed
+before=$(cd "$T" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)
+err=$(cd "$T" && env -u SDD_PLANS_DIR HOME="$T/home" GOALFORGE_VALIDATE=/bin/true bash "$ARCHIVE" feat-r 2>&1 >/dev/null); rc=$?
+after=$(cd "$T" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)
+[[ $rc -ne 0 ]] && grep -q SDD_PLANS_DIR <<<"$err" && [[ "$before" == "$after" ]]
+assert "no plans root (SDD_PLANS_DIR unset, git repo without plans/) -> refused naming SDD_PLANS_DIR, no file changed" $?
+(cd "$T" && SDD_PLANS_DIR="$T" HOME="$T/home" GOALFORGE_VALIDATE=/bin/true bash "$ARCHIVE" feat-r >/dev/null 2>&1)
+[[ $? -eq 0 && -f "$T/_archived/feat-r/overview.md" ]]
+assert "SDD_PLANS_DIR set -> archives under the named root" $?
+rm -rf "$T"
 
 echo
 echo "goalforge-archive.test.sh: $PASS passed, $FAIL failed"
