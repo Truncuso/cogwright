@@ -925,7 +925,7 @@ lint_relation_claims() {
 # ---------------------------------------------------------------------------
 # interview-contract — the wp-13 audit-debt pins (F10a, F11).
 #
-# Two checks over THREE repo-tracked surfaces. Every input is resolved from a
+# Three checks over FIVE repo-tracked surfaces. Every input is resolved from a
 # repo-relative path, so the section behaves identically on the author machine
 # and on a CI runner — `scripts/ci-lints.sh` is a GitHub Actions gate step
 # (.github/workflows/validate-plugins.yml, step `repo lints`, ubuntu-latest with
@@ -939,9 +939,6 @@ lint_relation_claims() {
 #               independent substring greps in packages/goalforge/evals/run.sh
 #               survive both a sixth member and a dropped one; set equality does
 #               not.                                                    (1 file)
-#   C4        — ONE interview pin: relations.yaml's version is exact, and the
-#               marketplace ref and generated manifest name the same release.
-#                                                                 (3 files)
 #   C3 (F11)  — the interview row lives under `requires:` with its degrade line,
 #               is ABSENT from `recommends:`, and the generated manifest agrees.
 #               F11's premise ("no WP decides where the row lives post-flip") is
@@ -949,6 +946,12 @@ lint_relation_claims() {
 #               coverage of scripts/goalforge-generate.sh, which only FATALs on
 #               an EMPTY `requires:` and therefore holds only while interview is
 #               the sole entry.                                        (2 files)
+#   C5        — ONE interview pin: relations.yaml's version is exact X.Y.Z; the
+#               marketplace ref is v<pin> with a 40-hex sha (CI has no elicitforge
+#               checkout, so the sha's tag match is NOT checked); the generated
+#               manifest carries the pin; and the pin ledger's last row is the
+#               current (goalforge version, pin) pair, so a pin change ships
+#               under a new goalforge version.                         (4 files)
 #
 # RETIRED LEGS, not weakened ones. C2 (F10b) asserted over the §Per-stage
 # routing table of references/fidelity.md and C4 (F12) over
@@ -974,6 +977,7 @@ GF_IC_ENUM_FIXTURE="${GF_IC_ENUM_FIXTURE:-scripts/lint-baselines/interview-contr
 GF_IC_RELATIONS="${GF_IC_RELATIONS:-packages/goalforge/relations.yaml}"
 GF_IC_PLUGIN_JSON="${GF_IC_PLUGIN_JSON:-plugins/goalforge/.claude-plugin/plugin.json}"
 GF_IC_MARKETPLACE="${GF_IC_MARKETPLACE:-.claude-plugin/marketplace.json}"
+GF_IC_PIN_LEDGER="${GF_IC_PIN_LEDGER:-scripts/lint-baselines/goalforge-interview-pins.txt}"
 
 # The frozen set, joined the way ic_enum_set() joins the fixture. Vendored from
 # the interview plugin's references/signals-contract.md §Frozen
@@ -1060,16 +1064,21 @@ lint_interview_contract() {
     VIOLATIONS=$(( VIOLATIONS + 1 ))
   fi
 
-  # --- C4: ONE interview pin --------------------------------------------------
+  # --- C5: ONE interview pin --------------------------------------------------
   # The installer matches relations.yaml's version against interview--v<ver>
   # tags and lets the matched tag override the marketplace ref/sha. A range
   # there floats to the newest matching tag on every update, past the
   # marketplace pin (2026-12-10: ^1.0.0 resolved as "highest tag"). So the
   # version is exact, and the marketplace ref and the generated manifest name
-  # the same release. Missing input is a violation, like every check here.
+  # the same release; the ledger ties each pin to a goalforge release. Missing
+  # input is a violation, like every check here.
+  if ! python3 -c 'import yaml' 2>/dev/null; then
+    die 2 "interview-contract requires python3 + PyYAML (declared hard dependency)"
+  fi
   SCANNED=$(( SCANNED + 1 ))
   if ! found="$(GF_IC_RELATIONS="$GF_IC_RELATIONS" GF_IC_PLUGIN_JSON="$GF_IC_PLUGIN_JSON" \
-                GF_IC_MARKETPLACE="$GF_IC_MARKETPLACE" python3 - <<'PYEOF' 2>&1
+                GF_IC_MARKETPLACE="$GF_IC_MARKETPLACE" GF_IC_PIN_LEDGER="$GF_IC_PIN_LEDGER" \
+                python3 - <<'PYEOF' 2>&1
 import json, os, re, sys
 import yaml
 
@@ -1077,20 +1086,33 @@ try:
     rel = yaml.safe_load(open(os.environ["GF_IC_RELATIONS"])) or {}
     mkt = json.load(open(os.environ["GF_IC_MARKETPLACE"]))
     man = json.load(open(os.environ["GF_IC_PLUGIN_JSON"]))
+    ledger = [l.split() for l in open(os.environ["GF_IC_PIN_LEDGER"])
+              if l.strip() and not l.lstrip().startswith("#")]
 except (OSError, ValueError, yaml.YAMLError) as e:
     sys.exit(f"cannot read pin inputs: {e}")
 pins = [r.get("version") for r in rel.get("requires") or [] if r.get("name") == "interview"]
 if len(pins) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", str(pins[0])):
     sys.exit(f"relations.yaml interview version must be one exact X.Y.Z, found {pins}")
 pin = pins[0]
-refs = [p.get("source", {}).get("ref") for p in mkt.get("plugins", [])
-        if p.get("name") == "interview" and isinstance(p.get("source"), dict)]
+srcs = [p.get("source") for p in mkt.get("plugins", []) if p.get("name") == "interview"]
+refs = [s.get("ref") for s in srcs if isinstance(s, dict)]
+shas = [s.get("sha") for s in srcs if isinstance(s, dict)]
 deps = [d.get("version") for d in man.get("dependencies", []) if d.get("name") == "interview"]
+gf = man.get("version")
 bad = []
 if refs != [f"v{pin}"]:
     bad.append(f"marketplace interview ref {refs} != v{pin}")
+if len(shas) != 1 or not re.fullmatch(r"[0-9a-f]{40}", str(shas[0])):
+    bad.append(f"marketplace interview sha {shas} is not one 40-hex commit")
 if deps != [pin]:
     bad.append(f"plugin.json interview dependency {deps} != {pin}")
+if any(len(r) != 2 for r in ledger):
+    bad.append("pin ledger rows must be '<goalforge version> <interview version>'")
+elif not ledger or ledger[-1] != [gf, pin]:
+    bad.append(f"pin ledger last row {ledger[-1] if ledger else None} != {[gf, pin]}: "
+               "a pin change needs a goalforge version bump and a new ledger row")
+elif len({r[0] for r in ledger}) != len(ledger):
+    bad.append("pin ledger lists a goalforge version twice: bump goalforge for a new pin")
 sys.exit("; ".join(bad) or None)
 PYEOF
 )"; then
