@@ -1109,8 +1109,10 @@ if deps != [pin]:
 if any(len(r) != 2 for r in ledger):
     bad.append("pin ledger rows must be '<goalforge version> <interview version>'")
 elif not ledger or ledger[-1] != [gf, pin]:
-    bad.append(f"pin ledger last row {ledger[-1] if ledger else None} != {[gf, pin]}: "
-               "a pin change needs a goalforge version bump and a new ledger row")
+    last = ledger[-1] if ledger else [None, None]
+    why = ("goalforge version changed: append a ledger row for it" if last[1] == pin
+           else "interview pin changed: bump goalforge and append a ledger row")
+    bad.append(f"pin ledger last row {last} != {[gf, pin]}: {why}")
 elif len({r[0] for r in ledger}) != len(ledger):
     bad.append("pin ledger lists a goalforge version twice: bump goalforge for a new pin")
 sys.exit("; ".join(bad) or None)
