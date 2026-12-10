@@ -5,9 +5,12 @@
 # pin that ci-lints.sh check C1 reads) still equals the frozen
 # `HANDOFF_SUGGESTION` enum of the INSTALLED interview plugin on THIS machine.
 #
-# THIS SCRIPT IS NOT A CI STEP AND MUST NEVER BECOME ONE (D8-wp13). Do not add
-# it to scripts/ci-lints.sh, and do not add it to .github/workflows/. The reason
-# is a split between two different claims:
+# THIS SCRIPT IS NOT A CI CHECK AND MUST NEVER BECOME ONE (D8-wp13). Do not add
+# it to scripts/ci-lints.sh, and never run it in .github/workflows/ against a real
+# install as a gate. Its hermetic test (scripts/tests/interview-contract-sync.test.sh)
+# does run in CI, against a fake HOME: that checks how the script resolves the
+# installed copy, not any machine's state. The reason is a split between two
+# different claims:
 #
 #   "the frozen enum is the five members we think it is"
 #       -> a property of REPO BYTES. CI-enforceable. Lives in ci-lints.sh, check
@@ -71,7 +74,7 @@ if [ -z "$contract" ] || [ ! -f "$contract" ]; then
   printf 'interview-contract-sync: the interview plugin is not installed on this machine.\n' >&2
   printf '  looked for: interview@cogwright in %s, then references/signals-contract.md under its installPath\n' "$MANIFEST" >&2
   printf '  This script is FOR machines that have it. Its absence on a CI runner is\n' >&2
-  printf '  by design and is not a failure there — the runner never runs this script.\n' >&2
+  printf '  by design and is not a failure there — CI never checks a real install with it.\n' >&2
   exit 1
 fi
 
