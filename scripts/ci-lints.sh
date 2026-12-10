@@ -932,7 +932,8 @@ lint_relation_claims() {
 # no Claude install and therefore no plugin cache). NO check here may read a path
 # outside the repo. The claim that the INSTALLED interview plugin still matches
 # the vendored enum fixture is NOT CI-enforceable and lives only in the
-# machine-local `scripts/interview-contract-sync.sh`, which no workflow invokes.
+# machine-local `scripts/interview-contract-sync.sh`, which no workflow runs
+# against a real install (its hermetic test, with a fake HOME, runs in CI).
 #
 #   C1 (F10a) — the vendored enum fixture declares EXACTLY the five frozen
 #               `HANDOFF_SUGGESTION` members, asserted as a SET. The two
