@@ -91,6 +91,8 @@ fi
 PLUGIN_DESC="Goal-and-verification-driven development chain for Claude Code — goal-object work packages with a harden/execute/verify lifecycle."
 # Version authority: packages/goalforge/SKILL.md `metadata.version` is the ONLY
 # hand-bumped version in the flow (SKILL.md -> plugin.json -> README catalog).
+# Every bump also appends `<version> <interview pin>` to
+# scripts/lint-baselines/goalforge-interview-pins.txt (ci-lints C5).
 # There is deliberately no env override — an overridable version reintroduces the
 # drift this single authority exists to remove. A version-less manifest fails
 # `claude plugin validate --strict`, so an unreadable or non-semver value is a

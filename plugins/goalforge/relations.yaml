@@ -3,7 +3,9 @@
 # hard — goalforge hard-requires the interview plugin. The marketplace names the
 # dependency's source repo; the version is resolved at install time from
 # `{name}--v<version>` git tags on that repo, matched against the declared range, and
-# the matched tag's ref/sha override the marketplace entry's pin. The `degrade:`
+# the matched tag's ref/sha override the marketplace entry's pin. So the version below
+# IS the pin: it is exact, never a range (a range floats to the newest matching tag on
+# every update), and the marketplace ref names the same release (ci-lints C5). The `degrade:`
 # line on a required companion is the runtime fallback (contributor-symlink
 # installs, or a failed resolution), not a licence to install without it.
 # See README.md "How systems relate".
@@ -11,7 +13,7 @@
 requires:
   - name: interview
     kind: skill
-    version: "^1.0.0"
+    version: "1.2.2"
     source: interview@cogwright
     used-by: wayfind
     degrade: one-question-at-a-time AskUserQuestion loop in the main session
