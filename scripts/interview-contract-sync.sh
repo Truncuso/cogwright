@@ -53,10 +53,19 @@ if [ -z "${INTERVIEW_SIGNALS_CONTRACT:-}" ] && [ -f "$MANIFEST" ]; then
     printf 'interview-contract-sync: jq is required to read %s\n' "$MANIFEST" >&2
     exit 1
   fi
-  install_path="$(jq -r '(.plugins["interview@cogwright"] // []) as $e
-    | ([$e[] | select(.scope == "user")] + $e)[0].installPath // empty' "$MANIFEST")"
+  if ! install_path="$(jq -r '(.plugins["interview@cogwright"] // []) as $e
+      | ([$e[] | select(.scope == "user")] + $e)[0].installPath // empty' "$MANIFEST" 2>&1)"; then
+    printf 'interview-contract-sync: cannot read %s: %s\n' "$MANIFEST" "$install_path" >&2
+    exit 1
+  fi
 fi
 contract="${INTERVIEW_SIGNALS_CONTRACT:-${install_path:+$install_path/references/signals-contract.md}}"
+
+if [ -n "$install_path" ] && [ -z "${INTERVIEW_SIGNALS_CONTRACT:-}" ] && [ ! -f "$contract" ]; then
+  printf 'interview-contract-sync: the install manifest names %s,\n' "$install_path" >&2
+  printf '  but %s is missing. The install is broken: reinstall interview@cogwright.\n' "$contract" >&2
+  exit 1
+fi
 
 if [ -z "$contract" ] || [ ! -f "$contract" ]; then
   printf 'interview-contract-sync: the interview plugin is not installed on this machine.\n' >&2

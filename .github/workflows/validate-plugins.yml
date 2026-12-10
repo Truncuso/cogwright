@@ -91,6 +91,11 @@ jobs:
       - name: repo lints
         run: bash scripts/ci-lints.sh
 
+      # Hermetic script tests (fake HOME). The scripts they exercise may be
+      # machine-local, e.g. interview-contract-sync.sh; the tests are not.
+      - name: repo script tests
+        run: for t in scripts/tests/*.test.sh; do bash "$t" || exit 1; done
+
       # stdlib unittest (no pytest, no extra install); hermetic fixture tree.
       - name: goalforge archive-sweep python test
         run: python3 packages/goalforge/scripts/tests/test_goalforge_archive_sweep.py

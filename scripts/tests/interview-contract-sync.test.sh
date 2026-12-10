@@ -15,9 +15,15 @@
 #   1 orphan cache dir with a DRIFTED enum + installed dir that matches -> exit 0
 #   2 negative control: installed dir DRIFTED, orphan matches -> exit 1 (DRIFT),
 #     so case 1 passes because of the manifest, not by accident
-#   3 a project-scope entry listed first does not shadow the user-scope install
-#   4 no install manifest -> exit 1, "not installed"
+#   3 user scope wins in either order: [project, user] and [user, project]
+#   4 no install manifest, cache dirs present -> exit 1, "not installed"
+#     (a cache-glob fallback would exit 0 here)
 #   5 INTERVIEW_SIGNALS_CONTRACT override wins over the manifest
+#   6 malformed manifest -> exit 1, "cannot read"
+#   7 manifest names a deleted dir -> exit 1, "install is broken"
+#   8 only a project-scope entry -> it is used (no user entry to prefer)
+#
+# Runs in CI (validate-plugins.yml): hermetic, unlike the script it tests.
 
 set -uo pipefail
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,10 +69,16 @@ H3="$TMP/h3"
 mk_home "$H3" "$ENUM" "$DRIFTED" \
   "[{\"scope\":\"project\",\"installPath\":\"$H3/.claude/plugins/cache/cogwright/interview/5673955567ae-988f05da\"},$(user_entry "$H3")]"
 out="$(HOME="$H3" bash "$SYNC" 2>&1)"; rc=$?
-if [ $rc -eq 0 ]; then ok "3 user-scope install preferred over a project-scope entry"
-else bad "3 user-scope install preferred over a project-scope entry (rc=$rc): $out"; fi
+if [ $rc -eq 0 ]; then ok "3a user scope wins over an earlier project entry"
+else bad "3a user scope wins over an earlier project entry (rc=$rc): $out"; fi
+H3b="$TMP/h3b"
+mk_home "$H3b" "$ENUM" "$DRIFTED" \
+  "[$(user_entry "$H3b"),{\"scope\":\"project\",\"installPath\":\"$H3b/.claude/plugins/cache/cogwright/interview/5673955567ae-988f05da\"}]"
+out="$(HOME="$H3b" bash "$SYNC" 2>&1)"; rc=$?
+if [ $rc -eq 0 ]; then ok "3b user scope wins over a later project entry"
+else bad "3b user scope wins over a later project entry (rc=$rc): $out"; fi
 
-H4="$TMP/h4"; mkdir -p "$H4"
+H4="$TMP/h4"; mk_home "$H4" "$ENUM" "$ENUM" "[]"; rm "$H4/.claude/plugins/installed_plugins.json"
 out="$(HOME="$H4" bash "$SYNC" 2>&1)"; rc=$?
 if [ $rc -eq 1 ] && grep -q 'not installed' <<<"$out"; then ok "4 missing manifest -> not installed"
 else bad "4 missing manifest -> not installed (rc=$rc): $out"; fi
@@ -74,6 +86,23 @@ else bad "4 missing manifest -> not installed (rc=$rc): $out"; fi
 out="$(HOME="$H2" INTERVIEW_SIGNALS_CONTRACT="$H2/.claude/plugins/cache/cogwright/interview/5673955567ae-988f05da/references/signals-contract.md" bash "$SYNC" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "5 INTERVIEW_SIGNALS_CONTRACT override wins"
 else bad "5 INTERVIEW_SIGNALS_CONTRACT override wins (rc=$rc): $out"; fi
+
+H6="$TMP/h6"; mk_home "$H6" "$ENUM" "$ENUM" "[]"; echo '{not json' >"$H6/.claude/plugins/installed_plugins.json"
+out="$(HOME="$H6" bash "$SYNC" 2>&1)"; rc=$?
+if [ $rc -eq 1 ] && grep -q 'cannot read' <<<"$out"; then ok "6 malformed manifest -> cannot read"
+else bad "6 malformed manifest -> cannot read (rc=$rc): $out"; fi
+
+H7="$TMP/h7"; mk_home "$H7" "$ENUM" "$ENUM" "[$(user_entry "$H7")]"
+rm -rf "$H7/.claude/plugins/cache/cogwright/interview/1.2.2-32ed7b57607e"
+out="$(HOME="$H7" bash "$SYNC" 2>&1)"; rc=$?
+if [ $rc -eq 1 ] && grep -q 'install is broken' <<<"$out"; then ok "7 stale installPath -> install is broken"
+else bad "7 stale installPath -> install is broken (rc=$rc): $out"; fi
+
+H8="$TMP/h8"; mk_home "$H8" "$DRIFTED" "$ENUM" \
+  "[{\"scope\":\"project\",\"installPath\":\"$H8/.claude/plugins/cache/cogwright/interview/5673955567ae-988f05da\"}]"
+out="$(HOME="$H8" bash "$SYNC" 2>&1)"; rc=$?
+if [ $rc -eq 0 ]; then ok "8 project-only entry is used"
+else bad "8 project-only entry is used (rc=$rc): $out"; fi
 
 echo "  $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
