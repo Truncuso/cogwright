@@ -1,7 +1,7 @@
 {
   "name": "goalforge",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "author": {"name": "Christoph Unger"},
-  "dependencies": [{"name": "interview", "version": "^1.0.0"}],
+  "dependencies": [{"name": "interview", "version": "1.2.2"}],
   "description": "Goal-and-verification-driven development chain for Claude Code — goal-object work packages with a harden/execute/verify lifecycle."
 }

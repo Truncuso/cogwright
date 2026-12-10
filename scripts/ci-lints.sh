@@ -939,6 +939,9 @@ lint_relation_claims() {
 #               independent substring greps in packages/goalforge/evals/run.sh
 #               survive both a sixth member and a dropped one; set equality does
 #               not.                                                    (1 file)
+#   C4        — ONE interview pin: relations.yaml's version is exact, and the
+#               marketplace ref and generated manifest name the same release.
+#                                                                 (3 files)
 #   C3 (F11)  — the interview row lives under `requires:` with its degrade line,
 #               is ABSENT from `recommends:`, and the generated manifest agrees.
 #               F11's premise ("no WP decides where the row lives post-flip") is
@@ -970,6 +973,7 @@ lint_relation_claims() {
 GF_IC_ENUM_FIXTURE="${GF_IC_ENUM_FIXTURE:-scripts/lint-baselines/interview-contract-enum.txt}"
 GF_IC_RELATIONS="${GF_IC_RELATIONS:-packages/goalforge/relations.yaml}"
 GF_IC_PLUGIN_JSON="${GF_IC_PLUGIN_JSON:-plugins/goalforge/.claude-plugin/plugin.json}"
+GF_IC_MARKETPLACE="${GF_IC_MARKETPLACE:-.claude-plugin/marketplace.json}"
 
 # The frozen set, joined the way ic_enum_set() joins the fixture. Vendored from
 # the interview plugin's references/signals-contract.md §Frozen
@@ -1053,6 +1057,44 @@ lint_interview_contract() {
     VIOLATIONS=$(( VIOLATIONS + 1 ))
   elif ! grep -qF -e "$IC_MANIFEST_DEP" "$GF_IC_PLUGIN_JSON"; then
     printf '  %s: manifest does not carry %s\n' "$GF_IC_PLUGIN_JSON" "$IC_MANIFEST_DEP" >&2
+    VIOLATIONS=$(( VIOLATIONS + 1 ))
+  fi
+
+  # --- C4: ONE interview pin --------------------------------------------------
+  # The installer matches relations.yaml's version against interview--v<ver>
+  # tags and lets the matched tag override the marketplace ref/sha. A range
+  # there floats to the newest matching tag on every update, past the
+  # marketplace pin (2026-12-10: ^1.0.0 resolved as "highest tag"). So the
+  # version is exact, and the marketplace ref and the generated manifest name
+  # the same release. Missing input is a violation, like every check here.
+  SCANNED=$(( SCANNED + 1 ))
+  if ! found="$(GF_IC_RELATIONS="$GF_IC_RELATIONS" GF_IC_PLUGIN_JSON="$GF_IC_PLUGIN_JSON" \
+                GF_IC_MARKETPLACE="$GF_IC_MARKETPLACE" python3 - <<'PYEOF' 2>&1
+import json, os, re, sys
+import yaml
+
+try:
+    rel = yaml.safe_load(open(os.environ["GF_IC_RELATIONS"])) or {}
+    mkt = json.load(open(os.environ["GF_IC_MARKETPLACE"]))
+    man = json.load(open(os.environ["GF_IC_PLUGIN_JSON"]))
+except (OSError, ValueError, yaml.YAMLError) as e:
+    sys.exit(f"cannot read pin inputs: {e}")
+pins = [r.get("version") for r in rel.get("requires") or [] if r.get("name") == "interview"]
+if len(pins) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", str(pins[0])):
+    sys.exit(f"relations.yaml interview version must be one exact X.Y.Z, found {pins}")
+pin = pins[0]
+refs = [p.get("source", {}).get("ref") for p in mkt.get("plugins", [])
+        if p.get("name") == "interview" and isinstance(p.get("source"), dict)]
+deps = [d.get("version") for d in man.get("dependencies", []) if d.get("name") == "interview"]
+bad = []
+if refs != [f"v{pin}"]:
+    bad.append(f"marketplace interview ref {refs} != v{pin}")
+if deps != [pin]:
+    bad.append(f"plugin.json interview dependency {deps} != {pin}")
+sys.exit("; ".join(bad) or None)
+PYEOF
+)"; then
+    printf '  interview pin: %s\n' "$found" >&2
     VIOLATIONS=$(( VIOLATIONS + 1 ))
   fi
 
