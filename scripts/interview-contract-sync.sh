@@ -27,7 +27,7 @@
 # $HOME, carries an env override for its root, invoked by no workflow step.
 #
 # Overrides:
-#   INTERVIEW_SIGNALS_CONTRACT  path to a signals-contract.md (skips the glob)
+#   INTERVIEW_SIGNALS_CONTRACT  path to a signals-contract.md (skips the manifest)
 #   IC_ENUM_FIXTURE             path to the vendored fixture
 #
 # Exit 0 = fixture equals the installed contract.
@@ -39,15 +39,28 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 FIXTURE="${IC_ENUM_FIXTURE:-$REPO_ROOT/scripts/lint-baselines/interview-contract-enum.txt}"
 
-# Version-GLOBBED, never a pinned version directory: pinning one would make the
-# check stop seeing the contract the day the plugin is upgraded, which is exactly
-# when it needs to fire. Convention borrowed from the engine-drift guard in
-# packages/goalforge/evals/run.sh.
-contract="${INTERVIEW_SIGNALS_CONTRACT:-$(ls "$HOME"/.claude/plugins/cache/cogwright/interview/*/references/signals-contract.md 2>/dev/null | LC_ALL=C sort -V | tail -1)}"
+# The INSTALLED copy is the one Claude Code's install manifest names, never a
+# pinned version directory (the check would stop seeing the contract the day the
+# plugin is upgraded, which is exactly when it needs to fire) and never a cache
+# glob: the cache keeps old and orphaned directories (e.g. `5673955567ae-988f05da`),
+# and `sort -V` ranks a 12-digit SHA prefix above any semver, so a glob read an
+# orphan. The user-scope install wins over a project-scope one.
+# Regression test: scripts/tests/interview-contract-sync.test.sh.
+MANIFEST="$HOME/.claude/plugins/installed_plugins.json"
+install_path=""
+if [ -z "${INTERVIEW_SIGNALS_CONTRACT:-}" ] && [ -f "$MANIFEST" ]; then
+  if ! command -v jq >/dev/null 2>&1; then
+    printf 'interview-contract-sync: jq is required to read %s\n' "$MANIFEST" >&2
+    exit 1
+  fi
+  install_path="$(jq -r '(.plugins["interview@cogwright"] // []) as $e
+    | ([$e[] | select(.scope == "user")] + $e)[0].installPath // empty' "$MANIFEST")"
+fi
+contract="${INTERVIEW_SIGNALS_CONTRACT:-${install_path:+$install_path/references/signals-contract.md}}"
 
 if [ -z "$contract" ] || [ ! -f "$contract" ]; then
   printf 'interview-contract-sync: the interview plugin is not installed on this machine.\n' >&2
-  printf '  looked for: %s/.claude/plugins/cache/cogwright/interview/*/references/signals-contract.md\n' "$HOME" >&2
+  printf '  looked for: interview@cogwright in %s, then references/signals-contract.md under its installPath\n' "$MANIFEST" >&2
   printf '  This script is FOR machines that have it. Its absence on a CI runner is\n' >&2
   printf '  by design and is not a failure there — the runner never runs this script.\n' >&2
   exit 1
