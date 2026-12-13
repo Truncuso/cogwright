@@ -119,11 +119,11 @@ before=$(cat "$T/plans/feat-g/overview.md")
 run_archive feat-g --relocate --plans-root "$T/plans" >/dev/null 2>&1
 [[ $? -eq 0 ]]; assert "relocate exits 0" $?
 after=$(cat "$T/plans/_archived/feat-g/overview.md" 2>/dev/null)
-[[ "$before" == "$after" ]]; assert "relocate is move-only (no frontmatter edit)" $?
+if [[ "$before" == "$after" ]]; then ok "relocate is move-only (no frontmatter edit)"; else bad "relocate is move-only (no frontmatter edit)"; fi
 rm -rf "$T"
 
 # ── Case 8: executable bits (subagent-rewrite gotcha) ────────────────────────
-[[ -x "$ARCHIVE" ]]; assert "goalforge-archive.sh keeps executable bit" $?
+if [[ -x "$ARCHIVE" ]]; then ok "goalforge-archive.sh keeps executable bit"; else bad "goalforge-archive.sh keeps executable bit"; fi
 
 # ── Case 9 (wp-04 T6, b11): plans-root refusal from the shared resolver ─────
 T=$(mktemp -d); mkdir -p "$T/home"; git -C "$T" init -q; mk_feature "$T" feat-r completed
