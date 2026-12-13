@@ -30,6 +30,7 @@
 #   subdir-plans/      git repo, no <root>/plans; sub/plans/feat/overview.md.
 #   workbench/         b27: feature dirs at the top level, no plans/.
 #   nogit/feat/wp-01-none  a WP with no owned_files outside any git repo.
+#   nogit/feat/wp-02-owned a WP with owned_files (src/a.sh) outside any git repo.
 set -euo pipefail
 
 DEST="${1:?usage: build.sh <dest>}"
@@ -124,3 +125,4 @@ feature_ov "$DEST/workbench/feat-b" feat-b; commit_all "$DEST/workbench" more
 # ── a WP with no owned_files outside any git repository ─────────────────────
 feature_ov "$DEST/nogit/feat" feat
 wp_ov "$DEST/nogit/feat/wp-01-none" executing
+wp_ov "$DEST/nogit/feat/wp-02-owned" executing src/a.sh

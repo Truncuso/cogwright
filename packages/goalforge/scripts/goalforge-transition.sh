@@ -36,7 +36,13 @@
 # file is gitignored, never committed.
 #
 # Exit: 0 transition written (or --help); 2 gate refusal — human gate,
-# ready-row gate, verified gate (references/state-machine.md §Policy); 1 every
+# ready-row gate, verified gate (references/state-machine.md §Policy), --commit
+# on any edge other than into implemented, and the code-root/commit-link
+# refusals on the WP edge into implemented (malformed owned_files, --code-root
+# not a git work tree or not holding every owned file, code WP run from the
+# plans repository without --code-root, owned files split across repositories,
+# unresolvable --commit, no first-parent diff inside owned_files, commit is a
+# shallow-clone boundary); 1 every
 # other refusal or error (illegal edge, --from mismatch, respec gate, the
 # ->ready goal-hash gate, evidence gate, reader crash, usage). Callers branch on 2.
 set -euo pipefail
@@ -508,6 +514,11 @@ resolve_commit_link() {
         if [[ -z "$sha" ]]; then
             echo "ERROR: implemented refused: $(_repo_name "$root" || echo "$root") has no HEAD commit; pass --commit <sha>" >&2; return 2
         fi
+    fi
+    local shallow
+    shallow="$(git -C "$root" rev-parse --path-format=absolute --git-path shallow 2>/dev/null || true)"
+    if [[ -n "$shallow" && -f "$shallow" ]] && grep -qxF "$sha" "$shallow"; then
+        echo "ERROR: implemented refused: commit $sha is a shallow-clone boundary in $(_repo_name "$root" || echo "$root"): its parent is missing (shallow clone), so its first-parent diff cannot be read; run git fetch --deepen=1 (or --unshallow) and retry" >&2; return 2
     fi
     if [[ "${#OWNED[@]}" -gt 0 && -z "$(_fp_diff "$root" "$sha" "${OWNED[@]}")" ]]; then
         echo "ERROR: implemented refused: commit $sha has no first-parent diff inside the owned_files of $WP_NAME; pass --commit naming the commit that changed them" >&2; return 2

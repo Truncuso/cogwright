@@ -219,6 +219,32 @@ run "$F/nogit" "$FEAT/wp-01-none" implemented
 check "rc 0" '[[ $RC -eq 0 ]]'
 check "empty commit on ledger and wp.status_changed, no commit.linked" '[[ -z "$(ledger_commit wp-01-none)" && -z "$(status_commit wp-01-none)" && "$(linked_count wp-01-none)" == 0 ]]'
 
+echo "── allow: wp-06-empty (in git, no owned_files) with no flags, from each repository"
+for where in code plans; do
+    fresh
+    case "$where" in code) run "$CR" "$FEAT/wp-06-empty" implemented ;; plans) run "$PR" "$FEAT/wp-06-empty" implemented ;; esac
+    check "no owned_files ($where): rc 0" '[[ $RC -eq 0 ]]'
+    check "no owned_files ($where): empty commit on ledger and wp.status_changed, no commit.linked" '[[ -z "$(ledger_commit wp-06-empty)" && -z "$(status_commit wp-06-empty)" && "$(linked_count wp-06-empty)" == 0 ]]'
+done
+
+echo "── allow: owned_files, feature directory outside git, no flags"
+fresh
+FEAT="$F/nogit/feat"
+run "$F/nogit" "$FEAT/wp-02-owned" implemented
+check "rc 0" '[[ $RC -eq 0 ]]'
+check "empty commit on ledger and wp.status_changed, no commit.linked" '[[ -z "$(ledger_commit wp-02-owned)" && -z "$(status_commit wp-02-owned)" && "$(linked_count wp-02-owned)" == 0 ]]'
+
+echo "── block/allow: a shallow-clone boundary commit is refused; below the boundary links as in the full clone"
+fresh
+git clone -q --depth 1 "file://$CR" "$F/shallow1"
+git clone -q --depth 2 "file://$CR" "$F/shallow2"
+run "$F/shallow1" "$FEAT/wp-01-code" implemented
+check "depth 1, HEAD is the boundary: rc 2" '[[ $RC -eq 2 ]]'
+check "one stderr line naming the commit, shallow clone and the remedy" '[[ "$(grep -c . <<<"$OUT")" == 1 ]] && grep -qF "$(head_of "$CR")" <<<"$OUT" && grep -q "shallow clone" <<<"$OUT" && grep -q "fetch --deepen" <<<"$OUT"'
+check "no ledger row, no commit.linked row, status unchanged" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]] && grep -q "^status: executing" "$FEAT/wp-01-code/overview.md"'
+run "$PR" "$FEAT/wp-01-code" implemented --code-root "$F/shallow2"
+check "depth 2 via --code-root: rc 0, links the full clone's HEAD" '[[ $RC -eq 0 && "$(linked_field wp-01-code commit)" == "$(head_of "$CR")" ]]'
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
