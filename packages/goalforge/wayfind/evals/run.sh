@@ -584,6 +584,25 @@ for lk in "ok 0" "missing-map-pointer 1" "pointer-to-open 1" "missing-findings 1
   [ "$RC" -eq "$2" ] && pass "$name" || fail "$name" "expected exit $2 on fixtures/linkage/$1, got $RC"
 done
 
+# The wayfind/ dir itself is accepted too (0.3.2): same verdicts as the effort-dir form.
+for lk in "ok 0" "missing-map-pointer 1" "pointer-to-open 1" "missing-findings 1"; do
+  set -- $lk
+  name="validate-linkage-wayfind-dir-$1"
+  run_rc "$VALIDATE_LINKAGE" "$LINKAGE/$1/wayfind"
+  [ "$RC" -eq "$2" ] && pass "$name" || fail "$name" "expected exit $2 on fixtures/linkage/$1/wayfind, got $RC"
+done
+run_rc "$VALIDATE_LINKAGE" "$LINKAGE/ok/wayfind/"
+name=validate-linkage-wayfind-dir-trailing-slash
+[ "$RC" -eq 0 ] && pass "$name" || fail "$name" "expected exit 0 with trailing slash, got $RC"
+if [ -d "$LINKAGE/empty/wayfind" ]; then
+  run_rc "$VALIDATE_LINKAGE" "$LINKAGE/empty/wayfind"
+  name=validate-linkage-wayfind-dir-empty
+  [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "expected exit 0 on empty wayfind/, got $RC"
+fi
+name=validate-linkage-wayfind-dir-dot
+set +e; (cd "$LINKAGE/ok/wayfind" && bash "$VALIDATE_LINKAGE" . >/dev/null 2>&1); RC=$?; set -e
+[ "$RC" -eq 0 ] && pass "$name" || fail "$name" "expected exit 0 for '.' inside wayfind/, got $RC"
+
 # The open-pointer violation carries its remedy: the bare-token rule recurred in
 # prose mentions ("stays ticket-36's") after it was documented in the body.
 name=validate-linkage-open-pointer-remedy
@@ -610,8 +629,8 @@ else pass "$name"; fi
 # batch of 4 streams + 7 audit items is a minor bump, and an unasserted version
 # silently drifts from the contract it names.
 name=skill-version
-if grep -qE '^[[:space:]]+version: 0\.3\.1$' "$SKILL_MD"; then pass "$name"
-else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.3.1"; fi
+if grep -qE '^[[:space:]]+version: 0\.3\.2$' "$SKILL_MD"; then pass "$name"
+else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.3.2"; fi
 
 # Prose budget as an ASSERTION, not an inspection: SKILL.md is always-loaded, so
 # growth is a real cost. Ceiling 409 = 361 (0.2.0 as-built: 301 baseline + 60)
@@ -628,7 +647,7 @@ else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.3.1"; 
 #   idea-capture clause on the out-of-scope triage bullet, +1 net after reflow —
 #   both are new documented contract surface, bumped-with-justification).
 # 409 is a hard ceiling (goalforge-contract-drift spec: ceilings are not
-# raised); 0.3.1 added the linkage-token rule line-neutrally.
+# raised); 0.3.1 added the linkage-token rule line-neutrally; 0.3.2 (validate-linkage accepts a wayfind/ dir) is line-neutral.
 # An unmeasured budget is not a constraint.
 name=skill-line-budget
 sk_lines="$(wc -l < "$SKILL_MD")"
