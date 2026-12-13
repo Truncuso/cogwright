@@ -408,30 +408,32 @@ PY
 # never by filesystem existence: a path belongs when git tracks it at the linked
 # commit or its first parent, or the commit's first-parent diff touches it
 # (entries ending in / match by prefix). Needs git >= 2.31.
-read_owned_files() {  # $1 overview.md -> one owned_files entry per line, '# ...' stripped
-    python3 - "$1" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-if not text.startswith("---"):
+read_owned_files() {  # $1 overview.md -> one owned_files entry per line; exit 3 when malformed
+    # PyYAML, split as goalforge-validate.sh splits frontmatter. Absent, null or
+    # [] prints nothing; anything but a list of non-empty one-line strings (or
+    # frontmatter that does not parse, or no PyYAML) exits 3: fail closed.
+    python3 - "$1" 2>/dev/null <<'PY'
+import sys
+try:
+    import yaml
+    lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+    if not lines or lines[0].strip() != "---":
+        sys.exit(0)
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end is None:
+        sys.exit(0)
+    fm = yaml.safe_load("\n".join(lines[1:end])) or {}
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(3)
+owned = fm.get("owned_files") if isinstance(fm, dict) else 0
+if owned is None:
     sys.exit(0)
-out, on = [], False
-for ln in text.split("\n---", 1)[0].splitlines()[1:]:
-    m = re.match(r"^owned_files:\s*(\[(.*)\])?\s*(#.*)?$", ln)
-    if m:
-        on = m.group(1) is None
-        if not on:
-            out += [x.strip().strip("'\"") for x in m.group(2).split(",") if x.strip()]
-        continue
-    if not on:
-        continue
-    m = re.match(r"^\s+-\s+(.*)$", ln)
-    if m:
-        v = re.sub(r"(^|\s+)#.*$", "", m.group(1)).strip().strip("'\"")
-        if v:
-            out.append(v)
-    elif ln.strip() and not ln.lstrip().startswith("#"):
-        on = False
-print("\n".join(out))
+if not isinstance(owned, list) or not all(isinstance(x, str) and x.strip() and "\n" not in x for x in owned):
+    sys.exit(3)
+if owned:
+    print("\n".join(owned))
 PY
 }
 
@@ -466,7 +468,11 @@ _repo_name() {  # $1 root -> basename of the main work tree (R61, R66)
 resolve_commit_link() {
     LINK_COMMIT=""; LINK_REPO=""
     local -a OWNED=()
-    mapfile -t OWNED < <(read_owned_files "$OVERVIEW" | sed '/^$/d')
+    local owned_out
+    if ! owned_out="$(read_owned_files "$OVERVIEW")"; then
+        echo "ERROR: implemented refused: owned_files in $OVERVIEW is not a list of non-empty path strings (or its frontmatter does not parse as YAML); fix owned_files" >&2; return 2
+    fi
+    [[ -z "$owned_out" ]] || mapfile -t OWNED <<<"$owned_out"
     local plans_root cwd_root root="" c probe sha
     plans_root="$(git -C "$FEATURE_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
     if [[ -z "$COMMIT_ARG" && -z "$CODE_ROOT_ARG" ]] && [[ "${#OWNED[@]}" -eq 0 || -z "$plans_root" ]]; then

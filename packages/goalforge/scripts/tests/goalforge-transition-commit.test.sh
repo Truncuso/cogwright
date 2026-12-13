@@ -142,11 +142,75 @@ check "code WP spec -> hardened from the plans repository without --code-root: r
 check "hardened edge: empty commit, no commit.linked" '[[ -z "$(ledger_commit wp-01-code)" && -z "$(status_commit wp-01-code)" && "$(linked_count wp-01-code)" == 0 ]]'
 run "$PR" "$WPS" spec
 check "reopen hardened -> spec: rc 0, empty commit, no commit.linked" '[[ $RC -eq 0 && -z "$(ledger_commit wp-01-code)" && "$(linked_count wp-01-code)" == 0 ]]'
+check "reopen hardened -> spec: wp.status_changed commit empty" '[[ -n "$(jq -c "select(.type==\"wp.status_changed\" and .wp==\"wp-01-code\" and .to==\"spec\")" "$FEAT/trace-events.jsonl")" && -z "$(status_commit wp-01-code)" ]]'
 
 echo "── feature edge executing -> completed writes no commit.linked and an empty commit"
 run "$PR" "$FEAT" completed
 check "rc 0" '[[ $RC -eq 0 ]]'
 check "feature.status_changed commit empty, no commit.linked" '[[ -z "$(jq -r "select(.type==\"feature.status_changed\") | .commit // \"\"" "$FEAT/trace-events.jsonl" | tail -n1)" && "$(jq -c "select(.type==\"commit.linked\")" "$FEAT/trace-events.jsonl" | grep -c .)" == 0 ]]'
+
+echo "── owned_files is read as YAML: zero-indent, flow over lines, quoted ' #'"
+# set_owned <wp dir> <yaml>: replaces the owned_files block of the frontmatter
+set_owned() {
+    python3 - "$1/overview.md" "$2" <<'PY'
+import sys
+p, block = sys.argv[1], sys.argv[2]
+fm, rest = open(p, encoding="utf-8").read()[4:].split("\n---\n", 1)
+keep = [ln for ln in fm.split("\n") if not ln.startswith(("owned_files:", "  - "))]
+open(p, "w", encoding="utf-8").write("---\n" + "\n".join(keep + [block]) + "\n---\n" + rest)
+PY
+}
+for shape in zero flow; do
+    fresh
+    case "$shape" in
+        zero) set_owned "$FEAT/wp-01-code" $'owned_files:\n- src/a.sh' ;;
+        flow) set_owned "$FEAT/wp-01-code" $'owned_files: [src/a.sh,\n  src/del.sh]' ;;
+    esac
+    run "$PR" "$FEAT/wp-01-code" implemented
+    check "$shape: from the plans repository rc 2 naming --code-root" '[[ $RC -eq 2 ]] && grep -q -- "--code-root" <<<"$OUT"'
+    check "$shape: no ledger row, no commit.linked row" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]]'
+    run "$CR" "$FEAT/wp-01-code" implemented
+    check "$shape: from the code repository links the code HEAD" '[[ $RC -eq 0 && "$(linked_field wp-01-code commit)" == "$(head_of "$CR")" ]]'
+done
+fresh
+echo q >"$CR/src/x #1.sh"
+git -C "$CR" add -A && git -C "$CR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "add x #1"
+set_owned "$FEAT/wp-01-code" $'owned_files:\n  - "src/x #1.sh"  # comment'
+run "$PR" "$FEAT/wp-01-code" implemented
+check "quoted ' #': from the plans repository rc 2 naming --code-root" '[[ $RC -eq 2 ]] && grep -q -- "--code-root" <<<"$OUT"'
+run "$CR" "$FEAT/wp-01-code" implemented
+check "quoted ' #': entry kept whole, links the code HEAD" '[[ $RC -eq 0 && "$(linked_field wp-01-code commit)" == "$(head_of "$CR")" ]]'
+
+echo "── block: malformed owned_files fails closed on the edge into implemented"
+for shape in mapping nonstring emptystr scalar broken; do
+    fresh
+    case "$shape" in
+        mapping)   set_owned "$FEAT/wp-01-code" $'owned_files: {src/a.sh: x}' ;;
+        nonstring) set_owned "$FEAT/wp-01-code" $'owned_files:\n  - src/a.sh\n  - 7' ;;
+        emptystr)  set_owned "$FEAT/wp-01-code" $'owned_files:\n  - ""' ;;
+        scalar)    set_owned "$FEAT/wp-01-code" $'owned_files: src/a.sh' ;;
+        broken)    set_owned "$FEAT/wp-01-code" $'owned_files: [src/a.sh' ;;
+    esac
+    run "$CR" "$FEAT/wp-01-code" implemented
+    check "$shape: rc 2, one stderr line naming owned_files and the overview" '[[ $RC -eq 2 && "$(grep -c . <<<"$OUT")" == 1 ]] && grep -q "owned_files" <<<"$OUT" && grep -qF "$FEAT/wp-01-code/overview.md" <<<"$OUT"'
+    check "$shape: no ledger row, no commit.linked row, status unchanged" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]] && grep -q "^status: executing" "$FEAT/wp-01-code/overview.md"'
+done
+
+echo "── order: the respec and ready-row gates refuse before the commit link"
+fresh
+WPG="$FEAT/wp-01-code"
+sed -i 's/^plan: feat$/plan: feat\nschema_version: 6/' "$WPG/overview.md"
+mkdir -p "$WPG/reharden"
+printf -- '---\nsince_ready_ts: none\n---\n' >"$WPG/reharden/2026-12-07-respec-x.md"
+run "$PR" "$WPG" implemented
+check "stale respec file: rc 1 with the respec gate's message" '[[ $RC -eq 1 ]] && grep -q "refused: .*respec-x.md has no hardened -> ready ledger row" <<<"$OUT"'
+check "stale respec file: no code-root message" '! grep -q -- "--code-root" <<<"$OUT"'
+check "stale respec file: no ledger row, no commit.linked row" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]]'
+rm -r "$WPG/reharden"
+run "$PR" "$WPG" implemented
+check "no ready row: rc 2 with the ready-row gate's message" '[[ $RC -eq 2 ]] && grep -q "implemented refused: wp-01-code has no -> ready ledger row" <<<"$OUT"'
+check "no ready row: no code-root message" '! grep -q -- "--code-root" <<<"$OUT"'
+check "no ready row: no ledger row, no commit.linked row" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]]'
 
 echo "── allow: no owned_files, feature directory outside git"
 fresh
