@@ -581,9 +581,19 @@ set +e; bash "$OPEN_ITEMS_SH" --self-test >/dev/null 2>&1; RC=$?; set -e
 # The view REUSES the two sibling scripts; re-parsing ticket frontmatter here
 # would fork their contract. Any of these tokens in the source is a re-parse.
 name=open-items-no-reparse
-if grep -qE 'depends_on|claimed_at|ticket_type' "$OPEN_ITEMS_SH"; then
-  fail "$name" "wayfind-open-items.sh names a ticket-frontmatter field: it must call the sibling scripts, not re-parse"
+# Scoped to the runtime section (from the argument-handling marker to EOF): the
+# self-test fixtures legitimately write these fields.
+oi_runtime() { sed -n '/^# --- argument handling/,$p' "$OPEN_ITEMS_SH"; }
+if [ -z "$(oi_runtime)" ]; then
+  fail "$name" "wayfind-open-items.sh lost its '# --- argument handling' marker: the gate has no runtime section to scan"
+elif oi_runtime | grep -qE 'depends_on|claimed_at|ticket_type'; then
+  fail "$name" "wayfind-open-items.sh runtime names a ticket-frontmatter field: it must call the sibling scripts, not re-parse"
 else pass "$name"; fi
+
+# NEGATIVE CONTROL: the gate pattern must match a runtime section that re-parses.
+name=control-open-items-no-reparse
+if { oi_runtime; printf 'x=depends_on\n'; } | grep -qE 'depends_on|claimed_at|ticket_type'; then pass "$name"
+else fail "$name" "the no-reparse pattern does not match an inserted depends_on"; fi
 
 # The Loose items section is read by the view only; the map validator must keep
 # ignoring unknown sections (OQ2: it does not learn this one).

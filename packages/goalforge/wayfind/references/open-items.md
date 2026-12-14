@@ -32,7 +32,8 @@ Work that has no ticket yet goes in the map's own body, under the heading
 
 - `since` is `YYYY-MM-DD`, the day the item was noticed.
 - One row per piece of work. A row leaves the table when it becomes a ticket or is done.
-- The section runs to the next `## ` heading. `validate-map.sh` ignores it.
+- The section runs to the next level-1 or level-2 heading (`# ` or `## `). `validate-map.sh` ignores it.
+- Cells are split on unescaped pipes; write a literal pipe inside a cell as `\|`.
 - A row with no valid `since` (or not three cells) is reported as a per-map
   `warnings[]` entry and skipped; it never aborts the scan.
 
@@ -45,11 +46,14 @@ Work that has no ticket yet goes in the map's own body, under the heading
  "maps": [{"root": "<as given>", "slug": "alpha", "status": "working", "open": 2,
            "frontier": ["ticket-01-x"], "blocked": [{"ticket": "ticket-02-y", "waiting_on": ["ticket-01"]}],
            "claimed": [{"ticket": "ticket-03-z", "by": "s1", "age_days": 15}], "converged": false,
-           "old_claims": ["ticket-03-z"], "old_tickets": [{"ticket": "ticket-01-x", "age_days": 76}],
+           "old_claims": ["ticket-03-z"], "old_tickets": [{"ticket": "ticket-01-x", "age_days": 76, "source": "git"}],
            "loose": [{"item": "...", "since": "2026-06-01", "next": "...", "age_days": 45, "old": true}],
            "warnings": []},
           {"root": "<as given>", "slug": "broken", "error": "..."}]}
 ```
+
+If `wayfind-status.sh` itself fails for a whole root, that root yields one entry
+`{root, slug: "", error}` and the other roots are still scanned.
 
 `open` comes from `wayfind-status.sh`; `frontier`, `blocked`, `claimed` and
 `converged` from `wayfind-frontier.sh`, verbatim. A malformed effort degrades to
@@ -66,9 +70,10 @@ All comparisons are strictly greater than.
 | `--loose-days` | 30 | a Loose items row with `since` older than N days (`old`) |
 
 Idle age of an open ticket is the days since the last commit touching its file when
-the file is tracked in git, else the file mtime. The markdown rendering labels which
-(`git` or `mtime`). An edit that is not progress resets the age, and a fresh clone
-has no history for mtime to fall back from, so read an `mtime` label with care.
+the file is tracked and unmodified (`source: "git"`), else the file mtime
+(`source: "mtime"`). mtime is used only for untracked or locally modified files; a
+copy or extract resets it, so an mtime age may understate idleness. The markdown
+rendering labels the source.
 `WAYFIND_NOW=YYYY-MM-DD` pins "now", as for the sibling scripts.
 
 ## Exit codes

@@ -77,9 +77,6 @@ if [ "${1:-}" = "--self-test" ]; then
   }
   hash_dir() { find "$1" -type f -exec md5sum {} \; | LC_ALL=C sort | md5sum; }
 
-  # Frontmatter field names are assembled, not spelled: run.sh's
-  # open-items-no-reparse case greps this file for the sibling parsers' tokens.
-  F_DEP="depends""_on"; F_CAT="claimed""_at"; F_TT="ticket""_type"
 
   # fixture builders (same shape as wayfind-status.sh's) ---------------------
   mk_map() { # mk_map <effort-dir> <status> [extra-body]
@@ -96,11 +93,11 @@ if [ "${1:-}" = "--self-test" ]; then
   mk_ticket() { # mk_ticket <effort-dir> <name> <status> <deps> [claimed_by] [claimed_on] [mtime]
     { printf -- '---\n'
       printf 'type: wayfind-ticket\n'
-      printf '%s: grilling\n' "$F_TT"
+      printf 'ticket_type: grilling\n'
       printf 'status: %s\n' "$3"
-      printf '%s: %s\n' "$F_DEP" "$4"
+      printf 'depends_on: %s\n' "$4"
       printf 'claimed_by: %s\n' "${5:-null}"
-      printf '%s: %s\n' "$F_CAT" "${6:-null}"
+      printf 'claimed_at: %s\n' "${6:-null}"
       printf 'resolution: null\n'
       printf -- '---\n\n## Question\nfixture\n'
     } > "$1/wayfind/$2.md"
@@ -122,7 +119,12 @@ if [ "${1:-}" = "--self-test" ]; then
 |---|---|---|
 | draft the intake | 2026-06-01 | ask the owner |
 | wire the cron | 2026-07-10 | check the unit |
+| a \| b | 2026-07-01 | keep \| the pipe |
 | orphan thing | | someday |
+
+# Appendix
+
+| stray | 2026-01-01 | after a level-1 heading |
 
 ## Notes
 after the table'
@@ -183,7 +185,7 @@ for m in d['maps'])"
   mk_ticket "$ROOT3/aging" ticket-03-doneold resolved '[]' null null 2026-05-01
   name=old-ticket
   run_case --json "$ROOT3"
-  r_def="$RC"; chk "d['maps'][0]['old_tickets']==[{'ticket':'ticket-01-old','age_days':76}]" && ok_def=1 || ok_def=0
+  r_def="$RC"; chk "d['maps'][0]['old_tickets']==[{'ticket':'ticket-01-old','age_days':76,'source':'mtime'}]" && ok_def=1 || ok_def=0
   run_case --json --ticket-days 90 "$ROOT3"
   r_90="$RC"; chk "d['maps'][0]['old_tickets']==[]" && ok_90=1 || ok_90=0
   if [ "$r_def" -ne 0 ] || [ "$r_90" -ne 0 ]; then fail "$name" "exit codes $r_def/$r_90 != 0"
@@ -212,7 +214,7 @@ for m in d['maps'])"
     ) >/dev/null 2>&1
     run_case --json "$ROOTG"
     if [ "$RC" -ne 0 ]; then fail "$name" "exit $RC != 0: $ERR"
-    elif ! chk "d['maps'][0]['old_tickets']==[{'ticket':'ticket-01-tracked','age_days':76}]"; then
+    elif ! chk "d['maps'][0]['old_tickets']==[{'ticket':'ticket-01-tracked','age_days':76,'source':'git'}]"; then
       fail "$name" "expected the commit date (76 days), not the 1-day mtime: $OUT"
     else
       run_case "$ROOTG"
@@ -220,16 +222,57 @@ for m in d['maps'])"
     fi
   else printf 'skip [%s]: git unavailable\n' "$name"; fi
 
+  # old-ticket-git-modified: a committed-then-edited ticket is live work: mtime, not the commit date.
+  name=old-ticket-git-modified
+  if command -v git >/dev/null 2>&1; then
+    ROOTM="$ST_TMP/rm"
+    mk_map "$ROOTM/edited" working
+    mk_ticket "$ROOTM/edited" ticket-01-edited open '[]' null null 2026-07-15
+    mk_ticket "$ROOTM/edited" ticket-02-clean open '[]' null null 2026-07-15
+    (
+      cd "$ROOTM"
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+      export GIT_AUTHOR_DATE="2026-05-01T12:00:00" GIT_COMMITTER_DATE="2026-05-01T12:00:00"
+      git init -q . 2>/dev/null
+      git add .
+      git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+        -c core.hooksPath=/dev/null commit -q -m fixture
+    ) >/dev/null 2>&1
+    printf 'edited after the commit\n' >> "$ROOTM/edited/wayfind/ticket-01-edited.md"
+    touch -d 2026-07-15 "$ROOTM/edited/wayfind/ticket-01-edited.md"
+    run_case --json "$ROOTM"
+    if [ "$RC" -ne 0 ]; then fail "$name" "exit $RC != 0: $ERR"
+    elif ! chk "d['maps'][0]['old_tickets']==[{'ticket':'ticket-02-clean','age_days':76,'source':'git'}]"; then
+      fail "$name" "expected only the clean ticket aged by git; the edited one must use its 1-day mtime: $OUT"
+    else pass "$name"; fi
+  else printf 'skip [%s]: git unavailable\n' "$name"; fi
+
+  # non-UTF-8 byte in a sibling's output must not kill the scan
+  name=non-utf8-sibling-output
+  ROOTL="$ST_TMP/rl"
+  mk_map "$ROOTL/aaa-latin" working
+  mk_ticket "$ROOTL/aaa-latin" ticket-01-held open '[]' "$(printf 'caf\351')" 2026-07-14
+  mk_map "$ROOTL/zzz-fine" working
+  mk_ticket "$ROOTL/zzz-fine" ticket-01-ok open '[]'
+  run_case --json "$ROOTL"
+  if [ "$RC" -ne 0 ]; then fail "$name" "exit $RC != 0: $ERR"
+  elif ! chk "[m['slug'] for m in d['maps']]==['aaa-latin','zzz-fine'] and d['maps'][1]['frontier']==['ticket-01-ok']"; then
+    fail "$name" "a non-UTF-8 byte hid or broke a map: $OUT"
+  else
+    run_case "$ROOTL"
+    if [ "$RC" -eq 0 ] && contains "$OUT" zzz-fine; then pass "$name"; else fail "$name" "markdown run failed (rc $RC): $ERR"; fi
+  fi
+
   # b4 loose-items
   name=loose-items
   run_case --json "$ROOT4"
   r_def="$RC"
   chk "d['maps'][0]['slug']=='looser' \
-and [(r['item'],r['since'],r['next'],r['age_days'],r['old']) for r in d['maps'][0]['loose']]==[('draft the intake','2026-06-01','ask the owner',45,True),('wire the cron','2026-07-10','check the unit',6,False)] \
+and [(r['item'],r['since'],r['next'],r['age_days'],r['old']) for r in d['maps'][0]['loose']]==[('draft the intake','2026-06-01','ask the owner',45,True),('wire the cron','2026-07-10','check the unit',6,False),('a | b','2026-07-01','keep | the pipe',15,False)] \
 and len(d['maps'][0]['warnings'])==1 and 'orphan thing' in d['maps'][0]['warnings'][0] \
 and d['maps'][1]['slug']=='plain' and d['maps'][1]['loose']==[] and d['maps'][1]['warnings']==[]" && ok_def=1 || ok_def=0
   run_case --json --loose-days 50 "$ROOT4"
-  chk "[r['old'] for r in d['maps'][0]['loose']]==[False,False]" && ok_50=1 || ok_50=0
+  chk "[r['old'] for r in d['maps'][0]['loose']]==[False,False,False]" && ok_50=1 || ok_50=0
   if [ "$r_def" -ne 0 ]; then fail "$name" "exit $r_def != 0 (a malformed row must not abort)"
   elif [ "$ok_def" -ne 1 ]; then fail "$name" "loose rows / warnings wrong"
   elif [ "$ok_50" -ne 1 ]; then fail "$name" "--loose-days 50 still flags a 45-day row"
@@ -393,19 +436,26 @@ GIT_ENV = {k: v for k, v in os.environ.items()
 
 def sibling(script, arg):
     p = subprocess.run(["bash", os.path.join(SD, script), arg],
-                       capture_output=True, text=True, env=SIB_ENV)
+                       capture_output=True, text=True, errors="replace", env=SIB_ENV)
     return p.returncode, p.stdout, " ".join(p.stderr.split())
 
 
 def idle_date(path):
-    """(date, source): last commit touching the file when tracked, else mtime."""
+    """(date, source): the last commit touching the file when it is tracked and
+    unmodified, else mtime (untracked, locally modified, or not in a git tree)."""
+    where = ["git", "-C", os.path.dirname(path)]
+    name = os.path.basename(path)
     try:
-        p = subprocess.run(["git", "-C", os.path.dirname(path), "log", "-1",
-                            "--format=%cs", "--", os.path.basename(path)],
-                           capture_output=True, text=True, env=GIT_ENV, timeout=30)
-        d = parse_date(p.stdout.strip()) if p.returncode == 0 else None
-        if d is not None:
-            return d, "git"
+        s = subprocess.run(where + ["status", "--porcelain", "--", name],
+                           capture_output=True, text=True, errors="replace",
+                           env=GIT_ENV, timeout=30)
+        if s.returncode == 0 and not s.stdout.strip():
+            p = subprocess.run(where + ["log", "-1", "--format=%cs", "--", name],
+                               capture_output=True, text=True, errors="replace",
+                               env=GIT_ENV, timeout=30)
+            d = parse_date(p.stdout.strip()) if p.returncode == 0 else None
+            if d is not None:
+                return d, "git"
     except (OSError, subprocess.SubprocessError):
         pass
     return dt.date.fromtimestamp(os.path.getmtime(path)), "mtime"
@@ -433,12 +483,15 @@ def parse_loose(map_path):
             continue
         if fence:
             continue
-        if line.startswith("## "):
-            in_sec = line[3:].strip().casefold() == "loose items"
+        if re.match(r"#{1,2} ", line):
+            in_sec = line.startswith("## ") and line[3:].strip().casefold() == "loose items"
             continue
         if not in_sec or not line.lstrip().startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        body = line.strip()
+        body = body[1:] if body.startswith("|") else body
+        body = body[:-1] if body.endswith("|") and not body.endswith("\\|") else body
+        cells = [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", body)]
         if any(cells) and all(re.fullmatch(r":?-+:?", c) for c in cells if c):
             continue
         if [c.casefold() for c in cells[:3]] == ["item", "since", "next"]:
@@ -461,7 +514,6 @@ def parse_loose(map_path):
 
 
 maps = []
-sources = {}  # (root, slug, ticket) -> "git" | "mtime"; rendering only
 for root in ROOTS:
     rc, out, err = sibling("wayfind-status.sh", root)
     try:
@@ -503,8 +555,7 @@ for root in ROOTS:
                 continue
             age = (NOW - d).days
             if age > TICKET:
-                old_tickets.append({"ticket": name, "age_days": age})
-                sources[(root, slug, name)] = src_kind
+                old_tickets.append({"ticket": name, "age_days": age, "source": src_kind})
         loose, lwarns = parse_loose(os.path.join(effort_dir, "wayfind", "map.md"))
         maps.append({
             "root": root, "slug": slug, "status": e["status"], "open": e["open"],
@@ -518,6 +569,7 @@ result = {"roots": ROOTS,
           "thresholds": {"claim_days": CLAIM, "ticket_days": TICKET, "loose_days": LOOSE},
           "maps": maps}
 
+sys.stdout.reconfigure(encoding="utf-8")
 if AS_JSON:
     print(json.dumps(result, ensure_ascii=False))
     sys.exit(0)
@@ -545,7 +597,7 @@ for m in maps:
         o.append("- OLD CLAIMS: %s" % ", ".join(m["old_claims"]))
     for t in m["old_tickets"]:
         o.append("- IDLE TICKET: %s, %dd since last change (%s)"
-                 % (t["ticket"], t["age_days"], sources[(m["root"], m["slug"], t["ticket"])]))
+                 % (t["ticket"], t["age_days"], t["source"]))
     for r in m["loose"]:
         o.append("- loose%s: %s since %s, %dd; next: %s"
                  % (" (OLD)" if r["old"] else "", r["item"], r["since"], r["age_days"], r["next"]))
