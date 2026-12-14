@@ -93,6 +93,8 @@ MUTATIONS=(
   'doc-stdout-enum-no-graduated|"status": working|charting, "frontier"'
   'doc-auto-phase-graduated-terminal|`status: graduated` is terminal'
   'doc-graduate-step6-three-keys|6. **`wayfind/` stays in place**'
+  # open-items view: the marker is on the one SKILL.md line naming the command.
+  'doc-open-items-section|scripts/wayfind-open-items.sh'
 )
 
 # One mutation, run in its own work dir so concurrent children never share a
