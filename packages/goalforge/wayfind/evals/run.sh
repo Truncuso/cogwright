@@ -571,6 +571,37 @@ STATUS_FIX="$EVALS_DIR/fixtures/status"
   [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "wayfind-status.sh --self-test exited $RC"
 fi
 
+# --- wayfind-open-items.sh: the read-only open-items view -------------------
+OPEN_ITEMS_SH="$SCRIPTS_DIR/wayfind-open-items.sh"
+
+name=wayfind-open-items-self-test
+set +e; bash "$OPEN_ITEMS_SH" --self-test >/dev/null 2>&1; RC=$?; set -e
+[ "$RC" -eq 0 ] && pass "$name" || fail "$name" "wayfind-open-items.sh --self-test exited $RC"
+
+# The view REUSES the two sibling scripts; re-parsing ticket frontmatter here
+# would fork their contract. Any of these tokens in the source is a re-parse.
+name=open-items-no-reparse
+if grep -qE 'depends_on|claimed_at|ticket_type' "$OPEN_ITEMS_SH"; then
+  fail "$name" "wayfind-open-items.sh names a ticket-frontmatter field: it must call the sibling scripts, not re-parse"
+else pass "$name"; fi
+
+# The Loose items section is read by the view only; the map validator must keep
+# ignoring unknown sections (OQ2: it does not learn this one).
+name=open-items-validate-map-tolerates-loose-items
+oi_dir="$(mktemp -d "$COPY_ROOT/XXXXXX")"
+{ cat "$ARTIFACTS/map-valid.md"
+  printf '\n## Loose items\n\n| item | since | next |\n|---|---|---|\n'
+  printf '| a piece of work | 2026-06-01 | open a ticket |\n| no date | | later |\n'; } > "$oi_dir/map.md"
+run_rc "$VALIDATE_MAP" "$oi_dir/map.md"
+[ "$RC" -eq 0 ] && pass "$name" || fail "$name" "validate-map.sh rejects a map carrying a ## Loose items section (exit $RC)"
+
+# The command is discoverable from SKILL.md and its convention is shipped.
+name=doc-open-items-section
+if skgrep 'scripts/wayfind-open-items.sh' && skgrep 'references/open-items.md' \
+   && [ -f "$SKILL_DIR/references/open-items.md" ] \
+   && grep -qF '## Loose items' "$SKILL_DIR/references/open-items.md"; then pass "$name"
+else fail "$name" "SKILL.md lacks the open-items command or its pointer, or references/open-items.md lacks the Loose items convention"; fi
+
 # --- validate-linkage.sh over the linkage fixture tree ----------------------
 # Cross-file invariants: every resolved ticket is pointed at from map
 # `## Decisions so far`; no pointer targets an open ticket; every `resolution:`
@@ -610,11 +641,11 @@ else pass "$name"; fi
 # batch of 4 streams + 7 audit items is a minor bump, and an unasserted version
 # silently drifts from the contract it names.
 name=skill-version
-if grep -qE '^[[:space:]]+version: 0\.3\.1$' "$SKILL_MD"; then pass "$name"
-else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.3.1"; fi
+if grep -qE '^[[:space:]]+version: 0\.4\.0$' "$SKILL_MD"; then pass "$name"
+else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.4.0"; fi
 
 # Prose budget as an ASSERTION, not an inspection: SKILL.md is always-loaded, so
-# growth is a real cost. Ceiling 409 = 361 (0.2.0 as-built: 301 baseline + 60)
+# growth is a real cost. Ceiling 418 = 361 (0.2.0 as-built: 301 baseline + 60)
 # + 8 (0.3.0 ticket fan-out) + 12 (0.3.0 learning goals) + 4 slack
 # + 11 (claim-commit-visibility gotcha, 2026-08-20: a live parallel-session
 #   duplicate dispatch; the failure mode is invisible without the worked
@@ -627,13 +658,16 @@ else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.3.1"; 
 # + 2 (derived_from optional provenance key in the chart-step-2 template, +1; the
 #   idea-capture clause on the out-of-scope triage bullet, +1 net after reflow —
 #   both are new documented contract surface, bumped-with-justification).
-# 409 is a hard ceiling (goalforge-contract-drift spec: ceilings are not
+# + 9 (0.4.0 open-items view section, 2026-12-14: a new command is discoverable
+#   only from SKILL.md; the convention text lives in references/open-items.md so
+#   the section stays at the command line, the three thresholds and a pointer).
+# 418 is a hard ceiling (goalforge-contract-drift spec: ceilings are not
 # raised); 0.3.1 added the linkage-token rule line-neutrally.
 # An unmeasured budget is not a constraint.
 name=skill-line-budget
 sk_lines="$(wc -l < "$SKILL_MD")"
-if [ "$sk_lines" -le 409 ]; then pass "$name"
-else fail "$name" "SKILL.md is $sk_lines lines, over the 409 ceiling (361 as-built at 0.2.0 + 8 fan-out + 12 learning + 4 slack + 11 claim-commit gotcha + 10 discovery + 1 partition caveat + 2 derived_from/idea-capture)"; fi
+if [ "$sk_lines" -le 418 ]; then pass "$name"
+else fail "$name" "SKILL.md is $sk_lines lines, over the 418 ceiling (361 as-built at 0.2.0 + 8 fan-out + 12 learning + 4 slack + 11 claim-commit gotcha + 10 discovery + 1 partition caveat + 2 derived_from/idea-capture + 9 open-items view)"; fi
 
 name=doc-chart-flow
 skgrep "chart flow" && pass "$name" || fail "$name" "SKILL.md missing 'chart flow' section"
