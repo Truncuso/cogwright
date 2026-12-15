@@ -380,10 +380,11 @@ for SITE in "evals/run.sh" "harden/evals/run.sh" "verify/evals/run.sh"; do
   fi
 done
 
-# The wayfind `<= 409` site asserts the LITERAL 409 the same way (M2). The pin
+# The wayfind `<= 418` site asserts the LITERAL 418 the same way (M2; 409 until
+# wayfind 0.4.0 raised its ceiling by 9, ratified by the owner 2026-12-15). The pin
 # is a text match: it catches a bump of that one literal (the PR #15 failure),
 # not a rewrite of the site around it.
-WF_CEIL=409
+WF_CEIL=418
 WF_SITE="wayfind/evals/run.sh"
 WF_PIN="[ \"\$sk_lines\" -le $WF_CEIL ]"
 pins_wf_ceiling() { [ "$(grep -cF -- "$WF_PIN" "$1" || true)" -eq 1 ]; }
