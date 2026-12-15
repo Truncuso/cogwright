@@ -106,6 +106,8 @@ STATUS_SYMBOL = {
     'executing':   '▶',
     'verified':    '✓',
     'archived':    '⌀',
+    'implemented': '◕',
+    'abandoned':   '⊘',
     'pending':     '○',
     'briefed':     '◐',
     'in-progress': '▶',

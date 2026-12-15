@@ -117,6 +117,14 @@ class SweepFixture(unittest.TestCase):
         self.assertTrue(names["done-idea"]["terminal"])
         self.assertEqual(names["done-idea"]["action"], "idea-archive")
 
+    def test_routed_idea_is_terminal(self):
+        write(self.plans / "ideas/routed-idea.md",
+              "---\nname: routed-idea\nstatus: routed\n---\nRouted from feat-x/ work.\n")
+        rep, _ = self.report()
+        names = {i["name"]: i for i in rep["categories"]["ideas"]}
+        self.assertTrue(names["routed-idea"]["terminal"])
+        self.assertEqual(names["routed-idea"]["action"], "idea-archive")
+
     def test_feature_refs_lists_owner(self):
         rep, _ = self.report()
         refs = rep["categories"]["feature_refs"]

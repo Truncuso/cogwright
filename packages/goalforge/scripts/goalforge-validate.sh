@@ -984,7 +984,7 @@ READY_PLUS = {'ready','executing','verified','completed','active'}  # "ready+" â
 # violation rather than reporting both.
 # wp-04 b12: `implemented` (committed, awaiting verify) satisfies a WP dependency too.
 WP_DEP_SATISFIED = READY_PLUS | {'archived', 'implemented'}
-TERMINAL   = {'verified','archived','completed'}
+TERMINAL   = {'verified','archived','completed','abandoned'}
 
 # Goal layer (schema v4). The goal block is OPTIONAL; checked only when present.
 # wp-01 T6: `numeric` retired (verification.command is command-only, C2).
@@ -1782,7 +1782,7 @@ def check_verify_string(path, fm, status):
     if isinstance(ea, str):
         ea = [ea]
     expects_absent = {str(p) for p in ea}
-    for tok in _verify_path_tokens(verify):
+    for tok in dict.fromkeys(_verify_path_tokens(verify)):   # dedupe: one finding per distinct token
         tok_exp = os.path.expanduser(tok)
         if tok in expects_absent:
             target = Path(tok_exp) if os.path.isabs(tok_exp) else (verify_base / tok)
