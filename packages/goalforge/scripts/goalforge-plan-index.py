@@ -30,8 +30,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
-import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -301,6 +301,30 @@ def render(root: Path, feats: dict, visible: dict, edges: list, tier_list: list,
     return "\n".join(L) + "\n"
 
 
+# The ONE plans-root rule lives in hooks/goalforge-plans-root.sh; this site runs
+# its CLI form and never resolves the root itself (references/schema.md,
+# section "PLANS_ROOT resolution").
+_PLANS_ROOT_HELPER = Path(__file__).resolve().parent.parent / "hooks" / "goalforge-plans-root.sh"
+
+
+def _helper_plans_root() -> str | None:
+    """Print-the-root CLI form of the helper; None (after one stderr line) on refusal."""
+    try:
+        proc = subprocess.run(
+            ["bash", str(_PLANS_ROOT_HELPER), "--print"],
+            capture_output=True, text=True,
+        )
+    except OSError as exc:
+        print(f"goalforge-plan-index: cannot run {_PLANS_ROOT_HELPER}: {exc}; set SDD_PLANS_DIR",
+              file=sys.stderr)
+        return None
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr or
+                         f"goalforge-plan-index: plans root refused (exit {proc.returncode}); set SDD_PLANS_DIR\n")
+        return None
+    return proc.stdout.strip()
+
+
 def main(argv) -> int:
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--plans-root", default="")
@@ -308,15 +332,9 @@ def main(argv) -> int:
     ap.add_argument("-o", "--output", default="")
     args = ap.parse_args(argv)
 
-    root = args.plans_root or os.environ.get("SDD_PLANS_DIR", "")
+    root = args.plans_root or _helper_plans_root()
     if not root:
-        gr = os.popen("git rev-parse --show-toplevel 2>/dev/null").read().strip()
-        if gr and (Path(gr) / "plans").is_dir():
-            root = str(Path(gr) / "plans")
-        elif (Path.cwd() / "plans").is_dir():
-            root = str(Path.cwd() / "plans")
-        else:
-            root = str(Path.home() / ".claude" / "plans")
+        return 2
     root = Path(root).resolve()
     if not root.is_dir():
         print(f"goalforge-plan-index: plans root not found: {root}", file=sys.stderr)

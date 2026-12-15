@@ -844,32 +844,30 @@ if [[ "$SELFTEST" -eq 1 ]]; then
     exit $?
 fi
 
-# Resolve PLANS_DIR when no explicit arg was given:
-#   1. SDD_PLANS_DIR env var
-#   2. <git-toplevel>/plans/ if inside a git repo, or <CWD>/plans/ if plans/ exists
-#   3. ~/.claude/plans (global fallback)
+# Resolve PLANS_DIR when no explicit arg was given, through the ONE resolver
+# (hooks/goalforge-plans-root.sh, goalforge_resolve_plans_root; the rule is
+# written in references/schema.md, section "PLANS_ROOT resolution"). A refusal
+# fails closed (exit 2, the resolver's stderr line names SDD_PLANS_DIR), except
+# under --quiet: the session-end hook form keeps its one-line exit-0 contract.
 if [[ -z "$PLANS_DIR" ]]; then
-    if [[ -n "${SDD_PLANS_DIR:-}" ]]; then
-        PLANS_DIR="$SDD_PLANS_DIR"
+    PLANS_ROOT_HELPER="$SCRIPT_DIR/../hooks/goalforge-plans-root.sh"
+    if [[ ! -f "$PLANS_ROOT_HELPER" ]]; then
+        if [ "$QUIET" = "1" ]; then
+            echo "goalforge-validate: skipped — plans-root helper missing at $PLANS_ROOT_HELPER; set SDD_PLANS_DIR or pass <plans-dir>"
+            exit 0
+        fi
+        echo "ERROR: plans-root helper missing at $PLANS_ROOT_HELPER; set SDD_PLANS_DIR or pass <plans-dir>" >&2
+        exit 2
+    fi
+    # shellcheck source=../hooks/goalforge-plans-root.sh
+    . "$PLANS_ROOT_HELPER"
+    if [ "$QUIET" = "1" ]; then
+        PLANS_DIR="$(goalforge_resolve_plans_root 2>/dev/null)" || {
+            echo "goalforge-validate: skipped — no plans root resolved here; set SDD_PLANS_DIR to the plans root"
+            exit 0
+        }
     else
-        GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || true
-        if [[ -n "$GIT_ROOT" ]] && [[ ! -d "${GIT_ROOT}/plans" ]] && compgen -G "${GIT_ROOT}/*/overview.md" >/dev/null; then
-            # --quiet keeps its contract (one line, exit 0) for the session-end hook.
-            if [ "$QUIET" = "1" ]; then
-                echo "goalforge-validate: skipped — workbench layout at ${GIT_ROOT} (no plans/); set SDD_PLANS_DIR=${GIT_ROOT}"
-                exit 0
-            fi
-            echo "ERROR: no plans/ dir in ${GIT_ROOT}, but feature dirs sit at its top level" >&2
-            echo "       (workbench layout). Pass the root explicitly: set SDD_PLANS_DIR=${GIT_ROOT} or give it as the <plans-dir> argument." >&2
-            exit 2
-        fi
-        if [[ -n "$GIT_ROOT" && -d "${GIT_ROOT}/plans" ]]; then
-            PLANS_DIR="${GIT_ROOT}/plans"
-        elif [[ -d "$(pwd)/plans" ]]; then
-            PLANS_DIR="$(pwd)/plans"
-        else
-            PLANS_DIR="${HOME}/.claude/plans"
-        fi
+        PLANS_DIR="$(goalforge_resolve_plans_root)" || exit 2
     fi
 fi
 
@@ -984,7 +982,8 @@ READY_PLUS = {'ready','executing','verified','completed','active'}  # "ready+" �
 # TASK_STATUS_ENUM, so widening the shared constant would make the task dep gate go
 # quiet on a status that is illegal for a task in the first place — masking the enum
 # violation rather than reporting both.
-WP_DEP_SATISFIED = READY_PLUS | {'archived'}
+# wp-04 b12: `implemented` (committed, awaiting verify) satisfies a WP dependency too.
+WP_DEP_SATISFIED = READY_PLUS | {'archived', 'implemented'}
 TERMINAL   = {'verified','archived','completed'}
 
 # Goal layer (schema v4). The goal block is OPTIONAL; checked only when present.
@@ -1420,7 +1419,7 @@ def check_evolved_goal(path, fm, status):
             f"non-hash-stamp: goal_approved_version '{approved_s}' is not sha256[:12]",
             f"Stamp only via the hash authority: goalforge-goal-hash.sh --record {path.parent.name}")
         return
-    if status not in ('ready', 'executing', 'verified'):
+    if status not in ('ready', 'executing', 'implemented', 'verified'):
         return
     if not goal_hash_sh or not os.path.exists(goal_hash_sh):
         return                      # degrade: hasher unavailable — never false-error
@@ -1938,7 +1937,7 @@ for path, kind, fm, has_ckpt in all_files:
                 if dep_status not in WP_DEP_SATISFIED and status in ('ready', 'executing'):
                     err(path,
                         f"`depends_on: {dep_slug}` exists but is `{dep_status}` "
-                        f"(need ready/executing/verified/completed/active/archived)",
+                        f"(need ready/executing/implemented/verified/completed/active/archived)",
                         f"Advance {dep_slug} to `ready`+ (or `archived`) before this WP can proceed")
 
         # ── Invariant 3b: optional_depends_on — non-gating existence check ───

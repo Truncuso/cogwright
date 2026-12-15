@@ -24,9 +24,7 @@ Archive-consumer contract (what an archived slug guarantees to edge consumers):
 ## Plans root
 
 `<feature>` (and `--supersedes <old>`) name folders inside `<PLANS_ROOT>/`.
-Resolve `<PLANS_ROOT>` per `${CLAUDE_PLUGIN_ROOT}/references/schema.md`
-§PLANS_ROOT resolution: env `SDD_PLANS_DIR` → project git-root `plans/` →
-global `~/.claude/plans/`.
+Resolve `<PLANS_ROOT>` per `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution (fail-closed; set `SDD_PLANS_DIR` when it refuses).
 
 ## Inputs
 

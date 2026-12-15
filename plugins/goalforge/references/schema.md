@@ -51,19 +51,58 @@ lifecycle = edit frontmatter in place, never move files.
 ## PLANS_ROOT resolution
 
 All skills write and read plan artifacts under `<PLANS_ROOT>/<feature>/`.
-Resolve `PLANS_ROOT` at runtime in this priority order:
+This section is the one written rule; every other mention points here.
 
-1. **`SDD_PLANS_DIR` env var** — if set, use it verbatim.
-2. **Project-local `plans/`** — if the session is inside a git repository
-   (i.e. `git rev-parse --show-toplevel` succeeds) OR a `plans/` directory
-   already exists at CWD, use `<git-toplevel>/plans/` (or `<CWD>/plans/` when
-   not in a git repo but `plans/` exists there).
-3. **Global fallback** — `~/.claude/plans/` (used when there is no project
-   context, e.g. pure agentic-OS planning sessions).
+**Order.** `PLANS_ROOT` resolves at runtime as:
 
-Skills reference `<PLANS_ROOT>` as a placeholder; they never hardcode
-`~/.claude/plans` as the sole location. The global fallback is explicit so
-agentic-OS planning continues to work unchanged.
+1. **`SDD_PLANS_DIR` env var** — if set, use it verbatim (first priority).
+2. **Inside a git repository** (`git rev-parse --show-toplevel` succeeds from
+   the anchor, default the cwd) only these legs apply:
+   - **`<git-root>/plans/`** when it holds a feature directory;
+   - **leg 2b: `<git-root>`** when the git root is itself named `plans` (a plans
+     tree kept as its own git repository) and holds a feature directory.
+
+   Anything else is a **refusal**: an absent or empty `<git-root>/plans/`, or one
+   that holds no feature directory, is an error naming `SDD_PLANS_DIR` (fail
+   closed). Inside git, `$(pwd)/plans/` is never taken (a subdirectory's own
+   `plans/` does not count) and the global root is never a fallback.
+3. **Outside git** only: `<cwd>/plans/` when it is a directory, else the global
+   root `~/.claude/plans/` (pure agentic-OS planning sessions).
+
+**Feature directory.** An immediate subdirectory of the plans root that holds a
+regular file `overview.md`, whose name is not dot-prefixed and is not
+`_archived` or `_archive`; frontmatter is not parsed and `_archived/` is not
+descended into. A plans root with no such subdirectory (only `ideas/`, `docs/`,
+`tools/`, wayfind-only effort dirs, or only `_archived/`) counts as empty.
+
+**One resolver.** `hooks/goalforge-plans-root.sh` holds the rule in
+`goalforge_resolve_plans_root [<anchor>]`, which prints the root, or writes one
+stderr line naming `SDD_PLANS_DIR` and returns 2. Five bash scripts source it:
+`goalforge-validate.sh`, `goalforge-status.sh`, `goalforge-archive.sh` and
+`goalforge-archive-batch.sh` capture
+`ROOT="$(goalforge_resolve_plans_root)" || exit 2`, and `goalforge-doctor.sh`
+reports a refusal (see the exceptions below; an explicit
+`--plans-root` / `<plans-dir>` argument still wins). The two Python sites
+(`goalforge-plan-index.py`, `goalforge-plan-index-json`) run its CLI form
+`bash <helper> --print [--from <dir>]`: prints the root and exits 0, or exits 2
+with one stderr line naming `SDD_PLANS_DIR`; no argument prints usage and exits
+2, `-h`/`--help` prints usage and exits 0. The CLI runs only when the file is
+executed, never when it is sourced. `goalforge-smoke.sh` does not source the
+helper: its bare mode requires an explicit `SDD_PLANS_DIR`.
+
+**Hook path.** The hooks keep the candidate list `goalforge_plans_roots`
+(`SDD_PLANS_DIR`, `<git-root>/plans`, leg 2b, `~/.claude/plans`) behind
+`goalforge_under_plans_root`, `goalforge_feature_dir_for` and
+`goalforge_wp_for`. Zero-breakage: on an unresolvable root they return
+not-in-scope, never block, and print nothing.
+
+**Two named exceptions** to the fail-closed script semantics:
+`goalforge-validate.sh --quiet` (the session-end hook form) prints exactly one
+line naming `SDD_PLANS_DIR` and exits 0 on a refusal; `goalforge-doctor.sh`
+reports a refusal as a `WARN: plans-root` warning (`warnx`, exempt from
+`--strict`), so bare and `--strict` runs exit 0 — reported, never a failure.
+
+Skills reference `<PLANS_ROOT>` as a placeholder and never hardcode a location.
 
 ---
 
