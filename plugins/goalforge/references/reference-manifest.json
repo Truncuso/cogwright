@@ -547,7 +547,15 @@
     },
     {
       "from": "skills/wayfind/SKILL.md",
+      "path": "skills/wayfind/references/open-items.md"
+    },
+    {
+      "from": "skills/wayfind/SKILL.md",
       "path": "skills/wayfind/references/ticket-fanout.md"
+    },
+    {
+      "from": "skills/wayfind/SKILL.md",
+      "path": "skills/wayfind/scripts/wayfind-open-items.sh"
     },
     {
       "from": "skills/wayfind/SKILL.md",
@@ -564,6 +572,10 @@
     {
       "from": "skills/wayfind/references/learning-goals.md",
       "path": "skills/wayfind/scripts/validate-map.sh"
+    },
+    {
+      "from": "skills/wayfind/references/open-items.md",
+      "path": "references/schema.md"
     },
     {
       "from": "skills/wayfind/references/ticket-fanout.md",

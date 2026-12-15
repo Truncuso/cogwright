@@ -14,7 +14,7 @@ description: >
 argument-hint: "<effort-slug> [chart]"
 metadata:
   skill-kind: preference
-  version: 0.3.2
+  version: 0.4.1
 hooks:
   Stop:
     - hooks:
@@ -394,6 +394,15 @@ which point the map is simply `working` again (no status unwind needed).
   `findings/ticket-NN.md`, a committed claim stamp with no findings, or a
   `status: resolved` ticket whose map pointer was not updated all leave the next
   session computing a frontier from a state that never existed.
+
+## Open items view
+
+Across every map at once: `bash "${CLAUDE_SKILL_DIR}/scripts/wayfind-open-items.sh" [--json] <PLANS_ROOT>...`
+(no root: `SDD_PLANS_DIR`, else exit 2; exit 3 when no root holds a map). Read-only. Per active
+map it prints open, frontier, blocked and claimed (from the two sibling scripts), claims older
+than `--claim-days` (7), open tickets idle over `--ticket-days` (30) and the rows of the map's
+own `## Loose items` table (`| item | since | next |`: work with no ticket yet) older than
+`--loose-days` (30). Convention and output shape: `references/open-items.md`.
 
 ## Dependencies
 

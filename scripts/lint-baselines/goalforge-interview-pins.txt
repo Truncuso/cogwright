@@ -1,0 +1,13 @@
+# goalforge release -> the exact interview version it ships.
+#
+# Section: ci-lints.sh --only interview-contract (check C5). Seam:
+# GF_IC_PIN_LEDGER. Format: `<goalforge version> <interview version>` per line;
+# `#` comments and blank lines are ignored. APPEND-ONLY: never edit a row.
+#
+# Why: goalforge pins interview exactly (packages/goalforge/relations.yaml), and an
+# install keeps serving its cached goalforge until the goalforge version changes. A
+# pin change shipped under an unchanged goalforge version therefore never reaches
+# existing installs. C5 requires the LAST row to equal the current (goalforge
+# version, interview pin) pair and every goalforge version to appear once, so a
+# pin change needs a goalforge bump and a new row.
+4.1.1 1.2.2
