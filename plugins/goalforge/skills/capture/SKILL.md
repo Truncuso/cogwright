@@ -113,7 +113,7 @@ evaluating the vague branch; unresolvable → take the non-vague path.
 prose handed to the `interview` plugin skill with the literal
 `preset: capture-intake`. The `interview` plugin skill takes only a `preset:`
 argument (no artifact argument), so that framing is the only channel to the
-drafted text; question technique and stopping behavior stay with the engine.
+drafted text; question technique, pacing and stopping stay with the engine.
 After a grill runs, stamp `intake_grill: done` on the frontmatter.
 
 **Fold the returned signals** back into `overview.md`: `RESOLVED_TERM` into the

@@ -220,7 +220,7 @@ the Design, and the Open Questions exactly as rendered in the block above, then
 delegate the Q&A loop to the `interview` plugin skill with the literal
 `preset: spec-grill`. The `interview` plugin skill takes only a `preset:`
 argument (no artifact argument), so that framing is the only channel to the
-draft; question technique and stopping behavior stay with the engine. Fold the
+draft; question technique, pacing and stopping stay with the engine. Fold the
 returned signals into a Step 2 / Step 2b revision (goal-facet signals go to
 Step 2b) and re-present this same gate — a grill never advances status and never
 writes `RATIFIED`. An `ADR_CANDIDATE` is carried as an open question and routed
