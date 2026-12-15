@@ -5,7 +5,7 @@
 #   goalforge-transition.sh <path> <to> --reason "<text>" \
 #       [--from <s>] [--actor <id>] [--override] \
 #       [--mode human|auto|evidence] [--evidence <path>] \
-#       [--agent <id>] [--decision-ref <ref>]
+#       [--agent <id>] [--decision-ref <ref>] [--commit <sha>] [--code-root <dir>]
 #   goalforge-transition.sh --self-test
 #
 # <path> is either a WP dir/overview.md (frontmatter has a `plan:` key) or a
@@ -36,7 +36,13 @@
 # file is gitignored, never committed.
 #
 # Exit: 0 transition written (or --help); 2 gate refusal — human gate,
-# ready-row gate, verified gate (references/state-machine.md §Policy); 1 every
+# ready-row gate, verified gate (references/state-machine.md §Policy), --commit
+# on any edge other than into implemented, and the code-root/commit-link
+# refusals on the WP edge into implemented (malformed owned_files, --code-root
+# not a git work tree or not holding every owned file, code WP run from the
+# plans repository without --code-root, owned files split across repositories,
+# unresolvable --commit, no first-parent diff inside owned_files, commit is a
+# shallow-clone boundary); 1 every
 # other refusal or error (illegal edge, --from mismatch, respec gate, the
 # ->ready goal-hash gate, evidence gate, reader crash, usage). Callers branch on 2.
 set -euo pipefail
@@ -400,6 +406,127 @@ PY
 }
 
 # ── A single transition (validated write under the per-feature lock) ─────────
+# ── Commit link (spec Interface Contract 9; rulings R37, R61, R63, R66, R68) ─
+# Runs only on the WP edge into implemented, after the respec, ready-row, human
+# and verified gates. The code root is --code-root, else the git work tree of
+# the current directory when EVERY owned file belongs to it, else the plans
+# repository when every owned file belongs to it. Membership is decided by git,
+# never by filesystem existence: a path belongs when git tracks it at the linked
+# commit or its first parent, or the commit's first-parent diff touches it
+# (entries ending in / match by prefix). Needs git >= 2.31.
+read_owned_files() {  # $1 overview.md -> one owned_files entry per line; exit 3 when malformed
+    # PyYAML, split as goalforge-validate.sh splits frontmatter. Absent, null or
+    # [] prints nothing; anything but a list of non-empty one-line strings (or
+    # frontmatter that does not parse, or no PyYAML) exits 3: fail closed.
+    python3 - "$1" 2>/dev/null <<'PY'
+import sys
+try:
+    import yaml
+    lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+    if not lines or lines[0].strip() != "---":
+        sys.exit(0)
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end is None:
+        sys.exit(0)
+    fm = yaml.safe_load("\n".join(lines[1:end])) or {}
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(3)
+owned = fm.get("owned_files") if isinstance(fm, dict) else 0
+if owned is None:
+    sys.exit(0)
+if not isinstance(owned, list) or not all(isinstance(x, str) and x.strip() and "\n" not in x for x in owned):
+    sys.exit(3)
+if owned:
+    print("\n".join(owned))
+PY
+}
+
+_fp_diff() {  # $1 root $2 sha $3.. paths -> first-parent diff names inside the paths
+    local root="$1" sha="$2"; shift 2
+    git -C "$root" --literal-pathspecs diff-tree --root --diff-merges=first-parent \
+        --no-commit-id --name-only -r "$sha" -- "$@" 2>/dev/null
+}
+
+_holds_all() {  # $1 root $2 sha; OWNED in scope -> 0 when every owned path belongs
+    local root="$1" sha="$2" p parent=""
+    git -C "$root" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
+    parent="$(git -C "$root" rev-parse -q --verify "$sha^1" 2>/dev/null || true)"
+    for p in "${OWNED[@]}"; do
+        [[ -n "$(git -C "$root" ls-tree -r --name-only "$sha" -- "$p" 2>/dev/null)" ]] && continue
+        [[ -n "$parent" && -n "$(git -C "$root" ls-tree -r --name-only "$parent" -- "$p" 2>/dev/null)" ]] && continue
+        [[ -n "$(_fp_diff "$root" "$sha" "$p")" ]] && continue
+        return 1
+    done
+}
+
+_repo_name() {  # $1 root -> basename of the main work tree (R61, R66)
+    local common
+    common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
+    if [[ "$common" == */.git ]]; then basename "$(dirname "$common")"
+    else common="$(basename "$common")"; printf '%s\n' "${common%.git}"; fi
+}
+
+# Sets LINK_COMMIT (full sha, or empty) and LINK_REPO; on a refusal prints one
+# stderr line naming the missing input and returns 2. Reads OVERVIEW,
+# FEATURE_DIR, WP_NAME, COMMIT_ARG, CODE_ROOT_ARG.
+resolve_commit_link() {
+    LINK_COMMIT=""; LINK_REPO=""
+    local -a OWNED=()
+    local owned_out
+    if ! owned_out="$(read_owned_files "$OVERVIEW")"; then
+        echo "ERROR: implemented refused: owned_files in $OVERVIEW is not a list of non-empty path strings (or its frontmatter does not parse as YAML); fix owned_files" >&2; return 2
+    fi
+    [[ -z "$owned_out" ]] || mapfile -t OWNED <<<"$owned_out"
+    local plans_root cwd_root root="" c probe sha
+    plans_root="$(git -C "$FEATURE_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -z "$COMMIT_ARG" && -z "$CODE_ROOT_ARG" ]] && [[ "${#OWNED[@]}" -eq 0 || -z "$plans_root" ]]; then
+        return 0
+    fi
+    if [[ -n "$CODE_ROOT_ARG" ]]; then
+        root="$(git -C "$CODE_ROOT_ARG" rev-parse --show-toplevel 2>/dev/null || true)"
+        if [[ -z "$root" ]]; then
+            echo "ERROR: implemented refused: --code-root $CODE_ROOT_ARG is not inside a git work tree" >&2; return 2
+        fi
+        probe="$(git -C "$root" rev-parse -q --verify "${COMMIT_ARG:-HEAD}^{commit}" 2>/dev/null || echo HEAD)"
+        if ! _holds_all "$root" "$probe"; then
+            echo "ERROR: implemented refused: --code-root $root does not hold every owned file of $WP_NAME (owned files split across repositories are refused); pass --code-root naming the one repository that holds them all" >&2; return 2
+        fi
+    else
+        cwd_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+        for c in "$cwd_root" "$plans_root"; do
+            [[ -n "$c" ]] || continue
+            probe="$(git -C "$c" rev-parse -q --verify "${COMMIT_ARG:-HEAD}^{commit}" 2>/dev/null || echo HEAD)"
+            if _holds_all "$c" "$probe"; then root="$c"; break; fi
+        done
+        if [[ -z "$root" ]]; then
+            echo "ERROR: implemented refused: the owned_files of $WP_NAME do not all belong to the repository of the current directory nor to the plans repository (code WP run from the plans repository, or owned files split across repositories); run from the code repository or pass --code-root <dir>" >&2; return 2
+        fi
+    fi
+    if [[ -n "$COMMIT_ARG" ]]; then
+        sha="$(git -C "$root" rev-parse -q --verify "$COMMIT_ARG^{commit}" 2>/dev/null || true)"
+        if [[ -z "$sha" ]]; then
+            echo "ERROR: implemented refused: --commit $COMMIT_ARG does not resolve to a commit in $(_repo_name "$root" || echo "$root")" >&2; return 2
+        fi
+    else
+        sha="$(git -C "$root" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null || true)"
+        if [[ -z "$sha" ]]; then
+            echo "ERROR: implemented refused: $(_repo_name "$root" || echo "$root") has no HEAD commit; pass --commit <sha>" >&2; return 2
+        fi
+    fi
+    local shallow
+    shallow="$(git -C "$root" rev-parse --path-format=absolute --git-path shallow 2>/dev/null || true)"
+    if [[ -n "$shallow" && -f "$shallow" ]] && grep -qxF "$sha" "$shallow"; then
+        echo "ERROR: implemented refused: commit $sha is a shallow-clone boundary in $(_repo_name "$root" || echo "$root"): its parent is missing (shallow clone), so its first-parent diff cannot be read; run git fetch --deepen=1 (or --unshallow) and retry" >&2; return 2
+    fi
+    if [[ "${#OWNED[@]}" -gt 0 && -z "$(_fp_diff "$root" "$sha" "${OWNED[@]}")" ]]; then
+        echo "ERROR: implemented refused: commit $sha has no first-parent diff inside the owned_files of $WP_NAME; pass --commit naming the commit that changed them" >&2; return 2
+    fi
+    LINK_REPO="$(_repo_name "$root")" || { echo "ERROR: implemented refused: cannot read the git common dir of $root" >&2; return 2; }
+    LINK_COMMIT="$sha"
+}
+
 transition() {
     local WP_PATH="$1" TO="$2"
     local WP_DIR OVERVIEW FEATURE_DIR FROM KIND SECTION
@@ -624,7 +751,7 @@ transition() {
     local LEDGER="$FEATURE_DIR/.sdd-transitions.jsonl"
     local TODAY TS COMMIT WP_NAME
     TODAY="$(date +%F)"
-    COMMIT="$(git -C "$FEATURE_DIR" rev-parse HEAD 2>/dev/null || true)"
+    COMMIT=""  # set only on the WP edge into implemented (resolve_commit_link)
     WP_NAME="$(basename "$WP_DIR")"
 
     # ── Attribution stamp (auto-filled; degrade-not-block) ───────────────────
@@ -802,6 +929,17 @@ PY
             return 2
         fi
     fi
+    # ── commit link: only on the WP edge into implemented, after every gate ──
+    local LINK_COMMIT="" LINK_REPO="" LINK_RC=0
+    if [[ "$KIND" == "wp" && "$TO" == "implemented" ]]; then
+        resolve_commit_link || LINK_RC=$?
+        if [[ "$LINK_RC" -ne 0 ]]; then flock -u 9; exec 9>&-; return "$LINK_RC"; fi
+        COMMIT="$LINK_COMMIT"
+    elif [[ -n "$COMMIT_ARG" ]]; then
+        flock -u 9; exec 9>&-
+        echo "ERROR: --commit is accepted only on the edge into implemented; refused on $FROM -> $TO" >&2
+        return 2
+    fi
     TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"  # inside the lock: ts order == ledger order (L1-l8)
     do_write "$OVERVIEW" "$TO" "$TODAY" "$LEDGER" "$WP_NAME" "$FROM" \
              "$REASON" "$ACTOR" "$OVERRIDE" "$COMMIT" "$TS" \
@@ -822,7 +960,7 @@ PY
         "model=$MODEL" "provider=$PROVIDER" "agent=$AGENT" "decision_ref=$DECISION_REF")"
     if [[ -n "$COMMIT" ]]; then
         emit_trace "$FEATURE_DIR" "$(_trace_event_json commit.linked \
-            "wp=$WP_NAME" "commit=$COMMIT" \
+            "wp=$WP_NAME" "commit=$COMMIT" "repo=$LINK_REPO" \
             "actor=$ACTOR" "mode=$MODE" "override=$OVERRIDE" "session=$SESSION" \
             "model=$MODEL" "provider=$PROVIDER" "agent=$AGENT" "decision_ref=$DECISION_REF")"
     fi
@@ -1461,6 +1599,8 @@ MODE="auto"
 EVIDENCE=""
 AGENT=""
 DECISION_REF=""
+COMMIT_ARG=""
+CODE_ROOT_ARG=""
 SELFTEST=0
 POS=()
 
@@ -1475,6 +1615,8 @@ while [[ $# -gt 0 ]]; do
         --evidence)     EVIDENCE="${2:-}"; shift 2 ;;
         --agent)        AGENT="${2:-}"; shift 2 ;;
         --decision-ref) DECISION_REF="${2:-}"; shift 2 ;;
+        --commit)       COMMIT_ARG="${2:-}"; shift 2 ;;
+        --code-root)    CODE_ROOT_ARG="${2:-}"; shift 2 ;;
         -h|--help)      usage; exit 0 ;;
         --*)            echo "ERROR: unknown flag: $1" >&2; exit 1 ;;
         *)              POS+=("$1"); shift ;;
@@ -1487,7 +1629,7 @@ if [[ "$SELFTEST" -eq 1 ]]; then
 fi
 
 if [[ "${#POS[@]}" -lt 2 ]]; then
-    echo "ERROR: usage: goalforge-transition.sh <wp-path> <to> --reason \"<text>\" [--from <s>] [--actor <id>] [--override] [--mode human|auto|evidence] [--evidence <path>] [--agent <id>] [--decision-ref <ref>]" >&2
+    echo "ERROR: usage: goalforge-transition.sh <wp-path> <to> --reason \"<text>\" [--from <s>] [--actor <id>] [--override] [--mode human|auto|evidence] [--evidence <path>] [--agent <id>] [--decision-ref <ref>] [--commit <sha>] [--code-root <dir>]" >&2
     exit 1
 fi
 

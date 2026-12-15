@@ -163,6 +163,7 @@ A first-class emitted edge linking a commit to a WP — never a scraped git join
 | `wp` | string | yes | WP the commit belongs to. |
 | `commit` | string | yes | Short (or full) commit hash. |
 | `task` | string | no | Task the commit backfills, if known. |
+| `repo` | string | no | Repository the sha belongs to: the basename of its main work tree (from `git rev-parse --path-format=absolute --git-common-dir`), so a linked worktree records its main repository's name; never a path or a remote URL. `goalforge-transition.sh` writes `commit.linked` only on the WP edge into `implemented` and always sets it there; other emitters may omit it. |
 
 Plus attribution fields (as above).
 
@@ -642,6 +643,7 @@ these; validators select the branch set by the row's `schema_version`.
         "wp": { "type": "string" },
         "commit": { "type": "string" },
         "task": { "type": "string" },
+        "repo": { "type": "string" },
         "actor": { "type": "string" },
         "mode": { "type": "string" },
         "override": { "type": "boolean" },

@@ -192,8 +192,8 @@ fi
 # Each transition runs in a package-layout mirror (scripts/ plus references/)
 # under HOME=$T/home.
 PKG_DIR="$(cd "$SD/../.." && pwd)"
-mirror() { # $1=mirror dir -> a copy of scripts/ + references/
-    mkdir -p "$1"; cp -a "$PKG_DIR/scripts" "$PKG_DIR/references" "$1/"
+mirror() { # $1=mirror dir -> a copy of scripts/ + references/ + hooks/
+    mkdir -p "$1"; cp -a "$PKG_DIR/scripts" "$PKG_DIR/references" "$PKG_DIR/hooks" "$1/"
 }
 f_hint() { # $1=transition $2=wp-dir $3=label $4=needle option (--restamp-legacy|--record)
     local st out rc wpd

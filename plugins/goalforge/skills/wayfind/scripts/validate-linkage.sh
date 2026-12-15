@@ -10,7 +10,7 @@
 # Provenance note only, NOT an authority (unresolvable from an installed
 #           plugin): ~/.claude/plans/_archived/wayfind/spec.md
 #
-#   validate-linkage.sh <effort-dir>   # dir containing wayfind/map.md + tickets
+#   validate-linkage.sh <effort-dir|wayfind-dir>   # effort dir containing wayfind/, or that wayfind/ dir itself
 #
 # READ-ONLY: never writes or mutates the effort dir. No network.
 #
@@ -48,16 +48,23 @@ unquote() {
 }
 
 # --- argument handling ------------------------------------------------------
-[ $# -eq 1 ] || die "usage: $PROG <effort-dir>"
+[ $# -eq 1 ] || die "usage: $PROG <effort-dir|wayfind-dir>"
 # This script takes NO options. Reject any `--*` token by name — letting it fall
 # through into effort-dir handling reports "effort dir not found: --self-test",
 # which misdescribes the mistake.
 case "$1" in
-  --*) die "unknown option: $1 (usage: $PROG <effort-dir>)" ;;
+  --*) die "unknown option: $1 (usage: $PROG <effort-dir|wayfind-dir>)" ;;
 esac
 EFFORT_DIR="$1"
 [ -d "$EFFORT_DIR" ] || die "effort dir not found: $EFFORT_DIR"
-WAYFIND_DIR="$EFFORT_DIR/wayfind"
+# Accept the effort dir or the wayfind/ dir itself (the sibling validators take
+# paths inside wayfind/). Detected by the RESOLVED basename, so "." from inside
+# wayfind/ works; a wayfind-named dir that holds its own wayfind/ is an effort dir.
+if [ "$(basename "$(cd -P "$EFFORT_DIR" && pwd)")" = "wayfind" ] && [ ! -d "$EFFORT_DIR/wayfind" ]; then
+  WAYFIND_DIR="$EFFORT_DIR"
+else
+  WAYFIND_DIR="$EFFORT_DIR/wayfind"
+fi
 [ -d "$WAYFIND_DIR" ] || die "no wayfind/ subdir under: $EFFORT_DIR"
 
 shopt -s nullglob

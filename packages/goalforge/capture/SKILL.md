@@ -271,9 +271,7 @@ ceremony is skipped. After Step 5:
 
 ## Plans root
 
-Resolve `<PLANS_ROOT>` at runtime per the priority rules in
-`${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution:
-env `SDD_PLANS_DIR` → project git-root `plans/` → global `~/.claude/plans/`.
+Resolve `<PLANS_ROOT>` per `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution (fail-closed; set `SDD_PLANS_DIR` when it refuses).
 
 ## Template reference
 

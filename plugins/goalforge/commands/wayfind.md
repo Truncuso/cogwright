@@ -37,9 +37,8 @@ skill owns chart/work/graduate.
 3. **Explicit chart** — if the second argument is `chart`, invoke the
    `wayfind` skill in chart mode for `<effort-slug>` (re-chart / add
    tickets), regardless of whether a map already exists.
-4. **Auto-phase** (a slug, no second argument). Resolve `<PLANS_ROOT>` per
-   `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution:
-   env `SDD_PLANS_DIR` → project git-root `plans/` → global `~/.claude/plans/`.
+4. **Auto-phase** (a slug, no second argument).
+   Resolve `<PLANS_ROOT>` per `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution (fail-closed; set `SDD_PLANS_DIR` when it refuses).
    - `<PLANS_ROOT>/<effort-slug>/wayfind/map.md` absent → invoke the `wayfind`
      skill in **chart** mode.
    - `<PLANS_ROOT>/<effort-slug>/wayfind/map.md` present → **work** mode (next

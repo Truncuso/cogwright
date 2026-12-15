@@ -7,7 +7,8 @@
 # one feature-level transition, and asserts:
 #   - a wp.status_changed row appears (WP target) and validates against the schema
 #   - a feature.status_changed row appears (feature target) and validates
-#   - a commit.linked row appears when a commit hash is recorded
+#   - a commit.linked row appears on the edge into implemented (Interface
+#     Contract 9 code root) and the reopen edge writes none (R37)
 #   - each emitted row validates against the JSON Schema embedded in
 #     references/trace-events.md
 #   - ZERO-BREAKAGE: with the emitter pointed at an absent path, the transition
@@ -114,17 +115,24 @@ else
     no "WP transition should emit a schema-valid wp.status_changed row"
 fi
 
-# commit.linked appears when a commit hash is recorded. The scratch tree is not a
-# git repo, so COMMIT resolves empty and NO commit.linked row is emitted — make it
-# a real repo so a commit hash is recorded, then drive another WP transition.
+# commit.linked is written only on the WP edge into implemented (R37, Interface
+# Contract 9). Make the feature dir a git repo, prove the reopen edge writes no
+# row, then take the edge into implemented with --code-root naming that repo.
 git -C "$FEAT" init -q 2>/dev/null || true
 git -C "$FEAT" add -A >/dev/null 2>&1 || true
 git -C "$FEAT" -c user.email=e@x -c user.name=n commit -qm init >/dev/null 2>&1 || true
 bash "$TRANSITION" "$WP" spec --reason "reopen" >/dev/null 2>&1
-if _check_type "$LOG" commit.linked >/dev/null 2>&1; then
-    ok "WP transition in a git repo emits a schema-valid commit.linked row"
+if ! grep -q '"type":"commit.linked"' "$LOG" 2>/dev/null; then
+    ok "reopen edge writes no commit.linked row"
 else
-    no "WP transition in a git repo should emit a commit.linked row"
+    no "reopen edge should write no commit.linked row"
+fi
+bash "$TRANSITION" "$WP" implemented --code-root "$FEAT" --reason "impl" >/dev/null 2>&1
+if _check_type "$LOG" commit.linked >/dev/null 2>&1 \
+   && [[ "$(grep -c '"type":"commit.linked"' "$LOG")" -eq 1 ]]; then
+    ok "edge into implemented emits one schema-valid commit.linked row"
+else
+    no "edge into implemented should emit one schema-valid commit.linked row"
 fi
 
 # ── FEATURE-level transition executing→completed → feature.status_changed ──────
