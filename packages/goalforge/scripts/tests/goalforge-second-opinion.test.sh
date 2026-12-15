@@ -235,6 +235,20 @@ else
     cat "$FEATURE/trace-events.jsonl" 2>/dev/null
 fi
 
+# --- case 8b: the leaf's own reason survives into the skipped event ----------
+# 2026-11-29 misdiagnosis: only `leaf-exit-N` was recorded, so a missing codex
+# credential store read as a model-pin fault. Reason rides in the reason text
+# AND as an additive `leaf_reason` field.
+STUB_EXIT=5 STUB_REASON=credential_store_missing run_so_pinned dispatch-default.yaml spec-no-egress.md
+if [[ "$(cat "$T/exit.txt")" == "0" ]] && trace_has 'second_opinion.skipped' \
+    && trace_has 'leaf-exit-5' && trace_has '"leaf_reason": *"credential_store_missing"' \
+    && trace_has 'leaf-reason: credential_store_missing'; then
+    ok "leaf exit 5 + reason -> skipped carries leaf_reason credential_store_missing"
+else
+    bad "leaf exit 5 + reason -> skipped carries leaf_reason credential_store_missing"
+    cat "$FEATURE/trace-events.jsonl" 2>/dev/null
+fi
+
 # --- case 9 (known-bad): the pinned call with neither --verdict nor --diff ---
 # verify/SKILL.md pinned the call WITHOUT the payload flags before this lap;
 # such a call must skip, not send an empty verdict + empty diff to the leaf.
@@ -511,14 +525,14 @@ else
 fi
 
 # ledger accumulated exactly one row per leaf call (cases 2,3,4,6,7,8,10,12,13,
-# 14,14a,14b,14c,14d,14e,14f,14g,14h,14i,14j,15,16a,16b = 23; cases 1, 5, 9 and
+# 8b,14,14a,14b,14c,14d,14e,14f,14g,14h,14i,14j,15,16a,16b = 24; cases 1, 5, 9 and
 # 11 never reach the leaf. 16b reaches the leaf — STUB_EXIT=1 — but its
 # second_opinion.skipped emit carries no decision_ref, which is exactly the
 # case it asserts)
-if [[ "$(wc -l < "$GOALFORGE_DISPATCH_LEDGER")" == "23" ]]; then
-    ok "ledger row count equals leaf-call count (23)"
+if [[ "$(wc -l < "$GOALFORGE_DISPATCH_LEDGER")" == "24" ]]; then
+    ok "ledger row count equals leaf-call count (24)"
 else
-    bad "ledger row count equals leaf-call count (23): got $(wc -l < "$GOALFORGE_DISPATCH_LEDGER")"
+    bad "ledger row count equals leaf-call count (24): got $(wc -l < "$GOALFORGE_DISPATCH_LEDGER")"
 fi
 
 # --- case 17 (wp-15 fix/b4): the SHIPPED dispatch.yaml pins codex/gpt-6-luna
