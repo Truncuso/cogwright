@@ -9,7 +9,7 @@ description: >
   /spec /plan /implement /verify or /goalforge-run.
 metadata:
   skill-kind: preference
-  version: 4.1.1
+  version: 4.2.0
 ---
 
 # goalforge — Spec-Driven Development chain (LOCAL authority)
