@@ -431,6 +431,10 @@
     },
     {
       "from": "skills/harden/SKILL.md",
+      "path": "references/harden-respondent.md"
+    },
+    {
+      "from": "skills/harden/SKILL.md",
       "path": "references/lens-ownership.md"
     },
     {

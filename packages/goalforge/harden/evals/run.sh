@@ -67,6 +67,8 @@ check "G1 --override --reason belongs to goalforge-transition.sh, not the fronti
 check "G2 runs goalforge-preharden-lint.sh" "goalforge-preharden-lint.sh"
 check "G2 runs goalforge-open-questions-gate.sh --check" "goalforge-open-questions-gate.sh\" --check"
 check "unattended respondent is an agent, stamped answered_by: agent" "stamping \`answered_by:"
+check "attended respondent runs the interview engine with preset harden-facets" "\`preset: harden-facets\`"
+check "attended respondent details live in references/harden-respondent.md" "references/harden-respondent.md\`"
 
 # G3 — review pass, bounded by stop rule
 check "G3 stop-rule script goalforge-harden-stop.sh with exit codes 0/3/2" "goalforge-harden-stop.sh\" <wp-dir>   # 0 run, 3 park, 2 error"
@@ -94,6 +96,25 @@ check "advance on the human door only on an explicit yes" "advance only on an ex
 # Gotchas
 check "goal edit after approval trips evolved-goal-without-reharden under --strict" "evolved-goal-without-reharden"
 check "a park is only reviewable through harden.parked + answered_by: agent stamps" "\`harden.parked\` + \`answered_by: agent\`"
+
+# Attended respondent reference (C7): probe, sink binding, signal mapping, fallback
+REF_MD="$SKILL_DIR/../references/harden-respondent.md"
+check_ref() {
+  local desc="$1" pattern="$2"
+  if [ -f "$REF_MD" ] && grep -qF -- "$pattern" "$REF_MD"; then
+    echo "  PASS [STATIC-CONTRACT]: $desc"; PASS=$((PASS+1))
+  else
+    echo "  FAIL [STATIC-CONTRACT]: $desc"; echo "        expected in harden-respondent.md: $pattern"; FAIL=$((FAIL+1))
+  fi
+}
+check_ref "engine resolved by the session-listing probe" "(plugin \`interview@cogwright\`) is in the session skill listing"
+check_ref "unresolvable engine: one question at a time" "one question at a time with \`AskUserQuestion\`"
+check_ref "failed call after the probe falls back, never stalls" "never stall G2"
+check_ref "sink bound before the interview starts" "Bind the sink before the interview starts"
+check_ref "harden, not the engine, applies the answers" "harden applies the answers"
+check_ref "RESOLVED_TERM has a destination" "| \`RESOLVED_TERM\` |"
+check_ref "ADR_CANDIDATE routed to adr-write" "routed to \`adr-write\` when resolvable"
+check_ref "deferred handoff marks the bullet [deferred]" "| \`HANDOFF_SUGGESTION: deferred\` | the bullet marked \`[deferred]\` |"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
