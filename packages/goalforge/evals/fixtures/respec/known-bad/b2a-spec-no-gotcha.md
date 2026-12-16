@@ -39,16 +39,16 @@ Templates: `~/.claude/skills/goalforge/references/templates/`.
 
 ## Unattended mode (`SDD_AUTONOMY=unattended`)
 
-When `SDD_AUTONOMY=unattended` is set (the `autopilot` driver sets it), the
+When `SDD_AUTONOMY=unattended` is set (an unattended `goalforge-run` sets it), the
 `spec → ready` ratification has no human to grant it. **Do not call
 `AskUserQuestion` to wait — PARK:** the stage writes the proposal and parks; it never writes RATIFIED,
 never runs `goalforge-respec-apply.sh`, and never takes `spec -> ready`. Write the
 verbatim approval prompt to a handoff and stop (the run resumes at feature
-`spec` when a human approves, or on the next `/autopilot`); the parked prompt
+`spec` when a human approves, or on the next `goalforge-run`); the parked prompt
 is the gate block with the `grill` token stripped. A first spec may still take
 the ungated `draft -> spec` proposal edge. Accepting a spec is a human commitment.
 Spec *content* quality checks (personas/architect/judge) are evidence-decidable and
-still run. See `~/.claude/skills/autopilot/references/autonomy-policy.md`. Unset
+still run. See `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`. Unset
 (`interactive`) behaviour is unchanged.
 
 ## Inputs

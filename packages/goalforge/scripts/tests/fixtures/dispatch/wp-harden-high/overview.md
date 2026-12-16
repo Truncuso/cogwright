@@ -15,7 +15,7 @@ contract_slice: [C4]
 plan: fixture
 tags: []
 goal:
-  outcome: "Fixture WP whose severity/register select the 300k panel soft threshold in harden-stop."
+  outcome: "Fixture WP whose severity/register select the 1150000 panel soft band in harden-stop."
   verification:
     strategy: deterministic
     command: "bash scripts/tests/goalforge-harden-stop.test.sh"
@@ -23,14 +23,14 @@ goal:
       - id: f1
         given: "this WP at severity HIGH, register production"
         when: "goalforge-harden-stop.sh reads the trace"
-        then: "the 300k panel soft threshold applies, not the 60k single-pass one"
+        then: "the 1150000 panel soft band applies, not the 275000 single-pass one"
         oracle: "scripts/tests/goalforge-harden-stop.test.sh"
 ---
 
 ## Goal
 
 Fixture only. `severity: HIGH` + `register: production` is the combination
-that selects the 300k panel soft threshold; the round cap stays the hard park.
+that selects the 1150000 panel soft band; the round cap stays the hard park.
 
 ## Verification
 

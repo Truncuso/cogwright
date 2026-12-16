@@ -139,7 +139,7 @@ OWNED=(
   scripts/goalforge-path-idiom-lint.sh scripts/tests/goalforge-path-idiom-lint.test.sh
   scripts/goalforge-preharden-lint.sh scripts/tests/goalforge-preharden-lint.test.sh
   capture/SKILL.md archive/SKILL.md plan-index/SKILL.md wayfind/SKILL.md spec/SKILL.md
-  references/schema.md references/dispatch-template.md scripts/goalforge-route.sh
+  references/schema.md scripts/goalforge-route.sh
   wayfind/references/ticket-fanout.md references/state-machine.md
   scripts/goalforge-transition.sh references/templates/feature-overview.md
   scripts/tests/goalforge-respec.test.sh
@@ -218,7 +218,6 @@ wave_gone() {  # $1 package root
     local root="$1" rc=0
     grep -qE '"route":[[:space:]]*"fast"\|"standard"\|"wave"|"route":"fast"\|"standard"\|"wave"|route, confidence = "wave"' \
         "$root/scripts/goalforge-route.sh" && { echo "wave still in the route enum"; rc=1; }
-    grep -qF 'Wave-route brief instance' "$root/references/dispatch-template.md" && { echo "Wave-route brief instance heading present"; rc=1; }
     [[ -d "$root/evals/wave-route" ]] && { echo "evals/wave-route/ still present"; rc=1; }
     grep -qF 'retired 2026-09-27, ticket-84' "$root/wayfind/references/ticket-fanout.md" || { echo "ticket-fanout.md lacks the execute-wave retirement"; rc=1; }
     return "$rc"

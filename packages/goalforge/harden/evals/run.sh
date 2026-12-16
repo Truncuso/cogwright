@@ -95,7 +95,18 @@ check "advance on the human door only on an explicit yes" "advance only on an ex
 
 # Gotchas
 check "goal edit after approval trips evolved-goal-without-reharden under --strict" "evolved-goal-without-reharden"
-check "a park is only reviewable through harden.parked + answered_by: agent stamps" "\`harden.parked\` + \`answered_by: agent\`"
+# The park-stamp text moved out of SKILL.md (cut-C5/A2) into harden/references/harden-rules.md.
+RULES_MD="$SKILL_DIR/references/harden-rules.md"
+check_rules() {
+  local desc="$1" pattern="$2"
+  if [ -f "$RULES_MD" ] && grep -qF -- "$pattern" "$RULES_MD"; then
+    echo "  PASS [STATIC-CONTRACT]: $desc"; PASS=$((PASS+1))
+  else
+    echo "  FAIL [STATIC-CONTRACT]: $desc"; echo "        expected in harden-rules.md: $pattern"; FAIL=$((FAIL+1))
+  fi
+}
+check_rules "a park is reviewable through the harden.parked stamp" "\`harden.parked\`"
+check_rules "an agent respondent is stamped answered_by: agent" "\`answered_by: agent\`"
 
 # Attended respondent reference (C7): probe, sink binding, signal mapping, fallback
 REF_MD="$SKILL_DIR/../references/harden-respondent.md"

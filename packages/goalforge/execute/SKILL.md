@@ -3,7 +3,7 @@ name: execute
 description: "Run ONE work package from `status: ready` to `implemented`: dispatch one owning agent against the WP checklist, run the deterministic verification, land exactly one conventional commit. Never writes `verified` — that edge belongs to goalforge-verify. TRIGGER: /implement <wp-path>, or when the chain reaches the execute step."
 metadata:
   skill-kind: preference
-  version: 3.0.0
+  version: 3.1.0
 hooks:
   Stop:
     - hooks:
@@ -72,7 +72,7 @@ carrying integer `tokens` and `tool_uses`:
 
 ## 4 — The WP brief
 
-One brief per dispatch, written in-session. No brief files, no task files.
+One brief per dispatch, written in-session. No brief files, no task files. Return, escalation, fall-through, `goalforge-issue`: `references/brief.md`.
 ```
 Role: implement <wp-slug> — <goal.outcome>.
 Model: <model>   Effort: <effort>          (from pick-agent; not a default)

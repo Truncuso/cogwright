@@ -28,9 +28,9 @@ writable copy `cp -r`s it into its own `mktemp -d` root.
 | `wp-admitted.md` | wp-08 | a two-item code/py WP compiled against the admitted rows |
 | `workflow_probe.mjs` / `check_admitted.py` | wp-08 b1 | execute a compiled script under stub `agent`/`pipeline`/`log` hooks and assert what it DID (stage of each agent, gate conditioning on the runner's `exit_code`, the leg data) |
 | `trace-b5.jsonl` | b5 | one `dispatch.launched` + one `dispatch.completed` at `tokens: 260000`, `tool_uses: 12` — above `rollup.token_warn: 250000` |
-| `trace-b7-320k.jsonl` | b7 | one `harden.round` at `tokens: 320000`, round 1 |
+| `trace-b7-320k.jsonl` | b7 | one `harden.round` at `tokens: 320000`, round 1 (the hard-ceiling cases; the soft-band cases build their traces under `mktemp`) |
 | `trace-b7-rounds2.jsonl` | b7 | two `harden.round` rows at `tokens: 1000` — the round cap, not the token sensor |
-| `wp-harden-high/overview.md` | b7 | WP at `severity: HIGH`, `register: production` (selects the 300k panel soft threshold) |
+| `wp-harden-high/overview.md` | b7 | WP at `severity: HIGH`, `register: production` (selects the 1150000 panel soft band; single tier is 275000) |
 
 Every `dispatch-*.yaml` variant is generated from `dispatch-default.yaml` by
 mutating ONE key; edit the default and regenerate rather than hand-patching a

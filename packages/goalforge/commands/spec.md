@@ -4,11 +4,7 @@ description: "Spec authoring via the goalforge chain — scaffold a new feature 
 
 # /spec
 
-> `${CLAUDE_PLUGIN_ROOT}` is the installed plugin root (`plugins/goalforge/`),
-> where each child skill lives at `skills/<child>/SKILL.md`. The variable is
-> unset on a direct load from the source package — there read
-> `packages/goalforge/<child>/SKILL.md` (the source package has no `skills/`
-> directory; `scripts/goalforge-generate.sh` adds it when generating the plugin).
+> Child skills: `${CLAUDE_PLUGIN_ROOT}/skills/<child>/SKILL.md` in the installed plugin, or `packages/goalforge/<child>/SKILL.md` on a direct load from the source package (`${CLAUDE_PLUGIN_ROOT}` unset).
 
 Entry point of the goalforge chain: `/spec → /plan → /implement → /verify`.
 
@@ -26,8 +22,7 @@ for it before starting.
 package: they do not trigger by discovery and have no separate Skill-tool name.
 Execute them by reading their `SKILL.md` directly and following the procedure
 in-session — `${CLAUDE_PLUGIN_ROOT}/skills/capture/SKILL.md` and
-`${CLAUDE_PLUGIN_ROOT}/skills/spec/SKILL.md`. `Skill(skill: "goalforge-spec")`
-fails with "Unknown skill" — do not retry that call. Delegating through the
+`${CLAUDE_PLUGIN_ROOT}/skills/spec/SKILL.md`. Delegating through the
 `goalforge-run` orchestrator (`${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md`) is
 the alternative when the whole chain should be driven end-to-end.
 

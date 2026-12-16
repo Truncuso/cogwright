@@ -24,15 +24,20 @@
 # other event carries. The harden skill (T13) is the intended producer, one
 # row per completed round.
 #
-# Usage: goalforge-harden-stop.sh <wp-dir> [--dispatch <path>]
+# Usage: goalforge-harden-stop.sh <wp-dir> [--dispatch <path>] [--check]
 #        goalforge-harden-stop.sh --reset --reason <text> --decision-ref <path> <wp-dir>
 # Exit 0: round N+1 may run. Also the SOFT-token path: with no hard ceiling
 #         configured, tokens above the soft threshold emit one `harden.warn`
 #         row and still exit 0 (C4: tokens are a sensor, the round cap is the
-#         only default hard park).
+#         only default hard park). The WARN fires at most ONCE per WP since
+#         its last honoured reset (a same-WP `harden.warn` row after that
+#         reset silences it) and carries `total=<n> band=<threshold>
+#         tier=<single|panel>`.
 # Exit 3: PARK — rounds-so-far >= 2, OR cumulative tokens > a CONFIGURED hard
-#         ceiling. Appends a `harden: ceiling-breached, rounds=<N>` row to
-#         <wp-dir>/findings.md and emits `harden.parked` (best-effort — a
+#         ceiling. Appends a `harden: ceiling-breached, rounds=<N>,
+#         reason: <round-cap|token-ceiling>` row to <wp-dir>/findings.md
+#         and emits `harden.parked` with `reason: round-cap` or
+#         `reason: token-ceiling` (best-effort — a
 #         rejected/unavailable emit never changes this exit code); a WP whose
 #         last `harden.parked` row is already later than its last
 #         `harden.reset` row is STICKY — already parked — and this exit is
@@ -40,6 +45,11 @@
 # Exit 2: internal error (bad usage, wp-dir missing, overview.md unreadable,
 #         corrupt trace line count fails to parse) — fail-closed, never a
 #         silent pass.
+#
+# --check mode: a side-effect-free probe. Same verdict and exit code as a
+# plain run, but writes no findings.md row and no trace row (no harden.warn,
+# no harden.parked); the would-be park or WARN is printed with a `(check)`
+# marker on stderr.
 #
 # --reset mode (wp-14): re-enters a WP parked by the round cap on a recorded
 # human ruling. `--decision-ref` is required and admission is fail-closed —
@@ -57,14 +67,16 @@
 # when configured: `SDD_HARDEN_TOKEN_CEILING=<N>` (wins) or `harden.token_ceiling:
 # <N>` in the dispatch file (`--dispatch <path>`, default the package
 # references/dispatch.yaml). With neither set (the shipped `null`), the token
-# budget is a soft threshold picked from the WP's `severity`/`register`:
-# 300000 for a `severity: HIGH` + `register: production` panel WP, else 60000.
+# budget is a soft band on the per-WP total since the last honoured reset,
+# picked from the WP's `severity`/`register` (R120, measured): 1150000 for a
+# `severity: HIGH` + `register: production` panel WP, else 275000.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly MAX_ROUNDS=2
-readonly SOFT_PANEL=300000
-readonly SOFT_SINGLE=60000
+# Soft bands: per-WP harden total since the last honoured reset (R120).
+readonly SOFT_PANEL=1150000
+readonly SOFT_SINGLE=275000
 DISPATCH_PATH="$SCRIPT_DIR/../references/dispatch.yaml"
 
 # Best-effort event emit — never affects this script's exit code. $1 is a JSON
@@ -94,9 +106,9 @@ sys.stdout.write(json.dumps({
 }
 
 emit_warn() {
-    local wp="$1" feat_dir="$2" tokens="$3" threshold="$4" payload
+    local wp="$1" feat_dir="$2" tokens="$3" threshold="$4" tier="$5" payload
     command -v python3 >/dev/null 2>&1 || return 0
-    payload="$(WP="$wp" TOKENS="$tokens" THRESHOLD="$threshold" python3 -c '
+    payload="$(WP="$wp" TOKENS="$tokens" THRESHOLD="$threshold" TIER="$tier" python3 -c '
 import json, os, sys
 sys.stdout.write(json.dumps({
     "type": "harden.warn",
@@ -104,6 +116,7 @@ sys.stdout.write(json.dumps({
     "reason": "tokens-above-soft-threshold",
     "tokens": int(os.environ["TOKENS"]),
     "threshold": int(os.environ["THRESHOLD"]),
+    "tier": os.environ["TIER"],
 }))
 ' 2>/dev/null)" || return 0
     emit_json "$feat_dir" "$payload"
@@ -130,16 +143,17 @@ if isinstance(ceiling, int) and not isinstance(ceiling, bool):
 PY
 }
 
-# Soft threshold from the WP overview.md frontmatter: the panel band (300k)
-# only for severity HIGH + register production, else the single-pass 60k.
-soft_threshold() {
+# Soft tier from the WP overview.md frontmatter: `panel` (band 1150000, the
+# per-WP total since the last honoured reset) only for severity HIGH +
+# register production, else `single` (band 275000).
+soft_tier() {
     local ov="$1" sev reg
     sev="$(awk 'NR==1 && $0=="---"{infm=1;next} infm && $0=="---"{exit} infm && /^severity:[ \t]*/ {sub(/^severity:[ \t]*/,""); gsub(/["'"'"']/,""); print; exit}' "$ov" 2>/dev/null)"
     reg="$(awk 'NR==1 && $0=="---"{infm=1;next} infm && $0=="---"{exit} infm && /^register:[ \t]*/ {sub(/^register:[ \t]*/,""); gsub(/["'"'"']/,""); print; exit}' "$ov" 2>/dev/null)"
     if [ "$sev" = "HIGH" ] && [ "$reg" = "production" ]; then
-        printf '%s' "$SOFT_PANEL"
+        printf 'panel'
     else
-        printf '%s' "$SOFT_SINGLE"
+        printf 'single'
     fi
 }
 
@@ -230,12 +244,13 @@ $src" "$@"
 # `park-seq=<P.seq>` with no digit directly after it — a reset that does not
 # follow its own park, or cites the wrong park, is a no-op for this count. A
 # trace with no HONOURED reset row for the WP counts from the start,
-# unchanged. Prints "<rounds> <tokens>" on success. A missing trace file is
+# unchanged. Prints "<rounds> <tokens> <warned>" on success, <warned> being 1
+# when a same-WP `harden.warn` row follows that reset (C2 warn-once). A missing trace file is
 # zero rounds (round 1 may always run). A corrupt/unreadable trace that DOES
 # exist is an internal error (empty stdout, caller sees it).
 count_rounds() {
     local trace="$1" wp="$2"
-    [ -f "$trace" ] || { echo "0 0"; return 0; }
+    [ -f "$trace" ] || { echo "0 0 0"; return 0; }
     WP="$wp" run_py '
 import re
 
@@ -263,15 +278,18 @@ for i, row in rows:
 
 rounds = 0
 tokens = 0
+warned = 0
 for i, row in rows:
     if i <= honoured_idx or not row:
         continue
+    if row.get("type") == "harden.warn" and row.get("wp") == wp:
+        warned = 1
     if row.get("type") == "harden.round" and row.get("wp") == wp:
         rounds += 1
         t2 = row.get("tokens", 0)
         if isinstance(t2, (int, float)) and not isinstance(t2, bool):
             tokens += t2
-print(f"{rounds} {int(tokens)}")
+print(f"{rounds} {int(tokens)} {warned}")
 ' "$trace"
 }
 
@@ -547,7 +565,7 @@ sys.exit(1)
 }
 
 run() {
-    local wp_dir="$1" out rounds tokens
+    local wp_dir="$1" check="$2" out rounds tokens warned
 
     resolve_wp "$wp_dir" || return 2
 
@@ -571,9 +589,8 @@ run() {
         echo "goalforge-harden-stop: internal error — unreadable/corrupt trace: $TRACE" >&2
         return 2
     }
-    rounds="${out%% *}"
-    tokens="${out##* }"
-    case "$rounds$tokens" in *[!0-9]*) echo "goalforge-harden-stop: internal error — bad trace read" >&2; return 2 ;; esac
+    read -r rounds tokens warned <<<"$out"
+    case "$rounds$tokens$warned" in ''|*[!0-9]*) echo "goalforge-harden-stop: internal error — bad trace read" >&2; return 2 ;; esac
 
     # Hard ceiling only when configured: env wins over the dispatch file.
     local hard=""
@@ -584,39 +601,59 @@ run() {
     fi
     case "$hard" in *[!0-9]*) hard="" ;; esac
 
-    if [ "$rounds" -ge "$MAX_ROUNDS" ] || { [ -n "$hard" ] && [ "$tokens" -gt "$hard" ]; }; then
-        local reason="harden: ceiling-breached, rounds=$rounds"
+    # C3: the park reason names which bound tripped; the round cap wins when
+    # both hold. The ceiling-breached prefix stays for existing asserters.
+    local kind=""
+    if [ "$rounds" -ge "$MAX_ROUNDS" ]; then
+        kind="round-cap"
+    elif [ -n "$hard" ] && [ "$tokens" -gt "$hard" ]; then
+        kind="token-ceiling"
+    fi
+
+    if [ -n "$kind" ]; then
+        local reason="harden: ceiling-breached, rounds=$rounds, reason: $kind"
+        if [ "$check" -eq 1 ]; then
+            echo "goalforge-harden-stop: PARK (check) — $WP: $reason (tokens=$tokens, ceiling=${hard:-none})" >&2
+            return 3
+        fi
         {
             [ -f "$wp_dir/findings.md" ] || printf '# findings\n\n## Harden Stop\n\n' > "$wp_dir/findings.md"
             printf -- '- %s (tokens=%s, ceiling=%s)\n' "$reason" "$tokens" "${hard:-none}" >> "$wp_dir/findings.md"
         }
-        emit_event "harden.parked" "$WP" "$FEAT_DIR" "$reason" "$rounds"
+        emit_event "harden.parked" "$WP" "$FEAT_DIR" "$kind" "$rounds"
         local pseq
         pseq="$(last_park_seq "$TRACE" "$WP")"
         echo "goalforge-harden-stop: PARK — $WP: $reason (tokens=$tokens, ceiling=${hard:-none}) park-seq=$pseq" >&2
         return 3
     fi
 
-    # No hard ceiling: tokens are a soft sensor — WARN and continue.
-    if [ -z "$hard" ]; then
-        local threshold
-        threshold="$(soft_threshold "$OV")"
+    # No hard ceiling: tokens are a soft sensor — WARN once per WP since the
+    # last honoured reset (C2), never a change of exit code.
+    if [ -z "$hard" ] && [ "$warned" -eq 0 ]; then
+        local tier threshold
+        tier="$(soft_tier "$OV")"
+        if [ "$tier" = "panel" ]; then threshold="$SOFT_PANEL"; else threshold="$SOFT_SINGLE"; fi
         if [ "$tokens" -gt "$threshold" ]; then
-            echo "goalforge-harden-stop: WARN — $WP: tokens=$tokens above soft threshold $threshold" >&2
-            emit_warn "$WP" "$FEAT_DIR" "$tokens" "$threshold"
+            if [ "$check" -eq 1 ]; then
+                echo "goalforge-harden-stop: WARN (check) — $WP: total=$tokens band=$threshold tier=$tier" >&2
+            else
+                echo "goalforge-harden-stop: WARN — $WP: total=$tokens band=$threshold tier=$tier (soft band, not a budget)" >&2
+                emit_warn "$WP" "$FEAT_DIR" "$tokens" "$threshold" "$tier"
+            fi
         fi
     fi
 
     return 0
 }
 
-usage() { echo "usage: goalforge-harden-stop.sh <wp-dir> [--dispatch <path>] | goalforge-harden-stop.sh --reset --reason <text> --decision-ref <path> <wp-dir>" >&2; }
+usage() { echo "usage: goalforge-harden-stop.sh <wp-dir> [--dispatch <path>] [--check] | goalforge-harden-stop.sh --reset --reason <text> --decision-ref <path> <wp-dir>" >&2; }
 
 WP_DIR=""
 RESET=0
 REASON=""
 DECISION_REF=""
 DISPATCH_SET=0
+CHECK=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dispatch)
@@ -624,6 +661,8 @@ while [ "$#" -gt 0 ]; do
             DISPATCH_PATH="$2"; DISPATCH_SET=1; shift 2 ;;
         --reset)
             RESET=1; shift ;;
+        --check)
+            CHECK=1; shift ;;
         --reason)
             [ "$#" -ge 2 ] || { usage; exit 2; }
             REASON="$2"; shift 2 ;;
@@ -645,6 +684,10 @@ if [ "$RESET" -eq 1 ]; then
         echo "goalforge-harden-stop: --reset refused — --dispatch is not valid with --reset" >&2
         usage; exit 2
     fi
+    if [ "$CHECK" -eq 1 ]; then
+        echo "goalforge-harden-stop: --reset refused — --check is not valid with --reset" >&2
+        usage; exit 2
+    fi
     do_reset "$WP_DIR" "$REASON" "$DECISION_REF"; exit $?
 fi
 if [ -n "$REASON" ] || [ -n "$DECISION_REF" ]; then
@@ -652,4 +695,4 @@ if [ -n "$REASON" ] || [ -n "$DECISION_REF" ]; then
     usage; exit 2
 fi
 
-run "$WP_DIR"; exit $?
+run "$WP_DIR" "$CHECK"; exit $?

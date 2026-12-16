@@ -4,12 +4,11 @@
 # Nothing else in this package asserts what hooks.json contains, so a hook that
 # is written, green and never wired passes every other gate in the suite. This
 # test closes that hole with an EXPLICIT expected-registration table — not a
-# universal quantifier over hooks/goalforge-*.sh, which is false for the three
+# universal quantifier over hooks/goalforge-*.sh, which is false for the two
 # files that are deliberately unregistered:
 #
 #   goalforge-plans-root.sh   a SOURCED library, not a hook
 #   goalforge-pre-commit.sh   a git hook, installed by goalforge-install-hooks.sh
-#   goalforge-quota-read.sh   the quota adapter, called by the launch gate
 #
 # "exactly one command entry" means one entry across ALL matcher groups: two
 # hooks can share one group's hooks[] array (transition-guard and
@@ -42,8 +41,6 @@ import json, re, shlex, sys, os
 MUST_HAVE = {
     # script basename -> (event, matcher) — every matcher is a literal str;
     # no row may reintroduce the old `None` ("don't care") short-circuit.
-    "goalforge-launch-gate.sh":        ("PreToolUse",  "Agent|Workflow"),
-    "goalforge-context-fill.sh":       ("SessionStart", "startup|resume|clear|compact"),
     "goalforge-session-start.sh":      ("SessionStart", "startup|resume|clear|compact"),
     "goalforge-single-writer.sh":      ("PreToolUse",  "Edit|Write|MultiEdit|mcp__lean-ctx__ctx_patch|mcp__lean-ctx__ctx_call"),
     "goalforge-transition-guard.sh":   ("PreToolUse",  "Edit"),
@@ -55,9 +52,10 @@ assert all(isinstance(matcher, str) for _event, matcher in MUST_HAVE.values()), 
 MUST_NOT_HAVE = (
     "goalforge-plans-root.sh",     # sourced library
     "goalforge-pre-commit.sh",     # git hook
-    "goalforge-quota-read.sh",     # adapter called by the launch gate
 )
-BYPASS_NAMES = ("GOALFORGE_LAUNCH_GATE", "GOALFORGE_LAUNCH_THRESHOLD_PCT")
+# The session-start hook's off switch: documented in README, never named on
+# the hooks.json surface the model reads.
+BYPASS_NAMES = ("GOALFORGE_SESSION_START",)
 
 failed = False
 def say(okness, msg):
@@ -194,25 +192,25 @@ mutate() { # <label> <sed program editing $JSON syntactically>
     [ "$mrc" -ne 0 ] && ok "sabotage caught: $label" || bad "sabotage NOT caught: $label"
 }
 
-# 1. the launch-gate row removed
-python3 - "$JSON" "$WORK/no-gate.json" <<'PY'
+# 1. the single-writer row removed
+python3 - "$JSON" "$WORK/no-writer.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"))
 doc["hooks"]["PreToolUse"] = [g for g in doc["hooks"]["PreToolUse"]
-                              if not any("launch-gate" in h.get("command", "")
+                              if not any("single-writer" in h.get("command", "")
                                          for h in g.get("hooks", []))]
 json.dump(doc, open(sys.argv[2], "w", encoding="utf-8"))
 PY
-run_checker "$WORK/no-gate.json" >/dev/null 2>&1 \
-    && bad "sabotage NOT caught: launch-gate row removed" \
-    || ok "sabotage caught: launch-gate row removed"
+run_checker "$WORK/no-writer.json" >/dev/null 2>&1 \
+    && bad "sabotage NOT caught: single-writer row removed" \
+    || ok "sabotage caught: single-writer row removed"
 
-# 2. matcher Task instead of Agent|Workflow
-mutate "launch gate wired to matcher Task" 's#"matcher": "Agent|Workflow"#"matcher": "Task"#'
+# 2. the status-edge guards wired to matcher Write instead of Edit
+mutate "status-edge guards wired to matcher Write" 's#"matcher": "Edit"#"matcher": "Write"#'
 
 # 3. a command naming a file that does not exist
 mutate "registered command names a missing file" \
-    's#hooks/goalforge-launch-gate.sh#hooks/goalforge-does-not-exist.sh#'
+    's#hooks/goalforge-single-writer.sh#hooks/goalforge-does-not-exist.sh#'
 
 # 4. the sourced library registered as a hook
 python3 - "$JSON" "$WORK/lib-wired.json" <<'PY'
@@ -271,28 +269,21 @@ run_checker "$WORK/posttooluse-altered.json" >/dev/null 2>&1 \
     && bad "sabotage NOT caught: PostToolUse matcher altered" \
     || ok "sabotage caught: PostToolUse matcher altered"
 
-# 8. (b3) hooks.json with the pre-wp-09 :13 description restored (names both
-#    bypass switches again)
+# 8. (b3) a group description naming the session-start off switch
 python3 - "$JSON" "$WORK/old-desc.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"))
-for group in doc["hooks"]["PreToolUse"]:
-    if any("launch-gate" in h.get("command", "") for h in group.get("hooks", [])):
+for group in doc["hooks"]["SessionStart"]:
+    if any("session-start" in h.get("command", "") for h in group.get("hooks", [])):
         group["description"] = (
-            "goalforge launch gate: refuses a NEW Agent/Workflow dispatch when "
-            "the remaining 5h quota is below GOALFORGE_LAUNCH_THRESHOLD_PCT "
-            "(default 10) — a dispatch launched below it dies on the rate "
-            "limit and loses its work. Quota comes from "
-            "hooks/goalforge-quota-read.sh, which is an adapter and is "
-            "deliberately NOT registered here. Unknown quota, or "
-            "GOALFORGE_LAUNCH_GATE=0, exits 0 silently; the explanatory WARN "
-            "prints once per session."
+            "goalforge session orientation; GOALFORGE_SESSION_START=0 "
+            "disables it."
         )
 json.dump(doc, open(sys.argv[2], "w", encoding="utf-8"))
 PY
 run_checker "$WORK/old-desc.json" >/dev/null 2>&1 \
-    && bad "sabotage NOT caught: pre-wp-09 :13 description restored" \
-    || ok "sabotage caught: pre-wp-09 :13 description restored"
+    && bad "sabotage NOT caught: description naming the session-start off switch" \
+    || ok "sabotage caught: description naming the session-start off switch"
 
 # 9. (b3) README table carrying the pre-wp-09 SessionStart matcher
 README="$PKG/README.md"

@@ -3,7 +3,7 @@ name: archive
 description: "goalforge-internal — use entry commands; do not auto-trigger Archive a completed goalforge feature to its terminal `archived` status, optionally recording that it supersedes a prior feature. Fail-closed: REFUSES unless the feature is `status: completed` (cannot archive draft/ready/active). On `--supersedes <old>` writes the `supersedes`/`superseded_by` relationship edges on both features and archives the old one too, verifying both slugs exist first. A `--relocate` mode reconciles a STRANDED archived feature — one already `status: archived` but still physically at the active plans root (status set out-of-band, never moved) — by moving it into `_archived/` (move-only, no frontmatter edit; requires status: archived). Runs the strict validator gate and an ensure-committed check. TRIGGER: 'archive feature', 'archive completed feature', 'feature B supersedes A', 'migration archive', 'relocate stranded archived feature', 'reconcile archived plan at active root'. Human-gated / on-demand — NOT part of the sdd chain."
 metadata:
   skill-kind: preference
-  version: 1.4.0
+  version: 1.4.1
 ---
 
 # goalforge-archive
@@ -97,7 +97,7 @@ from scratch.
 - **Human-judgment, not a mechanical gate** (interactive). This step adds no
   script check and never auto-blocks; the human decides whether findings are
   resolved. (L2 user-decision — `[[review-agent-before-archive]]`.)
-- **Autopilot (`SDD_AUTONOMY=unattended`): PARK, do not silently no-op.** With no
+- **Unattended (`SDD_AUTONOMY=unattended`): PARK, do not silently no-op.** With no
   human to judge, if the confirmation cannot be made cleanly (review missing or
   findings open), write the blocker to the feature `findings.md` and stop for human
   pickup — never skip the integration check and proceed to archive.

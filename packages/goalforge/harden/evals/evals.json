@@ -12,7 +12,7 @@
         "SKILL.md preconditions the WP overview.md exists at status: spec",
         "SKILL.md G1 runs goalforge-frontier.sh and only hardens a WP listed in hardenable[]",
         "SKILL.md G2 runs goalforge-preharden-lint.sh and goalforge-open-questions-gate.sh --check",
-        "SKILL.md G3 is bounded by the two-round 60k-token stop rule (goalforge-harden-stop.sh)",
+        "SKILL.md G3 names the 2-round cap as the only default hard stop (goalforge-harden-stop.sh); the token band is a WARN, not a budget",
         "SKILL.md G4 runs goalforge-validate.sh --strict, goal-changelog append, goal-hash --record, then transition",
         "SKILL.md G3 dispatches agents/reviewer.md with an expertise bundle from references/expertise-map.yaml; the 3x panel is three reviewers with distinct bundles",
         "SKILL.md G1 routes --override --reason to goalforge-transition.sh at G4, never to goalforge-frontier.sh"

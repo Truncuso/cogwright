@@ -1,9 +1,9 @@
 ---
 name: harden
-description: "Drive a work package from status `spec` to `hardened` and then to `ready` through four fixed gates: G1 dependency frontier, G2 deterministic pre-harden lint plus section lint plus open-questions check, G3 one review pass (a 3x panel only when severity: HIGH and register: production), G4 goal validate plus narrow-hash record plus goal-changelog append. Bounded by a two-round, 60k-token stop rule that parks rather than looping. Unattended runs may answer open questions with an agent respondent stamped answered_by: agent, but park goal facets and anything foggy. TRIGGER: a WP's open questions must be driven to zero before execution, or the user runs /goalforge-harden <wp-path>."
+description: "Drive a work package from status `spec` to `hardened` and then to `ready` through four fixed gates: G1 dependency frontier, G2 deterministic pre-harden lint plus section lint plus open-questions check, G3 one review pass (a 3x panel only when severity: HIGH and register: production), G4 goal validate plus narrow-hash record plus goal-changelog append. Bounded by the 2-round cap, the only default hard stop (a configured token ceiling also parks); the token band is a WARN, not a budget. Unattended runs may answer open questions with an agent respondent stamped answered_by: agent, but park goal facets and anything foggy. TRIGGER: a WP's open questions must be driven to zero before execution, or the user runs /goalforge-harden <wp-path>."
 metadata:
   skill-kind: preference
-  version: 2.1.0
+  version: 2.2.0
 hooks:
   Stop:
     - hooks:
@@ -69,8 +69,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stage-report.sh" harden <wp-id> --
 
 Exit 3 = park: on a NEW park (`PARK — … park-seq=<N>`) the script writes the
 `harden.parked` row AND the `harden: ceiling-breached` findings.md line — the agent writes neither; `already parked` writes neither. Cite `park-seq=<N>`. Two rounds
-maximum, round 2 diff-only, 60k tokens across all harden gates; a BLOCK
-surviving round 2 is a human touchpoint, not a third review call.
+maximum, round 2 diff-only: the 2-round cap is the only default hard stop (a configured token ceiling, `SDD_HARDEN_TOKEN_CEILING` / `harden.token_ceiling`, also parks); a BLOCK surviving round 2 is a human touchpoint, not a third review call.
+Band: single 275k, panel 1.15M per-WP totals (measured, R120); a WARN, not a budget — warned once per WP, `--check` probes without writing.
 Re-entry (attended, once per ruling): `goalforge-harden-stop.sh --reset --reason "<ruling locator> park-seq=<N>" --decision-ref <path>`, N being the last `harden.parked` seq, and the decision-ref is the `findings.md` ruling section carrying `answered_by: human` plus that locator verbatim.
 
 Review the WP `overview.md`: goal outcome measurable, `verification.command` +
@@ -121,5 +121,5 @@ Unattended with a human required: write the gate prompt verbatim to
 ## Gotchas
 
 - A goal edit after approval trips `evolved-goal-without-reharden` under
-  `--strict`: re-enter per references/respec.md §Re-entry. A park is
-  reviewable only through `harden.parked` + `answered_by: agent` — write both.
+  `--strict`: re-enter per references/respec.md §Re-entry.
+- Facet park, `ready -> hardened` re-open, YAML quote escaping, route re-run: references/harden-rules.md.

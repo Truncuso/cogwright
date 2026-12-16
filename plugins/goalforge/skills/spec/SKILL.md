@@ -3,7 +3,7 @@ name: spec
 description: "goalforge-internal — use entry commands; do not auto-trigger Run a design pass on a captured feature and propose the spec document, or propose a revision of an approved spec when a learning falsifies it (the respec edge). Reads plans/<feature>/overview.md, optionally invokes personas or architect for a multi-lens review, writes plans/<feature>/spec.md from the feature-spec template as the proposal (draft → spec), and ratifies it on spec → ready. HUMAN-GATED: spec → ready needs explicit user approval. Trigger: the user asks to spec, design, or elaborate on a feature that already has an overview.md (status: draft), or a feature sits at status: spec with a proposal awaiting ratification."
 metadata:
   skill-kind: preference
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # goalforge-spec
@@ -36,16 +36,16 @@ Templates: `${CLAUDE_PLUGIN_ROOT}/references/templates/`.
 
 ## Unattended mode (`SDD_AUTONOMY=unattended`)
 
-When `SDD_AUTONOMY=unattended` is set (the `autopilot` driver sets it), the
+When `SDD_AUTONOMY=unattended` is set (an unattended `goalforge-run` sets it), the
 `spec → ready` ratification has no human to grant it. **Do not call
 `AskUserQuestion` to wait — PARK:** the stage writes the proposal and parks; it never writes RATIFIED,
 never runs `goalforge-respec-apply.sh`, and never takes `spec -> ready`. Write the
 verbatim approval prompt to a handoff and stop (the run resumes at feature
-`spec` when a human approves, or on the next `/autopilot`); the parked prompt
+`spec` when a human approves, or on the next `goalforge-run`); the parked prompt
 is the gate block with the `grill` token stripped. A first spec may still take
 the ungated `draft -> spec` proposal edge. Accepting a spec is a human commitment.
 Spec *content* quality checks (personas/architect/judge) are evidence-decidable and
-still run. See `~/.claude/skills/autopilot/references/autonomy-policy.md`. Unset
+still run. See `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`. Unset
 (`interactive`) behaviour is unchanged.
 
 ## Inputs

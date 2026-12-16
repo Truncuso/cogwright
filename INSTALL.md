@@ -480,16 +480,15 @@ Stated plainly so you are not debugging a documented gap:
    the stage procedure directly from `<skills-dir>/goalforge/<child>/SKILL.md`.
    The children are private: they have no Skill-tool name and calling one by
    name fails with "Unknown skill".
-2. **A few references reach into skills that are not part of this marketplace**
-   (`idea`, `autopilot`). The couplings are real — several stages (capture,
-   spec, harden, execute, run, wayfind) name those skills — but **no
-   `recommends:` row in
-   `${CLAUDE_PLUGIN_ROOT}/relations.yaml` declares them**, so unlike the
-   soft-declared companions (`research-analyst`, `adr-write`) they carry no
+2. **A few references reach into a skill that is not part of this marketplace**
+   (`idea`). The coupling is real — several stages (capture, spec, harden,
+   execute, run, wayfind) name that skill — but **no `recommends:` row in
+   `${CLAUDE_PLUGIN_ROOT}/relations.yaml` declares it**, so unlike the
+   soft-declared companions (`research-analyst`, `adr-write`) it carries no
    named fallback. Those passages degrade *undeclared*: the section
    simply has nothing to route to. Nothing blocks — the rest of the chain is
-   unaffected — but do not expect a documented degradation path for them.
-   Declaring the two rows is an open item — file or follow it on the issue
+   unaffected — but do not expect a documented degradation path for it.
+   Declaring the row is an open item — file or follow it on the issue
    tracker linked at the end of this file.
 3. **Child skills are individually discoverable — suppression is soft.** In the
    package they are private children of the `goalforge` front door; flattened

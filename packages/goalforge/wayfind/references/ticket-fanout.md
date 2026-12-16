@@ -106,7 +106,7 @@ Every probe is **propose-only**, on the same contract as the blind-spot pass:
   suggestion, not a command to execute.
 
 The ownership and return-as-DATA contract this inherits is
-`${CLAUDE_SKILL_DIR}/../references/dispatch-template.md` — cited by path,
+`${CLAUDE_SKILL_DIR}/../execute/references/brief.md` — cited by path,
 never duplicated here.
 
 ## 5. Return schema

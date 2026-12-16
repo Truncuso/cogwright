@@ -4,11 +4,7 @@ description: "Execute ONE work package via goalforge-execute: dispatch its check
 
 # /implement
 
-> `${CLAUDE_PLUGIN_ROOT}` is the installed plugin root (`plugins/goalforge/`),
-> where each child skill lives at `skills/<child>/SKILL.md`. The variable is
-> unset on a direct load from the source package — there read
-> `packages/goalforge/<child>/SKILL.md` (the source package has no `skills/`
-> directory; `scripts/goalforge-generate.sh` adds it when generating the plugin).
+> Child skills: `${CLAUDE_PLUGIN_ROOT}/skills/<child>/SKILL.md` in the installed plugin, or `packages/goalforge/<child>/SKILL.md` on a direct load from the source package (`${CLAUDE_PLUGIN_ROOT}` unset).
 
 Execute a work package through the full goalforge sub-cycle.
 

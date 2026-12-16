@@ -44,7 +44,7 @@ echo "=== goalforge-archive: contract + fixture checks ==="
 
 # STATIC-CONTRACT: identity
 check STATIC-CONTRACT "skill name declared" "name: archive"
-check STATIC-CONTRACT "version metadata present" "version: 1.4.0"
+check STATIC-CONTRACT "version metadata present" "version: 1.4.1"
 
 # STATIC-CONTRACT: triggers (incl. negative — surface is constrained to archival)
 check STATIC-CONTRACT "trigger: archive feature" "archive feature"

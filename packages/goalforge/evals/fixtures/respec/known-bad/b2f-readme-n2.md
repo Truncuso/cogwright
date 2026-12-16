@@ -60,32 +60,24 @@ Wired in `hooks/hooks.json`; the registration is asserted by
 
 | Hook | Event | Matcher |
 |---|---|---|
-| `goalforge-launch-gate.sh` | PreToolUse | `Agent\|Workflow` |
 | `goalforge-single-writer.sh` | PreToolUse | `Edit\|Write\|MultiEdit\|mcp__lean-ctx__ctx_patch\|mcp__lean-ctx__ctx_call` |
 | `goalforge-transition-guard.sh` | PreToolUse | `Edit` |
 | `goalforge-open-questions-gate.sh` | PreToolUse | `Edit` |
-| `goalforge-context-fill.sh` | SessionStart | `startup\|resume\|clear\|compact` |
 | `goalforge-session-start.sh` | SessionStart | `startup\|resume\|clear\|compact` |
 | `goalforge-frontmatter-touch.sh` | PostToolUse | `Edit\|Write\|MultiEdit` |
 
 If a `~/.claude/settings.json` still registers its own copies of any of these
 by absolute path, that is a **double registration** — remove those rows when
-the plugin is installed. `goalforge-plans-root.sh` (a sourced library),
+the plugin is installed. `goalforge-plans-root.sh` (a sourced library) and
 `goalforge-pre-commit.sh` (a git hook, installed by
-`scripts/goalforge-install-hooks.sh`) and `goalforge-quota-read.sh` (the quota
-adapter the launch gate calls) are deliberately NOT hook registrations.
+`scripts/goalforge-install-hooks.sh`) are deliberately NOT hook registrations.
 
 ### Environment switches
 
 | Variable | Default | Effect |
 |---|---|---|
-| `GOALFORGE_LAUNCH_GATE` | `1` | `0` disables the dispatch launch gate entirely — it exits 0 and prints nothing whatever the quota says. The teardown seam for a guardrail that can refuse your own dispatch. |
-| `GOALFORGE_LAUNCH_THRESHOLD_PCT` | `10` | Remaining-5h-quota percentage below which a new `Agent`/`Workflow` dispatch is refused. A non-integer value falls back to the default. |
-| `GOALFORGE_QUOTA_FIXTURE` | *(unset)* | Path to a JSON object supplying `five_h_remaining_pct` / `seven_d_remaining_pct`. Unset, unreadable or unparseable ⇒ quota unknown ⇒ the gate never blocks. The installed Claude Code exposes no remaining-quota figure locally (see the header of `hooks/goalforge-quota-read.sh`), so on this host the gate is dormant unless you supply one. |
-| `GOALFORGE_LAUNCH_MARKER_DIR` | `${TMPDIR:-/tmp}/goalforge-launch-gate/<session-id>` | Where the once-per-session WARN marker lives. Created by the hook, reaped by the OS — goalforge never deletes it. |
 | `GOALFORGE_SESSION_START` | `1` | `0` suppresses the SessionStart orientation block. |
 | `GOALFORGE_HANDOFFS_DIR` | `<git root>/docs/handoffs` | Where the orientation block looks for handoffs at `status: ready`. |
-| `GOALFORGE_CONTEXT_BUDGET_BYTES` | `800000` | Denominator of the context-fill estimate (~200k tokens at ~4 bytes/token). |
 | `SDD_PLANS_DIR` | *(resolution order)* | Explicit plans root; otherwise `<git root>/plans`, then `$HOME/.claude/plans`. When it is set but names no directory, the session-start hook prints nothing rather than falling back to another root. |
 
 The `goalforge-<child>` names in the tables above are the **historical bare

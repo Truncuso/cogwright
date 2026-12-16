@@ -37,3 +37,9 @@ The engine edits no WP; harden applies the answers.
 
 A goal-facet answer changes `goal.outcome` or `goal.verification` only through G4's
 goal-changelog row.
+
+## 5. Goal-facet questions park
+
+An agent respondent may not defer or narrow a question whose answer changes a
+goal facet (`goal.outcome`, `goal.verification`); that question parks to the next
+human touchpoint (rule: `harden/references/harden-rules.md`).

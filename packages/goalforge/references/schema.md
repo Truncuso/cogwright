@@ -681,8 +681,19 @@ appears in any `SKILL.md`; provider names are data in this file only.
 | `providers` | list | yes | Preference order, first entry = default. No budget accounting: preference order alone decides fall-through. |
 | `stages` | map | yes | One row per dispatch stage; keys equal the `ROLE_TIER` keys in `scripts/goalforge-pick-agent.py` — `implement`, `discovery`, `feature-audit`, `harden-review`, `wp-verify`, `simplify`, `judge`, `panel`, `integration-review`, `second_opinion`. |
 | `rollup.token_warn` | integer | yes | Per-dispatch soft token threshold; `goalforge-rollup.sh` writes a WARN line above it and does not change its exit code. Shipped value `250000`. |
-| `harden.token_ceiling` | integer \| null | yes | `null` ⇒ tokens are a **soft sensor**: above the threshold `goalforge-harden-stop.sh` writes a `harden.warn` row and exits 0, the round cap staying the only default hard park (C4). An integer ⇒ a **hard ceiling**: park above it, the same meaning `SDD_HARDEN_TOKEN_CEILING` carries when set. Shipped value `null`. |
+| `harden.token_ceiling` | integer \| null | yes | `null` ⇒ tokens are a **soft sensor**: above the band (per-WP total since the last honoured reset: 275000 single, 1150000 panel; a WARN, not a budget) `goalforge-harden-stop.sh` writes one `harden.warn` row per WP and exits 0, the 2-round cap staying the only default hard stop (C4). An integer ⇒ a **hard ceiling**: park above it, the same meaning `SDD_HARDEN_TOKEN_CEILING` carries when set. The park reason is `round-cap` or `token-ceiling` (`harden.parked.reason`, findings line `harden: ceiling-breached, rounds=<N>, reason: <value>`). Shipped value `null`. |
 | `second_opinion.max_payload_bytes` | integer | no | Cap on the payload `goalforge-second-opinion.sh` hands the leaf as a `--prompt` **argv value**. Optional: absent means the loader default `102400`, which is also the shipped value and the reviewed **maximum** — a larger configured value is CLAMPED to it with a WARN, and a non-integer or non-positive value falls back to the default with a WARN (never silently). The ceiling exists because the payload is ONE argv string: `MAX_ARG_STRLEN` is `PAGESIZE * 32` = 131072 on a 4 KiB-page host (measured: 131000 bytes exec'd, 131100 exited 126), and the leaf re-passes the same value through `_core/intent_gate.sh` and `claude -p`. `--prompt` is used rather than `--prompt-file` because of what the CONFIGURED provider's leaf does with that flag (verified 2026-09-13 by reading the leaves): the ollama, zai and deepseek leaves route it through `_core/prompt_file.py`, a *structured handoff-brief* parser (base-dir allowlist, frontmatter contract, exit 2/3) that kills a raw payload file with leaf-exit-3, while the codex leaf reads it raw and would accept one — so this is a property of the configured row, not of leaf-interface v1. Above the cap the DIFF section is truncated head-first, marked in the payload, and named in the reason (`; diff-truncated N/M`); a payload still over the cap with the diff gone calls no leaf at all and emits `second_opinion.skipped` with reason `payload-oversize <actual>/<cap>`, exit 0. |
+
+### Payload size (leaf legs)
+
+A leaf leg's payload travels as a `--prompt` **argv value**, not
+`--prompt-file`: which flag works depends on the CONFIGURED provider, not on
+leaf-interface v1 (the ollama, zai and deepseek leaves parse `--prompt-file` as a
+structured handoff brief and kill a raw payload with leaf-exit-3; the codex leaf
+reads it raw). The shipped `second_opinion` row runs on ollama, hence
+`--prompt` and hence the configured cap `second_opinion.max_payload_bytes`
+(table above: default and reviewed maximum `102400`, clamp and fallback WARNs,
+head-first diff truncation, `payload-oversize <actual>/<cap>` skip).
 
 ### `providers[]`
 
