@@ -2,7 +2,7 @@
 # goalforge-validate.sh — authoritative SDD status reader + integrity validator.
 #
 # Usage:
-#   goalforge-validate.sh [--strict] [--require-commit] [--quiet] [--stale-days N] [<plans-dir>]
+#   goalforge-validate.sh [--strict] [--require-commit] [--quiet] [--stale-days N] [--code-root <dir>] [<plans-dir>]
 #
 # Walks <plans-dir> (default: ~/.claude/plans) for .md files with YAML
 # frontmatter. For each file: checks required fields, enum values, then
@@ -33,6 +33,13 @@
 #                      to enforce — see wp-01 T10 above).
 #   --quiet            Print one-line summary only; always exits 0.
 #   --stale-days N     Override staleness threshold (default 30).
+#   --code-root <dir>  The repository the WPs change. A schema-6 WP at spec..executing
+#                      WARNs (never errors) for each owned_files path missing under
+#                      the toplevel of <dir> (owned_files are repo-root relative).
+#                      Without it only the wrong-base signature warns: a path missing
+#                      at the toplevel of the current directory or the plans directory
+#                      but present below a directory between that toplevel and the
+#                      plans directory (the dotfiles claude/ case).
 #
 # NEVER rewrites any file. Only reports + suggests fixes.
 
@@ -50,6 +57,7 @@ QUIET=0
 STALE_DAYS=30
 FEATURE=""
 SHOW=0
+CODE_ROOT=""
 LIST_STATUS=""
 SELFTEST=0
 # No explicit arg yet — sentinel so we can detect "user passed a path" below.
@@ -63,6 +71,7 @@ while [[ $# -gt 0 ]]; do
         --stale-days)      STALE_DAYS="$2"; shift 2 ;;
         --feature)         FEATURE="$2"; shift 2 ;;
         --show)            SHOW=1; shift ;;
+        --code-root)       CODE_ROOT="$2"; shift 2 ;;
         --list-status)     LIST_STATUS="$2"; shift 2 ;;
         --self-test)       SELFTEST=1; shift ;;
         -*)                echo "Unknown flag: $1" >&2; exit 1 ;;
@@ -886,7 +895,7 @@ fi
 
 # ── Delegate to Python for all YAML-aware logic ─────────────────────────────
 
-python3 - "$PLANS_DIR" "$STRICT" "$QUIET" "$STALE_DAYS" "$REQUIRE_COMMIT" "$FEATURE" "$SHOW" "$LIST_STATUS" "$GOAL_HASH_SH" <<'PYEOF'
+python3 - "$PLANS_DIR" "$STRICT" "$QUIET" "$STALE_DAYS" "$REQUIRE_COMMIT" "$FEATURE" "$SHOW" "$LIST_STATUS" "$GOAL_HASH_SH" "$CODE_ROOT" <<'PYEOF'
 import sys
 import os
 import re
@@ -910,6 +919,7 @@ feature        = sys.argv[6]
 show           = sys.argv[7] == '1'
 list_status    = sys.argv[8]
 goal_hash_sh   = sys.argv[9] if len(sys.argv) > 9 else ''
+code_root_arg  = sys.argv[10] if len(sys.argv) > 10 else ''
 
 today = date.today()
 
@@ -1488,6 +1498,92 @@ def normalize_register(reg):
     reg_s = str(reg).strip()
     return 'spike' if reg_s == 'prototype' else reg_s
 
+def _git_toplevel(d):
+    """Resolved git toplevel of directory d, or '' when d is not in a work tree."""
+    try:
+        r = subprocess.run(['git', '-C', str(d), 'rev-parse', '--show-toplevel'],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return r.stdout.strip() if r.returncode == 0 else ''
+
+
+def _owned_present(base, p):
+    t = Path(base) / p
+    return t.is_dir() if p.endswith('/') else t.exists()
+
+
+_OWNED_BASE = {}
+
+
+def _owned_base_context():
+    """Resolve once: ('root', toplevel) for --code-root, ('sig', [toplevels]) for the
+    no-flag arm, or None when no check applies. owned_files are repo-root relative (R121)."""
+    if 'ctx' in _OWNED_BASE:
+        return _OWNED_BASE['ctx']
+    ctx = None
+    if code_root_arg:
+        top = _git_toplevel(code_root_arg)
+        if top:
+            ctx = ('root', top)
+        else:
+            print(f"WARN: --code-root {code_root_arg} is not inside a git work tree; "
+                  f"owned_files existence check skipped", file=sys.stderr)
+    else:
+        tops = []
+        for d in (Path.cwd(), plans_dir):
+            top = _git_toplevel(d)
+            if top and top not in tops:
+                tops.append(top)
+        if tops:
+            ctx = ('sig', tops)
+    _OWNED_BASE['ctx'] = ctx
+    return ctx
+
+
+def check_owned_files_base(path, fm, status):
+    """WARN-only (never an ERROR: a WP legitimately lists files it creates) when an
+    owned_files path of a schema-6 WP before implemented does not exist under the
+    code repository's git toplevel. With --code-root the check is generic; without it
+    only the wrong-base signature warns: missing at every candidate toplevel but present
+    at <toplevel>/<prefix>/<path>, <prefix> a directory between that toplevel and the
+    plans directory (dotfiles claude/ case)."""
+    sv = fm.get('schema_version')
+    if not isinstance(sv, int) or isinstance(sv, bool) or sv < 6:
+        return
+    if status not in ('spec', 'hardened', 'ready', 'executing'):
+        return
+    owned = fm.get('owned_files')
+    if not isinstance(owned, list):
+        return
+    ctx = _owned_base_context()
+    if ctx is None:
+        return
+    kind, where = ctx
+    plans_real = plans_dir.resolve()
+    for p in owned:
+        if not isinstance(p, str) or not p.strip():
+            continue
+        if kind == 'root':
+            if not _owned_present(where, p):
+                warn(path, f"owned_files {p!r} missing (new file, or wrong base directory: "
+                           f"owned_files are repo-root relative) under {where}")
+            continue
+        if any(_owned_present(t, p) for t in where):
+            continue
+        for t in where:
+            try:
+                rel = plans_real.relative_to(t)
+            except ValueError:
+                continue
+            hit = next((pre for pre in (Path(*rel.parts[:i]) for i in range(1, len(rel.parts) + 1))
+                        if _owned_present(Path(t) / pre, p)), None)
+            if hit is not None:
+                warn(path, f"owned_files {p!r} missing at {t} but present at {t}/{hit}/{p} "
+                           f"(wrong base directory: owned_files are repo-root relative)")
+                break
+
+
 def check_register(path, fm, status):
     """`register:` integrity gate (adversarial-review M3). The field is
     execution-load-bearing — goalforge-execute Step 0 collapses a spike WP to
@@ -1866,6 +1962,7 @@ for path, kind, fm, has_ckpt in all_files:
             _child_task_statuses.append(str(_tfm.get('status', '')))
         check_status_monotonicity(path, status, _child_task_statuses)
         check_register(path, fm, status)
+        check_owned_files_base(path, fm, status)
 
         # ── Drift: WP "## Tasks" table Status cell == the named task's status: ──
         for row_id, cell in parse_status_table(read_body(path), {'task'}):

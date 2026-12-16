@@ -233,7 +233,8 @@ register: spike|production        # absent = production below schema 6; ERROR at
                                   # absent is an ERROR at schema_version >= 6.
 depends_on: [wp-00-x]            # slug list; validator resolves them
 owned_files: [packages/a/, packages/b/file.py]  # the WP's file boundary; diff
-                                  # paths at verify gate A must be a subset
+                                  # paths at verify gate A must be a subset.
+                                  # Paths are relative to the git toplevel of the repository the WP changes (repo-root relative), the same base the verify gate A diff paths use; entries ending in / match by prefix.
 parallel: false                   # may a sibling WP run concurrently?
 contract_slice: [C1, C3]          # spec.md `## Interface Contract` subsection
                                   # ids this WP depends on — see "Contract-slice
@@ -356,7 +357,7 @@ field (see `evals/schema-v5/fixtures/e-v5-complete-goal-present-dep/` for a live
   validator does not read the trace.
 - `depends_on: [x]` ⇒ `x` exists and is `ready`+ (or `verified`/`abandoned`/`archived`).
 - `owned_files:` non-empty on a schema-6 WP; the verify-gate-A diff must be a
-  subset of it.
+  subset of it; the base directory is stated at the field comment above.
 - Validator suggests fixes; it **never auto-rewrites** frontmatter.
 
 ---

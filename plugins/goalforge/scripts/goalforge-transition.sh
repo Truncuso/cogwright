@@ -491,7 +491,7 @@ resolve_commit_link() {
         fi
         probe="$(git -C "$root" rev-parse -q --verify "${COMMIT_ARG:-HEAD}^{commit}" 2>/dev/null || echo HEAD)"
         if ! _holds_all "$root" "$probe"; then
-            echo "ERROR: implemented refused: --code-root $root does not hold every owned file of $WP_NAME (owned files split across repositories are refused); pass --code-root naming the one repository that holds them all" >&2; return 2
+            echo "ERROR: implemented refused: --code-root $root does not hold every owned file of $WP_NAME (owned files split across repositories are refused); pass --code-root naming the one repository that holds them all; owned_files are relative to the git toplevel $root" >&2; return 2
         fi
     else
         cwd_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
@@ -501,7 +501,7 @@ resolve_commit_link() {
             if _holds_all "$c" "$probe"; then root="$c"; break; fi
         done
         if [[ -z "$root" ]]; then
-            echo "ERROR: implemented refused: the owned_files of $WP_NAME do not all belong to the repository of the current directory nor to the plans repository (code WP run from the plans repository, or owned files split across repositories); run from the code repository or pass --code-root <dir>" >&2; return 2
+            echo "ERROR: implemented refused: the owned_files of $WP_NAME do not all belong to the repository of the current directory nor to the plans repository (code WP run from the plans repository, or owned files split across repositories); run from the code repository or pass --code-root <dir>; owned_files are repo-root relative (current directory toplevel: ${cwd_root:-none}; plans repository toplevel: ${plans_root:-none})" >&2; return 2
         fi
     fi
     if [[ -n "$COMMIT_ARG" ]]; then

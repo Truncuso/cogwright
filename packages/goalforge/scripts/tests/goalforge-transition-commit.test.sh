@@ -245,6 +245,27 @@ check "no ledger row, no commit.linked row, status unchanged" '[[ "$(ledger_rows
 run "$PR" "$FEAT/wp-01-code" implemented --code-root "$F/shallow2"
 check "depth 2 via --code-root: rc 0, links the full clone's HEAD" '[[ $RC -eq 0 && "$(linked_field wp-01-code commit)" == "$(head_of "$CR")" ]]'
 
+echo "── block: owned_files written relative to the wrong base names the base directory (R121)"
+fresh
+set_owned "$FEAT/wp-01-code" $'owned_files:\n  - code-repo/src/a.sh'
+run "$PR" "$FEAT/wp-01-code" implemented --code-root "$CR"
+check "base-dir-code-root-refusal: rc 2, one stderr line, existing text kept" '[[ $RC -eq 2 && "$(grep -c . <<<"$OUT")" == 1 ]] && grep -qF -- "--code-root $CR does not hold every owned file of wp-01-code" <<<"$OUT"'
+check "base-dir-code-root-refusal: names the git toplevel as the base" 'grep -qF "; owned_files are relative to the git toplevel $CR" <<<"$OUT"'
+check "base-dir-code-root-refusal: no ledger row, no commit.linked row, status unchanged" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]] && grep -q "^status: executing" "$FEAT/wp-01-code/overview.md"'
+run "$CR" "$FEAT/wp-01-code" implemented
+check "base-dir-no-flag-refusal: rc 2, one stderr line, existing text kept" '[[ $RC -eq 2 && "$(grep -c . <<<"$OUT")" == 1 ]] && grep -qF "run from the code repository or pass --code-root <dir>" <<<"$OUT"'
+check "base-dir-no-flag-refusal: names both toplevels" 'grep -qF "; owned_files are repo-root relative (current directory toplevel: $CR; plans repository toplevel: $PR)" <<<"$OUT"'
+check "base-dir-no-flag-refusal: no ledger row, no commit.linked row, status unchanged" '[[ "$(ledger_rows wp-01-code)" == 0 && "$(linked_count wp-01-code)" == 0 ]] && grep -q "^status: executing" "$FEAT/wp-01-code/overview.md"'
+run "$F" "$FEAT/wp-01-code" implemented
+check "base-dir-no-flag-refusal: a current directory outside git prints none" 'grep -qF "(current directory toplevel: none; plans repository toplevel: $PR)" <<<"$OUT"'
+echo "── allow: the correct base (src/a.sh) is taken from either side, unchanged"
+fresh
+run "$CR" "$FEAT/wp-01-code" implemented
+check "base-dir allow, code repository: rc 0, one commit.linked, no base-dir text" '[[ $RC -eq 0 && "$(linked_count wp-01-code)" == 1 ]] && ! grep -q "owned_files are" <<<"$OUT"'
+fresh
+run "$PR" "$FEAT/wp-01-code" implemented --code-root "$CR"
+check "base-dir allow, --code-root: rc 0, one commit.linked, no base-dir text" '[[ $RC -eq 0 && "$(linked_count wp-01-code)" == 1 ]] && ! grep -q "owned_files are" <<<"$OUT"'
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
