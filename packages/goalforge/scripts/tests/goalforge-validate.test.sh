@@ -684,9 +684,11 @@ fi
 OWN="$ROOT/ow-nogit"; mkdir -p "$ROOT/ow-nogit-cwd"; stamp6 "$OWN" "$OWS/nogit/feat" wp-02-owned; PRE=$?
 OUT="$(cd "$ROOT/ow-nogit-cwd" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
 if [ "$PRE" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-no-git-silent"; else bad "owned-files-no-git-silent (pre=$PRE rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
-# (iv) cwd in git, plans dir outside git, path absent everywhere
-OUT="$(cd "$OWC" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
-if [ "$PRE" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-plans-outside-git-silent"; else bad "owned-files-plans-outside-git-silent (rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
+# (iv) cwd in git, plans dir outside git, path absent everywhere (cwd repo must lack the owned path)
+OWE="$ROOT/ow-empty-git"; mkdir -p "$OWE"; git -C "$OWE" init -q
+[ ! -e "$(git -C "$OWE" rev-parse --show-toplevel)/src/a.sh" ]; PRE4=$?
+OUT="$(cd "$OWE" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
+if [ "$PRE" -eq 0 ] && [ "$PRE4" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-plans-outside-git-silent"; else bad "owned-files-plans-outside-git-silent (pre=$PRE pre4=$PRE4 rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
