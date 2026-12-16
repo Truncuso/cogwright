@@ -281,7 +281,7 @@ drift_case() {
 }
 drift_case "$GP/scripts/goalforge-trace-emit" "(a) edited extensionless script"
 drift_case "$GP/scripts/goalforge-pick-agent.py" "(c) edited generated .py file"
-drift_case "$GP/hooks/goalforge-launch-gate.sh" "(d) edited generated hooks/ file"
+drift_case "$GP/hooks/goalforge-session-start.sh" "(d) edited generated hooks/ file"
 echo stray > "$GP/scripts/stray.txt"
 bash "$GEN" --check >/dev/null 2>"$TMP/b9b.err"; rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'DRIFT:' "$TMP/b9b.err" && grep -q 'stray.txt' "$TMP/b9b.err" \

@@ -206,8 +206,9 @@ Plus attribution fields.
 
 ### `harden.parked`
 
-A harden round that breached the C4 stop rule (max 2 rounds, or the 60k-token
-ceiling) and parked to a human. Producer: `goalforge-harden-stop.sh` (T14),
+A harden round that breached the C4 stop rule (the 2-round cap, or a
+configured token ceiling: `SDD_HARDEN_TOKEN_CEILING` / `harden.token_ceiling`)
+and parked to a human. Producer: `goalforge-harden-stop.sh` (T14),
 exit code 3 — the shape below is exactly what that script's header documents
 it emits (`{type, wp, reason, rounds}`, best-effort; a rejected/unavailable
 emit never changes the exit code).
@@ -215,7 +216,7 @@ emit never changes the exit code).
 | Field | Type | Required | Semantics |
 |---|---|---|---|
 | `wp` | string | yes | WP whose harden loop parked. |
-| `reason` | string | yes | e.g. `"ceiling-breached"`. |
+| `reason` | string | yes | `round-cap` (the 2-round cap tripped; wins when both hold) or `token-ceiling` (a configured hard ceiling tripped). The findings.md line reads `harden: ceiling-breached, rounds=<N>, reason: <value>`. Older rows may carry `"ceiling-breached"`. |
 | `rounds` | integer | yes | Rounds completed at park time (max 2). |
 
 Plus attribution fields.
@@ -226,14 +227,17 @@ A harden round whose token spend crossed the SOFT threshold without parking
 (wp-03/C4: with `SDD_HARDEN_TOKEN_CEILING` unset and `dispatch.yaml`
 `harden.token_ceiling: null`, tokens are a sensor, not a gate — the round cap
 stays the only default hard park). Producer: `goalforge-harden-stop.sh`, exit
-code **0** (WARN and continue).
+code **0** (WARN and continue). At most one row per WP since its last
+honoured `harden.reset` (C2 warn-once); the stderr line carries
+`total=<n> band=<threshold> tier=<single|panel>`.
 
 | Field | Type | Required | Semantics |
 |---|---|---|---|
 | `wp` | string | yes | WP whose harden loop crossed the soft threshold. |
-| `reason` | string | yes | e.g. `"soft-token-threshold"`. |
+| `reason` | string | yes | e.g. `"tokens-above-soft-threshold"`. |
 | `tokens` | integer | yes | Tokens spent across the WP's harden rounds. |
-| `threshold` | integer | yes | The soft threshold crossed (60k single-pass, 300k panel). |
+| `threshold` | integer | yes | The soft band crossed: 275000 single-pass, 1150000 panel, per-WP total since the last honoured reset (R120, measured). |
+| `tier` | string | no | `single` or `panel` — the band the WP's severity/register selected. |
 
 Plus attribution fields.
 
@@ -719,6 +723,7 @@ these; validators select the branch set by the row's `schema_version`.
         "reason": { "type": "string" },
         "tokens": { "type": "integer" },
         "threshold": { "type": "integer" },
+        "tier": { "type": "string", "enum": ["single", "panel"] },
         "actor": { "type": "string" },
         "session": { "type": "string" },
         "model": { "type": "string" },

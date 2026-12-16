@@ -1,17 +1,7 @@
 {
-  "description": "goalforge (Spec-Driven Development chain) hooks: a launch gate on Agent/Workflow dispatch, a single-writer field guard plus two status-edge guards on plan files, session orientation, and a frontmatter touch. Per-group rationale: hooks/README.md.",
+  "description": "goalforge (Spec-Driven Development chain) hooks: a single-writer field guard plus two status-edge guards on plan files, session orientation, and a frontmatter touch. Per-group rationale: hooks/README.md.",
   "hooks": {
     "PreToolUse": [
-      {
-        "matcher": "Agent|Workflow",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/goalforge-launch-gate.sh\"",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "matcher": "Edit|Write|MultiEdit|mcp__lean-ctx__ctx_patch|mcp__lean-ctx__ctx_call",
         "hooks": [
@@ -42,11 +32,6 @@
       {
         "matcher": "startup|resume|clear|compact",
         "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/goalforge-context-fill.sh\"",
-            "timeout": 5
-          },
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/goalforge-session-start.sh\"",

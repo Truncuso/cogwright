@@ -73,6 +73,28 @@ else
     bad "known-good -> gate.result row missing/malformed ($(cat "$trace" 2>/dev/null))"
 fi
 
+# ── cut-C5: the agent respondent's [answered: ...] marker ────────────────────
+# block (regression guards): no marker, and [answered] without the colon, stay
+# unresolved and the hook exits 2. allow: an agent marker and a bolded marker
+# count resolved and the hook passes at zero.
+oq_case() { # <label> <bullet...> -> prints the hook exit code
+    local label="$1" ov; shift
+    ov="$(setup_case "$label")"
+    { printf -- '## Open Questions\n\n'; printf -- '%s\n' "$@"; } > "$ov"
+    payload "$ov" | SDD_PLANS_DIR="$WORK/$label/plans" bash "$HOOK" >/dev/null 2>&1
+    echo $?
+}
+rc="$(oq_case c5-unmarked '- OQ1: which store?')"
+[ "$rc" -eq 2 ] && ok "cut-C5 block: unmarked bullet -> exit 2" || bad "cut-C5 block: unmarked bullet -> exit $rc (want 2)"
+rc="$(oq_case c5-malformed '- [answered] use X')"
+[ "$rc" -eq 2 ] && ok "cut-C5 block: [answered] without colon -> exit 2" || bad "cut-C5 block: [answered] without colon -> exit $rc (want 2)"
+rc="$(oq_case c5-allow '- [answered: use X] (answered_by: agent)' '- **[answered:** use X**]**')"
+[ "$rc" -eq 0 ] && ok "cut-C5 allow: agent and bolded [answered: ...] markers -> exit 0" \
+    || bad "cut-C5 allow: agent and bolded [answered: ...] markers -> exit $rc (want 0)"
+n="$(printf -- '## Open Questions\n\n- [answered: use X] (answered_by: agent)\n- **[answered:** use X**]**\n- [answered] use Y\n' > "$WORK/c5.md"; bash "$HOOK" --check "$WORK/c5.md")"
+[ "$n" = 1 ] && ok "cut-C5 --check: two answered markers resolved, malformed one counted -> 1" \
+    || bad "cut-C5 --check: want 1, got '$n'"
+
 # ── the hook's own internal self-test still passes ──────────────────────────
 rc=0; bash "$HOOK" --self-test >"$WORK/selftest.out" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "--self-test passes (exit 0)" \

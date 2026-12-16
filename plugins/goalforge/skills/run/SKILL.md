@@ -3,7 +3,7 @@ name: run
 description: "goalforge-internal — use entry commands; do not auto-trigger Chain driver for the goalforge stages: capture → spec → decompose → harden → execute → verify. Reads the target's on-disk `status:` and enters the one step that status admits; supports --dry-run. Use it to drive a feature end-to-end; for a single stage, use the entry command for that stage."
 metadata:
   skill-kind: preference
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 # goalforge-run
@@ -39,6 +39,13 @@ Sibling `chain.yaml` declares the step sequence; never reorder or extend it here
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/skills/run/scripts/goalforge-router.sh" --dry-run <feature>
    ```
+
+## Bounds
+
+A run never pushes: never `git push`, never open or close a PR — publishing is the
+human's call after the run. A run is bounded only by the 2-round harden cap,
+`SDD_WP_TOKEN_CEILING` in execute and verify, the human gates, and the unattended
+park (`${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`); there is no iteration limit.
 
 ## Workflows
 

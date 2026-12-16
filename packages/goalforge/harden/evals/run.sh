@@ -95,7 +95,9 @@ check "advance on the human door only on an explicit yes" "advance only on an ex
 
 # Gotchas
 check "goal edit after approval trips evolved-goal-without-reharden under --strict" "evolved-goal-without-reharden"
-check "a park is only reviewable through harden.parked + answered_by: agent stamps" "\`harden.parked\` + \`answered_by: agent\`"
+# The 'write both' park-stamp Gotcha was dropped (cut-C5/A2): it contradicted the stop-rule
+# text above (the script writes harden.parked; the agent writes neither), which
+# scripts/tests/goalforge-harden-reset.test.sh b14 guards.
 
 # Attended respondent reference (C7): probe, sink binding, signal mapping, fallback
 REF_MD="$SKILL_DIR/../references/harden-respondent.md"

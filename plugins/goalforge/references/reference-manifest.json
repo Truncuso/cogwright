@@ -3,10 +3,6 @@
   "refs": [
     {
       "from": "README.md",
-      "path": "hooks/goalforge-quota-read.sh"
-    },
-    {
-      "from": "README.md",
       "path": "hooks/hooks.json"
     },
     {
@@ -162,28 +158,12 @@
       "path": "scripts/goalforge-pick-agent.py"
     },
     {
-      "from": "references/dispatch-template.md",
-      "path": "references/discipline-core.md"
+      "from": "references/autonomy-policy.md",
+      "path": "references/state-machine.md"
     },
     {
-      "from": "references/dispatch-template.md",
-      "path": "references/dispatch.yaml"
-    },
-    {
-      "from": "references/dispatch-template.md",
-      "path": "references/schema.md"
-    },
-    {
-      "from": "references/dispatch-template.md",
-      "path": "references/tier-map.md"
-    },
-    {
-      "from": "references/dispatch-template.md",
-      "path": "scripts/goalforge-pick-agent.py"
-    },
-    {
-      "from": "references/dispatch-template.md",
-      "path": "skills/execute/references/dispatch-resolution.md"
+      "from": "references/autonomy-policy.md",
+      "path": "scripts/token-meter.sh"
     },
     {
       "from": "references/finding-contract.md",
@@ -387,6 +367,34 @@
     },
     {
       "from": "skills/execute/SKILL.md",
+      "path": "skills/execute/references/brief.md"
+    },
+    {
+      "from": "skills/execute/SKILL.md",
+      "path": "skills/execute/references/dispatch-resolution.md"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
+      "path": "references/dispatch.yaml"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
+      "path": "references/retrospective.md"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
+      "path": "references/schema.md"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
+      "path": "scripts/goalforge-issue"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
+      "path": "scripts/goalforge-pick-agent.py"
+    },
+    {
+      "from": "skills/execute/references/brief.md",
       "path": "skills/execute/references/dispatch-resolution.md"
     },
     {
@@ -446,6 +454,18 @@
       "path": "references/schema.md"
     },
     {
+      "from": "skills/harden/references/harden-rules.md",
+      "path": "references/harden-respondent.md"
+    },
+    {
+      "from": "skills/harden/references/harden-rules.md",
+      "path": "references/templates/reharden-evidence.md"
+    },
+    {
+      "from": "skills/harden/references/harden-rules.md",
+      "path": "scripts/goalforge-route.sh"
+    },
+    {
       "from": "skills/plan-index/SKILL.md",
       "path": "references/schema.md"
     },
@@ -475,6 +495,10 @@
     },
     {
       "from": "skills/run/SKILL.md",
+      "path": "references/autonomy-policy.md"
+    },
+    {
+      "from": "skills/run/SKILL.md",
       "path": "references/schema.md"
     },
     {
@@ -484,6 +508,10 @@
     {
       "from": "skills/run/workflows/README.md",
       "path": "scripts/goalforge-workflow-compile.py"
+    },
+    {
+      "from": "skills/spec/SKILL.md",
+      "path": "references/autonomy-policy.md"
     },
     {
       "from": "skills/spec/SKILL.md",
@@ -583,7 +611,7 @@
     },
     {
       "from": "skills/wayfind/references/ticket-fanout.md",
-      "path": "references/dispatch-template.md"
+      "path": "skills/execute/references/brief.md"
     },
     {
       "from": "skills/wayfind/references/ticket-fanout.md",

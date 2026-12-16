@@ -550,6 +550,147 @@ else
     bad "d02-duplicate-verify-path-deduped (count=$N)"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
 fi
 
+# ══ wp-02: owned_files base directory (R121) — schema sentence, validate WARN,
+#    --code-root. Every WARN-line assertion runs with --show. ══════════════════
+SENT='Paths are relative to the git toplevel of the repository the WP changes (repo-root relative), the same base the verify gate A diff paths use; entries ending in / match by prefix.'
+if grep -qF -- "$SENT" "$SD/../../references/schema.md"; then
+    ok "owned-files-schema-sentence"
+else
+    bad "owned-files-schema-sentence"
+fi
+
+OWN_MSG='missing (new file, or wrong base directory: owned_files are repo-root relative)'
+WRONG_MSG='wrong base directory: owned_files are repo-root relative'
+mkowned() { # $1=plans-root $2=feature $3=wp $4=status $5=schema_version; rest = owned_files entries
+    local pr="$1" f="$2" w="$3" st="$4" sv="$5"; shift 5
+    [ -f "$pr/$f/overview.md" ] || mkfeature "$pr" "$f"
+    mkschema6wp "$pr" "$f" "$w" "    command: \"true\"" "" "register: production" "$sv"
+    local ov="$pr/$f/$w/overview.md" ol="owned_files:" e
+    for e in "$@"; do ol+=$'\n'"  - $e"; done
+    sed -i "s/^status: .*/status: $st/; s/^stage_updated: .*/stage_updated: $(date +%F)/" "$ov"
+    awk -v ol="$ol" '{print} /^plan: /{print ol}' "$ov" > "$ov.new" && mv "$ov.new" "$ov"
+}
+gcommit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$2"; }
+nwarn() { grep -c '^WARN' <<<"$1"; }
+nerr()  { grep -c '^ERROR' <<<"$1"; }
+
+# code repository: src/a.sh and tools/ at the toplevel, sub/dir/b.sh only below pkg/
+OWC="$ROOT/ow-code"; mkdir -p "$OWC/src" "$OWC/tools" "$OWC/pkg/sub/dir"
+git -C "$OWC" init -q; echo a >"$OWC/src/a.sh"; echo t >"$OWC/tools/t.sh"; echo b >"$OWC/pkg/sub/dir/b.sh"
+gcommit "$OWC" init
+
+# b2: --code-root, wrong-base path warns once, present path is silent
+OW2="$ROOT/ow-b2"; mkowned "$OW2" feat wp-01-a hardened 6 src/a.sh sub/dir/b.sh
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW2" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && [ "$(nerr "$OUT")" -eq 0 ] \
+   && grep '^WARN' <<<"$OUT" | grep -qF "sub/dir/b.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG" \
+   && grep '^WARN' <<<"$OUT" | grep -qF "$OWC" && ! grep '^WARN' <<<"$OUT" | grep -qF "src/a.sh"; then
+    ok "owned-files-missing-warns"
+else
+    bad "owned-files-missing-warns (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+OW2OK="$ROOT/ow-b2ok"; mkowned "$OW2OK" feat wp-01-a hardened 6 src/a.sh tools/
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW2OK" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 0 ] && [ "$(nerr "$OUT")" -eq 0 ]; then
+    ok "owned-files-present-silent"
+else
+    bad "owned-files-present-silent (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --strict --code-root "$OWC" "$OW2" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then
+    ok "owned-files-warn-never-errors"
+else
+    bad "owned-files-warn-never-errors (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --quiet --code-root "$OWC" "$OW2" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(grep -c . <<<"$OUT")" -eq 1 ] && grep -q '1 warning' <<<"$OUT"; then
+    ok "owned-files-quiet-counts-warning"
+else
+    bad "owned-files-quiet-counts-warning (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+
+# b3: new-file path warns; implemented / schema-5 / existing directory entry do not
+OW3="$ROOT/ow-b3"; mkowned "$OW3" feat wp-01-new executing 6 src/new-file.sh
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3" 2>&1)"
+if [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "src/new-file.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then
+    ok "owned-files-new-file-warns"
+else
+    bad "owned-files-new-file-warns"; echo "$OUT" | sed 's/^/        /'
+fi
+for variant in implemented schema5; do
+    OW3S="$ROOT/ow-b3-$variant"
+    case "$variant" in
+        implemented) mkowned "$OW3S" feat wp-01-a implemented 6 sub/dir/b.sh ;;
+        schema5)     mkowned "$OW3S" feat wp-01-a hardened 5 sub/dir/b.sh ;;
+    esac
+    OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3S" 2>&1)"
+    if ! grep -qF 'owned_files' <<<"$(grep '^WARN' <<<"$OUT")" && grep -qE 'validated|^ERROR|^WARN' <<<"$OUT"; then
+        ok "owned-files-$variant-skipped"
+    else
+        bad "owned-files-$variant-skipped"; echo "$OUT" | sed 's/^/        /'
+    fi
+done
+OW3D="$ROOT/ow-b3-dir"; mkowned "$OW3D" feat wp-01-a hardened 6 tools/
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3D" 2>&1)"
+if [ "$(nwarn "$OUT")" -eq 0 ] && [ "$(nerr "$OUT")" -eq 0 ]; then ok "owned-files-dir-entry-silent"; else bad "owned-files-dir-entry-silent"; echo "$OUT" | sed 's/^/        /'; fi
+OW3F="$ROOT/ow-b3-filedir"; mkowned "$OW3F" feat wp-01-a hardened 6 src/a.sh/
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3F" 2>&1)"
+if [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then ok "owned-files-dir-entry-on-file-warns"; else bad "owned-files-dir-entry-on-file-warns"; echo "$OUT" | sed 's/^/        /'; fi
+OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$ROOT/not-a-repo" "$OW2" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && grep -qF "$ROOT/not-a-repo" <<<"$(grep -i '^WARN' <<<"$OUT")" && ! grep -qF 'owned_files' <<<"$(grep '^WARN.*wp-01' <<<"$OUT")"; then
+    ok "owned-files-bad-code-root"
+else
+    bad "owned-files-bad-code-root (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+
+# b3 no-flag arm: only the wrong-base signature warns
+OWS="$ROOT/ow-sib"; bash "$SD/fixtures/sibling-repo/build.sh" "$OWS" >/dev/null 2>&1 || bad "sibling-repo builder failed (owned-files)"
+stamp6() { # $1=copy dest plans-root, $2=source feature dir, $3=wp -> copy WP, stamp schema_version 6 at status spec
+    mkdir -p "$1/feat"; cp -r "$2/overview.md" "$1/feat/overview.md"; cp -r "$2/$3" "$1/feat/$3"
+    sed -i 's/^status: .*/status: spec/; s/^plan: feat$/plan: feat\nschema_version: 6/' "$1/feat/$3/overview.md"
+    grep -q '^schema_version: 6' "$1/feat/$3/overview.md"
+}
+# (i) sibling repo: src/a.sh only in the code repo; cwd = plans repository
+OWI="$ROOT/ow-i"; stamp6 "$OWI" "$OWS/plans-repo/feat" wp-01-code; PRE=$?
+OUT="$(cd "$OWS/plans-repo" && bash "$VALIDATE" --show "$OWI/feat" 2>&1)"; RC=$?
+if [ "$PRE" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-sibling-repo-silent"; else bad "owned-files-sibling-repo-silent (pre=$PRE rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
+# the plans tree must sit INSIDE the plans repository for the candidate to exist: rerun in place
+OWIP="$OWS/plans-repo/feat/wp-01-code/overview.md"; cp "$OWIP" "$ROOT/ow-i.bak"
+sed -i 's/^status: .*/status: spec/; s/^plan: feat$/plan: feat\nschema_version: 6/' "$OWIP"
+OUT="$(cd "$OWS/plans-repo" && bash "$VALIDATE" --show "$OWS/plans-repo/feat" 2>&1)"; RC=$?
+if grep -q '^schema_version: 6' "$OWIP" && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-sibling-repo-silent-in-repo"; else bad "owned-files-sibling-repo-silent-in-repo (rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
+cp "$ROOT/ow-i.bak" "$OWIP"
+
+# (ii) dotfiles-like: toplevel T, plans T/claude/plans/feat, x/y.sh only at T/claude/x/y.sh
+OWT="$ROOT/ow-dot"; mkdir -p "$OWT/claude/x" "$OWT/claude/plans"; git -C "$OWT" init -q; echo y >"$OWT/claude/x/y.sh"
+mkowned "$OWT/claude/plans" feat wp-01-a hardened 6 x/y.sh; gcommit "$OWT" init
+OWTR="$(git -C "$OWT" rev-parse --show-toplevel)"
+OUT="$(cd "$OWT" && bash "$VALIDATE" --show "$OWT/claude/plans/feat" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "x/y.sh" \
+   && grep '^WARN' <<<"$OUT" | grep -qF "$OWTR/claude/x/y.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$WRONG_MSG"; then
+    ok "owned-files-wrong-base-signature"
+else
+    bad "owned-files-wrong-base-signature (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+# (ii-b) the plans directory reached through a symlink
+ln -s "$OWT/claude/plans" "$ROOT/ow-dot-link"
+OUT="$(cd "$OWT" && bash "$VALIDATE" --show "$ROOT/ow-dot-link/feat" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWTR/claude/x/y.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$WRONG_MSG"; then
+    ok "owned-files-wrong-base-symlinked-plans"
+else
+    bad "owned-files-wrong-base-symlinked-plans (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+# (iii) no git anywhere
+OWN="$ROOT/ow-nogit"; mkdir -p "$ROOT/ow-nogit-cwd"; stamp6 "$OWN" "$OWS/nogit/feat" wp-02-owned; PRE=$?
+OUT="$(cd "$ROOT/ow-nogit-cwd" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
+if [ "$PRE" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-no-git-silent"; else bad "owned-files-no-git-silent (pre=$PRE rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
+# (iv) cwd in git, plans dir outside git, path absent everywhere (cwd repo must lack the owned path)
+OWE="$ROOT/ow-empty-git"; mkdir -p "$OWE"; git -C "$OWE" init -q
+OWE_TOP="$(git -C "$OWE" rev-parse --show-toplevel)"
+if [ ! -e "$OWE_TOP/src/a.sh" ]; then PRE4=0; else PRE4=1; fi
+OUT="$(cd "$OWE" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
+if [ "$PRE" -eq 0 ] && [ "$PRE4" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-plans-outside-git-silent"; else bad "owned-files-plans-outside-git-silent (pre=$PRE pre4=$PRE4 rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

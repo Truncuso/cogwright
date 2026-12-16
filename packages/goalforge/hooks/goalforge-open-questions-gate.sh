@@ -8,6 +8,9 @@
 # An open question is a bullet under the `## Open Questions` section. A bullet is
 # RESOLVED when its text (after the bullet marker) begins with one of:
 #   ~~  [x]  [X]  [resolved]  [assumption]  [deferred]  RESOLVED  ASSUMPTION  DEFERRED
+# or with the agent respondent's `[answered: <resolution>]` marker (schema.md
+# C7, `answered_by: agent`), also when decorated (`**[answered:**`,
+# `*[answered:*`); a bare `[answered]` with no colon stays UNRESOLVED,
 # or with `[risk-accepted: <id>]` where <id> resolves to a `- id: <id>` entry
 # under the same file's `## Risks` section (schema.md §Risks block). A bare
 # `[risk-accepted]` or a dangling id counts as UNRESOLVED — the marker is the
@@ -102,6 +105,9 @@ for ln in text.splitlines():
     if not b:
         continue
     body = b.group(1)
+    # cut-C5: the agent marker, optionally wrapped in */** emphasis.
+    if re.match(r"^\*{0,2}\[answered:\*{0,2}\s*[^\]\s*]", body):
+        continue
     if any(body.startswith(p) for p in RESOLVED_PREFIX):
         continue
     if any(body.upper().startswith(w) for w in RESOLVED_WORD):
@@ -226,6 +232,15 @@ self_test() {
     printf -- '## Open Questions\n\n1. [resolved] Question with a consumer list:\n\n   - consumer one\n   - consumer two\n   - consumer three\n\n2. [resolved] Second question.\n' > "$d/nested.md"
     n="$(unresolved_count "$d/nested.md")"
     [[ "$n" -eq 0 ]] && ok "indented sub-list is not a question -> count 0" || no "nested sub-list counted -> count $n (want 0)"
+
+    # cut-C5: agent and decorated [answered: ...] markers resolve; a bare
+    # [answered] (no colon) and an unmarked bullet stay unresolved
+    printf -- '## Open Questions\n\n- [answered: use X] (answered_by: agent)\n- **[answered:** use X**]**\n- *[answered:* use Z*]*\n' > "$d/answered.md"
+    n="$(unresolved_count "$d/answered.md")"
+    [[ "$n" -eq 0 ]] && ok "agent/decorated [answered: ...] -> count 0" || no "agent/decorated [answered: ...] -> count $n (want 0)"
+    printf -- '## Open Questions\n\n- [answered] use X\n- OQ2: open?\n' > "$d/answered-bad.md"
+    n="$(unresolved_count "$d/answered-bad.md")"
+    [[ "$n" -eq 2 ]] && ok "bare [answered] and unmarked -> count 2" || no "bare [answered] and unmarked -> count $n (want 2)"
 
     # no OQ section → count 0
     printf -- '## Goal\n\nstuff\n' > "$d/none.md"
@@ -383,7 +398,7 @@ if [[ "$rc" -eq 2 ]]; then
         exit 2
     fi
     echo "goalforge-open-questions-gate: BLOCK — $FILE has $n unresolved open question(s); '→ ready' refused." >&2
-    echo "Resolve via goalforge-harden, or mark each bullet in '## Open Questions' resolved ([resolved] | [assumption] | [deferred] | ~~…~~)." >&2
+    echo "Resolve via goalforge-harden, or mark each bullet in '## Open Questions' resolved ([resolved] | [assumption] | [deferred] | [answered: <resolution>] | ~~…~~)." >&2
     goalforge_emit_gate_result "open-questions" "fail" "$n unresolved open question(s)" "$FILE"
     exit 2
 fi

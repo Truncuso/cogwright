@@ -20,9 +20,8 @@
 # repo-tooling pointer: maintainer prose names the cogwright-repo-relative
 # generator path (alongside packages/ and plugins/), which by construction never
 # ships inside the artifact it generates. The parent SKILL.md carries it, and so
-# do the entry commands and execute's regenerate step (wp-01 T16/T21).
+# does execute's regenerate step (wp-01 T16/T21).
 SKILL.md::scripts/goalforge-generate.sh
-*commands/*.md::scripts/goalforge-generate.sh
 *execute/SKILL.md::scripts/goalforge-generate.sh
 
 # grammar placeholder, not an address: the entry commands and the run driver
