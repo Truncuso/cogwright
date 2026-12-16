@@ -8,7 +8,9 @@ set -uo pipefail
 
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="$(cd "$SD/../.." && pwd)"
+# shellcheck disable=SC2034  # REPO is read inside the eval'd pair commands
 REPO="$(cd "$PKG/../.." && pwd)"
+# shellcheck disable=SC2034  # PLUGIN is read inside the eval'd pair commands
 PLUGIN="$REPO/plugins/goalforge"
 SELF_NAME="$(basename "${BASH_SOURCE[0]}")"
 PASS=0; FAIL=0
