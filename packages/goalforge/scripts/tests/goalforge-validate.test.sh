@@ -503,6 +503,53 @@ else
     bad "b12-implemented-unchanged-goal-clean (hash=${H12:-<none>})"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
 fi
 
+# ── D-04: supersedes target living under plans/_archived/ counts as found ───
+P4="$ROOT/d04"
+mkfeature "$P4" feat-a; mkfeature "$P4" feat-b
+mkdir -p "$P4/_archived/gone-feat"
+printf -- '---\nname: gone-feat\ntitle: gone-feat\nstatus: archived\n---\n' > "$P4/_archived/gone-feat/overview.md"
+sed -i 's/^relationships: \[\]/relationships:\n  - supersedes: "[[gone-feat]]"/' "$P4/feat-a/overview.md"
+OUT="$(bash "$VALIDATE" --show "$P4" 2>&1)"
+if echo "$OUT" | grep -q 'plan file(s) validated' && ! echo "$OUT" | grep -q 'supersedes: gone-feat'; then
+    ok "d04-supersedes-archived-target-found"
+else
+    bad "d04-supersedes-archived-target-found"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
+fi
+sed -i 's/gone-feat/missing-feat/' "$P4/feat-a/overview.md"
+OUT="$(bash "$VALIDATE" --show "$P4" 2>&1)"
+if echo "$OUT" | grep -q 'supersedes: missing-feat.*target not found'; then
+    ok "d04-supersedes-missing-target-still-errors"
+else
+    bad "d04-supersedes-missing-target-still-errors"; echo "$OUT" | sed 's/^/        /'
+fi
+
+# ── D-03: abandoned WP is terminal (no stale WARN); a spec WP still warns ───
+P3="$ROOT/d03"
+mkfeature "$P3" feat-s
+mkwp "$P3" feat-s wp-01-old abandoned "[]"
+mkwp "$P3" feat-s wp-02-old spec "[]"
+sed -i 's/^stage_updated: .*/stage_updated: 2020-01-01/' "$P3"/feat-s/wp-0*/overview.md
+OUT="$(bash "$VALIDATE" --show "$P3" 2>&1)"
+if echo "$OUT" | grep -q 'wp-02-old.*may be stale' && ! echo "$OUT" | grep -q 'wp-01-old.*may be stale'; then
+    ok "d03-abandoned-not-stale-spec-still-stale"
+else
+    bad "d03-abandoned-not-stale-spec-still-stale"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
+fi
+
+# ── D-02: one missing verify path named 3x yields ONE ERROR line ────────────
+P2="$ROOT/d02"
+mkfeature "$P2" feat-v
+mkwp "$P2" feat-v wp-01-v spec "[]"
+mktask "$P2" feat-v wp-01-v task-01 verified "[]"
+sed -i 's|^depends_on: \[\]$|depends_on: []\nverify: "grep -q a docs/nope-xyz.md \&\& grep -q b docs/nope-xyz.md \&\& grep -q c docs/nope-xyz.md"|' "$P2/feat-v/wp-01-v/task-01.md"
+OUT="$(bash "$VALIDATE" --show "$P2" 2>&1)"
+N="$(echo "$OUT" | grep -c 'verify-path .docs/nope-xyz.md. does not exist')"
+if [ "$N" -eq 1 ]; then
+    ok "d02-duplicate-verify-path-deduped"
+else
+    bad "d02-duplicate-verify-path-deduped (count=$N)"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

@@ -79,6 +79,18 @@ else
     bad "no-plans-root allow (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 
+# D-05: implemented / abandoned render their own glyph, not "?"
+P5="$ROOT/p5"
+mk "$P5/feat-g" feat-g active
+mk "$P5/feat-g/wp-01-i" wp-01-i implemented
+mk "$P5/feat-g/wp-02-a" wp-02-a abandoned
+out="$(bash "$STATUS" "$P5" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
+if echo "$out" | grep -q '◕ implemented' && echo "$out" | grep -q '⊘ abandoned' && ! echo "$out" | grep -q '? \(implemented\|abandoned\)'; then
+    ok "d05-implemented-abandoned-glyphs"
+else
+    bad "d05-implemented-abandoned-glyphs"; echo "$out" | sed 's/^/        /'
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

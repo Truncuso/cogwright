@@ -35,7 +35,7 @@ import re
 import sys
 from pathlib import Path
 
-TERMINAL_IDEA_STATUSES = {"promoted", "dropped", "superseded", "archived"}
+TERMINAL_IDEA_STATUSES = {"promoted", "dropped", "superseded", "routed", "archived"}
 OPEN_ITEM_RE = re.compile(r"^\s*-\s*\[ \]\s*(.+)$")
 
 

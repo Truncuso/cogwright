@@ -103,6 +103,22 @@ else
     echo "$OUT6" | sed 's/^/        /'
 fi
 
+# ── B17: CLAUDE_CODE_SESSION_ID preferred, CLAUDE_SESSION_ID fallback ───────
+# Rows carry session s-new; a stale CLAUDE_SESSION_ID must not mask it.
+W7="$(copy_fixture two-block-no-commit)"
+sed -i 's/"type":"gate.result"/"type":"gate.result","session":"s-new"/' "$W7/trace-events.jsonl"
+CLAUDE_CODE_SESSION_ID=s-new CLAUDE_SESSION_ID=s-old "$BUDGET" example-gate --feature-dir "$W7" >/dev/null 2>&1
+RC7=$?
+W8="$(copy_fixture two-block-no-commit)"
+sed -i 's/"type":"gate.result"/"type":"gate.result","session":"s-old"/' "$W8/trace-events.jsonl"
+env -u CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID=s-old "$BUDGET" example-gate --feature-dir "$W8" >/dev/null 2>&1
+RC8=$?
+if [ "$RC7" -eq 4 ] && [ "$RC8" -eq 4 ]; then
+    ok "b17-session-env-prefers-CLAUDE_CODE_SESSION_ID-falls-back-to-CLAUDE_SESSION_ID"
+else
+    bad "b17-session-env (rc7=$RC7 rc8=$RC8, expected 4/4)"
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

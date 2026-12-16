@@ -19,7 +19,7 @@
 # `session` onto every `gate.result` row — see references/trace-events.md
 # `gate.result`, the hook helper omits it):
 #   1. --session <id>            explicit override (tests, non-interactive callers)
-#   2. $CLAUDE_SESSION_ID         the running session's id
+#   2. $CLAUDE_CODE_SESSION_ID, else $CLAUDE_SESSION_ID — the running session's id
 #   3. "unknown"                  degrade-not-block: every trace row lacking a
 #      `session` field (or carrying a blank one) is treated as belonging to
 #      THIS invocation's session for counting purposes — single-actor-per-repo
@@ -78,7 +78,7 @@ if [[ ! -d "$FEATURE_DIR" ]]; then
     exit 2
 fi
 
-SESSION="${SESSION_OPT:-${CLAUDE_SESSION_ID:-unknown}}"
+SESSION="${SESSION_OPT:-${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-unknown}}}"
 TRACE_EMIT="$SD/goalforge-trace-emit"
 TRACE_READ="$SD/goalforge-trace-read"
 
