@@ -234,7 +234,7 @@ honoured `harden.reset` (C2 warn-once); the stderr line carries
 | Field | Type | Required | Semantics |
 |---|---|---|---|
 | `wp` | string | yes | WP whose harden loop crossed the soft threshold. |
-| `reason` | string | yes | e.g. `"soft-token-threshold"`. |
+| `reason` | string | yes | e.g. `"tokens-above-soft-threshold"`. |
 | `tokens` | integer | yes | Tokens spent across the WP's harden rounds. |
 | `threshold` | integer | yes | The soft band crossed: 275000 single-pass, 1150000 panel, per-WP total since the last honoured reset (R120, measured). |
 | `tier` | string | no | `single` or `panel` — the band the WP's severity/register selected. |

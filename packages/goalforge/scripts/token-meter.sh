@@ -50,7 +50,7 @@ while [[ $# -gt 0 ]]; do
       shift 2 ;;
     --self-test)  SELFTEST=1; shift ;;
     -h|--help)    grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) echo "token-meter: unknown flag: $1" >&2; exit 0 ;;
+    -*) echo "token-meter: unknown flag: $1 (usage: token-meter.sh [--field <name>] [--transcript <path>] [session-id])" >&2; exit 2 ;;
     *)  SESSION_ID="$1"; shift ;;
   esac
 done
@@ -136,7 +136,7 @@ RESULT=$(jq -n '
 [[ -n "$RESULT" ]] || { _zero "empty result"; exit 0; }
 
 if [[ -n "$FIELD" ]]; then
-  echo "$RESULT" | jq -r --arg f "$FIELD" '.[$f] // 0'
+  echo "$RESULT" | jq -r --arg f "$FIELD" 'if has($f) then .[$f] else "NA" end'
 else
   echo "$RESULT"
 fi
