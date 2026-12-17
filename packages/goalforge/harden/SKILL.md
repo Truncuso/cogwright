@@ -50,7 +50,7 @@ blocks G2. The gate counts unresolved `## Open Questions` bullets — one not ma
 `[deferred]`, or `[risk-accepted: <id>]` with a resolving `## Risks` row. Non-zero: resolve, re-run to `0`.
 
 **Respondent (C7).** Attended, the human answers via the `interview` plugin skill, `preset: harden-facets`
-(probe, sink, signals, fallback: `${CLAUDE_PLUGIN_ROOT}/references/harden-respondent.md`). Unattended, an agent
+(probe, sink, signals, fallback: `${CLAUDE_PLUGIN_ROOT}/references/harden-respondent.md`). Unattended (SDD_AUTONOMY=unattended), an agent
 respondent answers from `spec.md` and `findings.md`, stamping `answered_by:
 agent` on both its `findings.md` resolution row and the `## Open Questions`
 bullet — so the next human touchpoint is a review, not a rubber stamp. It PARKS
@@ -115,7 +115,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <wp-dir> ready \
   --reason "human approval; goal block validates" --mode human
 ```
 
-Unattended with a human required: write the gate prompt verbatim to
+Unattended (SDD_AUTONOMY=unattended) with a human required: write the gate prompt verbatim to
 `findings.md`, exit cleanly, leave the WP at `hardened`.
 
 ## Gotchas
