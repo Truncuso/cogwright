@@ -108,6 +108,8 @@ TIER_DISPATCH: dict[str, dict[str, str]] = {
     # sonnet@medium, distinct from the shared `medium` (opus@low) band other
     # roles read. See resolve_role_tier()'s "by_register" branch.
     "sonnet-medium": {"model": "sonnet", "effort": "medium"},
+    # The `decompose` stage band: opus@medium, one effort step above `medium`.
+    "opus-medium": {"model": "opus", "effort": "medium"},
 }
 
 # Model-only view of TIER_DISPATCH, derived — never a second table.
@@ -145,7 +147,7 @@ OVERSPEND_REASONS = ("budget_exceeded", "budget_check_failed")
 # ---------------------------------------------------------------------------
 # Every goalforge dispatcher resolves the model tier for a dispatched ROLE
 # here — none of them restates the table. A "tier" is one of
-# low|medium|high|sonnet-medium and maps to a concrete model via
+# low|medium|high|sonnet-medium|opus-medium and maps to a concrete model via
 # COMPLEXITY_MODEL.
 #
 # Two autonomy profiles:
@@ -160,7 +162,7 @@ OVERSPEND_REASONS = ("budget_exceeded", "budget_check_failed")
 
 ROLE_TIER_PROFILES = ("autonomous-minimal", "semi-autonomous")
 
-# tier ∈ {low, medium, high}; the sentinel "by_register" defers to the WP's own
+# tier ∈ {low, medium, high, sonnet-medium, opus-medium}; the sentinel "by_register" defers to the WP's own
 # C2 `register`/`severity` fields (preserves per-WP tiering for the `implement`
 # role).
 ROLE_TIER: dict[str, dict[str, str]] = {
@@ -175,6 +177,9 @@ ROLE_TIER: dict[str, dict[str, str]] = {
     "panel":              {"autonomous-minimal": "high",          "semi-autonomous": "high"},    # convened only for complex+irreversible
     "integration-review": {"autonomous-minimal": "medium",        "semi-autonomous": "high"},    # last-WP cross-WP review
     "second_opinion":     {"autonomous-minimal": "low",           "semi-autonomous": "low"},     # one cheap non-native cross-check
+    "capture":            {"autonomous-minimal": "low",           "semi-autonomous": "low"},     # sonnet@low
+    "spec":               {"autonomous-minimal": "medium",        "semi-autonomous": "medium"},  # opus@low
+    "decompose":          {"autonomous-minimal": "opus-medium",   "semi-autonomous": "opus-medium"},  # opus@medium
 }
 
 # One-way aliases for retired role keys: a caller in transition never
@@ -198,6 +203,11 @@ ROLE_AGENT: dict[str, str] = {
     "panel":              "goalforge-reviewer",
     "integration-review": "goalforge-reviewer",
     "second_opinion":     "goalforge-reviewer",
+    # Nominal (ruling R55): the capture/spec/decompose stage rows supply model
+    # and effort only; no agent is dispatched for these stages.
+    "capture":            "goalforge-researcher",
+    "spec":               "goalforge-researcher",
+    "decompose":          "goalforge-researcher",
 }
 
 
@@ -266,7 +276,7 @@ def resolve_role_tier(
     severity: str | None = None,
     blast_radius_hit: bool = False,
 ) -> str:
-    """Resolve the model tier (low|medium|sonnet-medium|high) for a dispatched role.
+    """Resolve the model tier (low|medium|sonnet-medium|opus-medium|high) for a dispatched role.
 
     The single source of truth every SDD dispatcher calls. Blast radius forces
     ``high`` for every role EXCEPT ``implement``, which reads the WP's own C2
@@ -1092,11 +1102,13 @@ vendor model IDs. The per-stage `model`/`effort`/`provider`/`endpoint`/
 `egress` actually dispatched are configured in `references/dispatch.yaml`,
 whose stage keys equal the roles below.
 
-- **tier** — the `low`/`medium`/`high` band from `ROLE_TIER[role][profile]`.
+- **tier** — the `low`/`medium`/`high`/`sonnet-medium`/`opus-medium` band from `ROLE_TIER[role][profile]`.
 - **model** — the concrete model class via `COMPLEXITY_MODEL`
-  (`low → sonnet`, `medium → opus`, `high → opus`).
+  (`low → sonnet`, `medium → opus`, `high → opus`, `sonnet-medium → sonnet`,
+  `opus-medium → opus`).
 - **effort** — the derived dispatch effort via `tier_to_dispatch`
-  (`low → low`, `medium → low`, `high → high`).
+  (`low → low`, `medium → low`, `high → high`, `sonnet-medium → medium`,
+  `opus-medium → medium`).
 
 Blast radius (auth / schema / migration / exported API / 3+ files) is detected
 deterministically and forces the `high` tier (→ `opus` @ `high`) for every role
@@ -1279,6 +1291,7 @@ def _test_tiers() -> int:
     expect("dispatch/low", tier_to_dispatch("low"), {"model": "sonnet", "effort": "low"})
     expect("dispatch/medium", tier_to_dispatch("medium"), {"model": "opus", "effort": "low"})
     expect("dispatch/high", tier_to_dispatch("high"), {"model": "opus", "effort": "high"})
+    expect("dispatch/opus-medium", tier_to_dispatch("opus-medium"), {"model": "opus", "effort": "medium"})
     expect(
         "resolve_dispatch/implement-blast",
         resolve_dispatch(

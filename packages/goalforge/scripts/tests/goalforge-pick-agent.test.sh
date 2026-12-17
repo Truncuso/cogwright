@@ -197,7 +197,23 @@ fi
 # loader's path and goalforge_admission.ADMITTED_PATH — no CLI flag.
 TIERS="$SD/fixtures/admission/tiers_seam.py"
 ADM_FX="$SD/fixtures/admission"
-D_ADM="$DISPATCH_FIXTURES/dispatch-admitted.yaml"
+# The fixture predates the capture/spec/decompose stage rows; --test-tiers
+# requires dispatch.yaml stage keys == ROLE_TIER keys, so graft the live rows
+# onto a mktemp copy (fixture itself untouched).
+D_ADM="$T/dispatch-admitted-with-stage-rows.yaml"
+python3 - "$DISPATCH_FIXTURES/dispatch-admitted.yaml" "$PKG/references/dispatch.yaml" "$D_ADM" <<'PY'
+import re, sys
+fx = open(sys.argv[1], encoding="utf-8").read()
+live = open(sys.argv[2], encoding="utf-8").read()
+rows = "".join(
+    m.group(0) for r in ("capture", "spec", "decompose")
+    for m in [re.search(rf"(?m)^  {r}:.*\n(?:    .*\n)+", live)]
+)
+assert all(f"  {r}:" in rows for r in ("capture", "spec", "decompose")), "live rows not found"
+out, n = re.subn(r"(?m)^(?=rollup:)", rows + "\n", fx, count=1)
+assert n == 1, "no rollup: anchor in fixture"
+open(sys.argv[3], "w", encoding="utf-8").write(out)
+PY
 export CLAUDE_CONFIG_DIR="$T/cfg"
 LEAF_REL="skills/agent-dispatch/ollama/scripts/headless_dispatch"
 mkdir -p "$CLAUDE_CONFIG_DIR/$(dirname "$LEAF_REL")"
@@ -390,6 +406,64 @@ then
     fi
 else
     bad "known-bad b14: wp-verify anchor substitution did not apply"
+fi
+
+# wp-01 b1: capture/spec/decompose stage rows resolve from the live dispatch.yaml.
+for spec in "capture:sonnet:low" "spec:opus:low" "decompose:opus:medium"; do
+    IFS=: read -r role want_model want_effort <<<"$spec"
+    OUT="$(python3 "$SCRIPT" --task "$WP" --role "$role" 2>"$T/err")"; RC=$?
+    GOT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("model"),d.get("effort"),d.get("provider"),d.get("endpoint"),d.get("egress"))' 2>/dev/null)"
+    if [[ "$RC" -eq 0 && "$GOT" == "$want_model $want_effort anthropic session none" ]]; then
+        ok "b1 stage row: --role $role -> $want_model/$want_effort anthropic session none"
+    else
+        bad "b1 stage row: --role $role (rc=$RC, got '$GOT'): $(cat "$T/err")"
+    fi
+done
+
+# wp-01 b2: a dispatch copy lacking the decompose row still escalates (exit 1).
+NOROW="$T/dispatch-no-decompose.yaml"
+python3 - "$PKG/references/dispatch.yaml" "$NOROW" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+out, n = re.subn(r"(?m)^  decompose:\n(?:    .*\n)+", "", s)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(out)
+PY
+python3 "$SCRIPT" --task "$WP" --role decompose --dispatch "$NOROW" >"$T/norow.out" 2>&1; RC=$?
+if [[ "$RC" -eq 1 ]] && grep -q 'No stage row for' "$T/norow.out"; then
+    ok "b2 missing decompose row escalates: exit 1, 'No stage row for'"
+else
+    bad "b2 missing decompose row (rc=$RC): $(tail -3 "$T/norow.out")"
+fi
+
+# wp-01 b3: tier-map.md drift is caught. Work on a mktemp copy; the live
+# tier-map.md is never modified.
+DRIFT="$T/drift-replica"
+mkdir -p "$DRIFT"
+cp -r "$PKG/." "$DRIFT/"
+find "$DRIFT" -name __pycache__ -type d -prune -exec rm -rf {} +
+if python3 - "$DRIFT/references/tier-map.md" <<'PY'
+import sys
+p = sys.argv[1]
+lines = open(p, encoding="utf-8").read().splitlines(keepends=True)
+keep = [l for l in lines if not l.startswith("| decompose |")]
+assert len(keep) == len(lines) - 1, "decompose row not found"
+open(p, "w", encoding="utf-8").write("".join(keep))
+PY
+then
+    python3 "$DRIFT/scripts/goalforge-pick-agent.py" --test-tiers >"$T/drift.out" 2>&1; RC=$?
+    if [[ "$RC" -eq 1 ]] && grep -q 'tier-map.md drift' "$T/drift.out"; then
+        ok "b3 tier-map drift: copy missing a new row exits 1 naming 'tier-map.md drift'"
+    else
+        bad "b3 tier-map drift (rc=$RC): $(tail -3 "$T/drift.out")"
+    fi
+else
+    bad "b3 tier-map drift: could not delete the decompose row from the copy"
+fi
+if python3 "$SCRIPT" --test-tiers >/dev/null 2>&1; then
+    ok "b3 live --test-tiers green (live tier-map.md untouched)"
+else
+    bad "b3 live --test-tiers red"
 fi
 
 echo

@@ -114,6 +114,24 @@ stages:
     provider: codex
     endpoint: leaf
     egress: overview
+  capture:                        # spec-chain stage rows (semi-autonomous projection); agent is nominal (R55).
+    model: sonnet
+    effort: low
+    provider: anthropic
+    endpoint: session
+    egress: none
+  spec:
+    model: opus
+    effort: low
+    provider: anthropic
+    endpoint: session
+    egress: none
+  decompose:
+    model: opus
+    effort: medium
+    provider: anthropic
+    endpoint: session
+    egress: none
 
 rollup:
   token_warn: 250000              # per-dispatch soft threshold; above it the rollup WARNs.
