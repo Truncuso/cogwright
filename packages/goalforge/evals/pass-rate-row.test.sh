@@ -9,11 +9,15 @@
 # b4  forward argv matches the row; no call when unset, empty or non-executable;
 #     emitter output never reaches stdout
 # b5  harness_sha / commit_sha match an independent recompute in a git fixture;
-#     both empty outside git
+#     both empty outside git; inside a repo that tracks no evals/ file,
+#     harness_sha is e3b0c44298fc and commit_sha is empty
 # b6  one forward per top-level run with a nested run.sh; a sabotage copy
 #     without the consume-and-unset records two
-# b7  stdout is unchanged apart from the added last line, against the run.sh at
-#     the merge-base with --baseline <ref>; without --baseline it prints a gap
+# b7  stdout is unchanged apart from the trailing row line, against the run.sh at
+#     the merge-base with --baseline <ref> (a trailing row in the baseline output
+#     is stripped too, so the check keeps working after the row has merged);
+#     without --baseline it prints a gap and counts neither PASS nor FAIL
+# b8  a hanging emitter is cut off: the run still ends in the row, same exit
 #
 # Usage: pass-rate-row.test.sh [--baseline <ref>]
 #
@@ -250,6 +254,20 @@ if printf '%s\n' "$ROW5" | is_row \
 else
   fail "b5: non-git fixture row: $ROW5"
 fi
+UNTR="$WORK/untracked"; make_pkg "$UNTR"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$UNTR/repo" -c init.defaultBranch=main init -q
+printf 'x\n' > "$UNTR/repo/unrelated.txt"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$UNTR/repo" add unrelated.txt
+GIT_CONFIG_GLOBAL=/dev/null git -C "$UNTR/repo" -c user.name=fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m unrelated
+run_rs "$UNTR" "$OUT/b5u.out" "$OUT/b5u.err" "-"
+ROW5U="$(tail -n 1 "$OUT/b5u.out")"
+if printf '%s\n' "$ROW5U" | is_row \
+   && [ "$(printf '%s\n' "$ROW5U" | jq -r '[.harness_sha, .commit_sha] | join("|")')" = "e3b0c44298fc|" ]; then
+  pass "b5: repo tracking no evals/ file gives harness_sha e3b0c44298fc and an empty commit_sha"
+else
+  fail "b5: untracked-package fixture row: $ROW5U"
+fi
 
 # ── b6: one forward per top-level run ──────────────────────────────────────
 echo "[ b6: nested run.sh forwards once ]"
@@ -286,7 +304,6 @@ fi
 echo "[ b7: baseline comparison ]"
 if [ -z "$BASELINE" ]; then
   echo "  gap: b7 baseline comparison skipped (no --baseline <ref>; it is a verify-time check)"
-  pass "b7: no --baseline given, comparison skipped"
 else
   TOP="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)"
   MB="$(git -C "$TOP" merge-base HEAD "$BASELINE" 2>/dev/null)"
@@ -302,14 +319,18 @@ else
     cp "$RUNNER" "$BP"
     run_rs "$PLAIN" "$OUT/b7md.out" "$OUT/b7.err" "-"; rc_md=$?
     run_rs "$PLAIN" "$OUT/b7ms.out" "$OUT/b7.err" "-" --suites-only; rc_ms=$?
-    sed '$d' "$OUT/b7md.out" > "$OUT/b7md.body"
-    if diff <(mask "$OUT/b7bd.out") <(mask "$OUT/b7md.body") >/dev/null \
-       && [ "$(wc -l < "$OUT/b7md.out")" -eq $(( $(wc -l < "$OUT/b7bd.out") + 1 )) ] \
+    # strip a trailing row line (the modified run must have one; a baseline
+    # taken after the row merged has one too)
+    body() { if tail -n 1 "$1" | is_row; then sed '$d' "$1"; else cat "$1"; fi; }
+    body "$OUT/b7bd.out" > "$OUT/b7bd.body"
+    body "$OUT/b7md.out" > "$OUT/b7md.body"
+    if tail -n 1 "$OUT/b7md.out" | is_row \
+       && diff <(mask "$OUT/b7bd.body") <(mask "$OUT/b7md.body") >/dev/null \
        && [ "$rc_bd" -eq "$rc_md" ]; then
-      pass "b7: default mode is the baseline output plus exactly one line, same exit code"
+      pass "b7: default mode equals the baseline output apart from the trailing row, same exit code"
     else
-      fail "b7: default-mode output or exit code differs from the baseline at ${MB:0:12}"
-      diff <(mask "$OUT/b7bd.out") <(mask "$OUT/b7md.body") | head -n 10 | sed 's/^/        /'
+      fail "b7: default-mode output, trailing row or exit code differs from the baseline at ${MB:0:12}"
+      diff <(mask "$OUT/b7bd.body") <(mask "$OUT/b7md.body") | head -n 10 | sed 's/^/        /'
     fi
     if diff <(mask "$OUT/b7bs.out") <(mask "$OUT/b7ms.out") >/dev/null && [ "$rc_bs" -eq "$rc_ms" ]; then
       pass "b7: --suites-only output and exit code equal the baseline"
@@ -317,6 +338,22 @@ else
       fail "b7: --suites-only output or exit code differs from the baseline at ${MB:0:12}"
     fi
   fi
+fi
+
+# ── b8: a hanging emitter is cut off ───────────────────────────────────────
+echo "[ b8: hanging emitter ]"
+E8="$WORK/emit-hang.sh"
+printf '#!/usr/bin/env bash\nsleep 120\n' > "$E8"; chmod +x "$E8"
+run_rs "$PLAIN" "$OUT/b8ref.out" "$OUT/b8ref.err" "-"; rc8ref=$?
+t8=$SECONDS
+run_rs "$PLAIN" "$OUT/b8.out" "$OUT/b8.err" "$E8"; rc8=$?
+t8=$(( SECONDS - t8 ))
+if ! command -v timeout >/dev/null 2>&1; then
+  echo "  gap: b8 skipped (no timeout(1) on this host; run.sh then waits on the emitter)"
+elif [ "$rc8" -eq "$rc8ref" ] && [ "$t8" -lt 100 ] && tail -n 1 "$OUT/b8.out" | is_row; then
+  pass "b8: emitter cut off after ${t8}s; row still last, exit $rc8 unchanged"
+else
+  fail "b8: hanging emitter: exit $rc8 (want $rc8ref), ${t8}s, last line: $(tail -n 1 "$OUT/b8.out")"
 fi
 
 echo ""
