@@ -1,7 +1,6 @@
 ---
 name: <feature>-spec
 title: <human title> — spec
-status: draft
 created: YYYY-MM-DD
 feature: <feature>
 task_type: code            # code | research | ops | writing | optimization | analysis

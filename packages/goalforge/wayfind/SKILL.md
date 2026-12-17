@@ -14,7 +14,7 @@ description: >
 argument-hint: "<effort-slug> [chart]"
 metadata:
   skill-kind: preference
-  version: 0.4.1
+  version: 0.4.2
 hooks:
   Stop:
     - hooks:

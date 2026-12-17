@@ -412,8 +412,9 @@ PY
 # the current directory when EVERY owned file belongs to it, else the plans
 # repository when every owned file belongs to it. Membership is decided by git,
 # never by filesystem existence: a path belongs when git tracks it at the linked
-# commit or its first parent, or the commit's first-parent diff touches it
-# (entries ending in / match by prefix). Needs git >= 2.31.
+# commit or its first parent, or the commit's first-parent diff touches it, or
+# git tracks it at the range base (_range_base) (entries ending in / match by
+# prefix). Needs git >= 2.31.
 read_owned_files() {  # $1 overview.md -> one owned_files entry per line; exit 3 when malformed
     # PyYAML, split as goalforge-validate.sh splits frontmatter. Absent, null or
     # [] prints nothing; anything but a list of non-empty one-line strings (or
@@ -449,14 +450,46 @@ _fp_diff() {  # $1 root $2 sha $3.. paths -> first-parent diff names inside the 
         --no-commit-id --name-only -r "$sha" -- "$@" 2>/dev/null
 }
 
+# Range base (wp-03 of goalforge-verified-gate-followups): the first parent of
+# the oldest commit.linked commit of WP_NAME in FEATURE_DIR's trace whose repo is
+# the repository of $1 and which is an ancestor of $2, so a fix commit links after
+# an earlier linked commit of the same WP deleted owned files. The trace is read
+# strict through goalforge-trace-read; a missing or unreadable trace, no such
+# row, or a root commit prints nothing (the commit-or-parent rule alone).
+_range_base() {  # $1 root $2 sha -> prints the base sha, or nothing
+    local root="$1" sha="$2" repo c
+    [[ -f "$FEATURE_DIR/trace-events.jsonl" ]] || return 0
+    repo="$(_repo_name "$root" 2>/dev/null)" || return 0
+    while IFS= read -r c; do
+        [[ -n "$c" ]] || continue
+        git -C "$root" merge-base --is-ancestor "$c" "$sha" >/dev/null 2>&1 || continue
+        git -C "$root" rev-parse -q --verify "$c^1" 2>/dev/null || true
+        return 0
+    done < <(python3 - "$SCRIPT_DIR/goalforge-trace-read" "$FEATURE_DIR/trace-events.jsonl" "$WP_NAME" "$repo" 2>/dev/null <<'PY'
+import sys, json, subprocess
+reader, log, wp, repo = sys.argv[1:5]
+p = subprocess.run([sys.executable, reader, log], capture_output=True, text=True)
+if p.returncode != 0:
+    sys.exit(0)
+rows = [json.loads(ln) for ln in p.stdout.splitlines() if ln.strip()]
+rows = [r for r in rows if r.get("type") == "commit.linked" and r.get("wp") == wp
+        and r.get("repo") == repo and type(r.get("seq")) is int and isinstance(r.get("commit"), str)]
+for r in sorted(rows, key=lambda r: r["seq"]):
+    print(r["commit"])
+PY
+)
+}
+
 _holds_all() {  # $1 root $2 sha; OWNED in scope -> 0 when every owned path belongs
-    local root="$1" sha="$2" p parent=""
+    local root="$1" sha="$2" p parent="" base="" based=0
     git -C "$root" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
     parent="$(git -C "$root" rev-parse -q --verify "$sha^1" 2>/dev/null || true)"
     for p in "${OWNED[@]}"; do
         [[ -n "$(git -C "$root" ls-tree -r --name-only "$sha" -- "$p" 2>/dev/null)" ]] && continue
         [[ -n "$parent" && -n "$(git -C "$root" ls-tree -r --name-only "$parent" -- "$p" 2>/dev/null)" ]] && continue
         [[ -n "$(_fp_diff "$root" "$sha" "$p")" ]] && continue
+        [[ "$based" == 1 ]] || { base="$(_range_base "$root" "$sha")"; based=1; }
+        [[ -n "$base" && -n "$(git -C "$root" ls-tree -r --name-only "$base" -- "$p" 2>/dev/null)" ]] && continue
         return 1
     done
 }
@@ -623,6 +656,13 @@ transition() {
             echo "human gate refused: $(basename "$WP_DIR") $FROM -> $TO is human-gated at schema_version >= 6 and --mode $MODE does not pass it; pass --mode human (references/state-machine.md §Policy)" >&2
             return 2
         fi
+    fi
+    # --override on the edge to verified skips the verified gate's trace read,
+    # so at schema_version >= 6 it is a human decision too (R40): any --mode
+    # but human is refused, here, before any write. Exit 2.
+    if [[ "$KIND" == "wp" && "$TO" == "verified" && "$OVERRIDE" == "true" && "$MODE" != "human" && "$(schema_strict6 "$OVERVIEW")" == 1 ]]; then
+        echo "human gate refused: $(basename "$WP_DIR") $FROM -> verified --override is a human decision at schema_version >= 6; pass --mode human (references/state-machine.md §Policy)" >&2
+        return 2
     fi
 
     # ── ready→hardened evidence-gated revert exception (wp-02) ────────────────
@@ -886,41 +926,88 @@ PY
     fi
     # ── verified gate (references/state-machine.md §Policy; rows per
     # references/trace-events.md) ─────────────────────────────────────────────
-    # At schema_version >= 6 a WP moves to verified, from any FROM, only when its
-    # newest wp.status_changed row by seq goes -> implemented and, after it,
-    # trace holds gate.result rows with gate exactly A, B and C and result
-    # pass for this WP. gate.disabled rows and gate-a/b/c spellings do not count.
-    # A missing or empty trace has no implemented row. The trace is read strict
-    # through goalforge-trace-read (no lock of its own, so no nesting with flock
-    # 9). --override skips the read; the ledger row records override: true.
-    # Refusal: exit 2; a reader crash or corrupt interior line: exit 1.
+    # At schema_version >= 6 a WP moves to verified only when its newest
+    # wp.status_changed row by seq goes -> implemented, its on-disk status is
+    # implemented (a lost emit otherwise fails open), and, after that row, the
+    # newest gate.result row of each of gate A, B and C for this WP has result
+    # pass. gate.disabled rows and gate-a/b/c spellings do not count. A missing
+    # or empty trace has no implemented row. The trace is read strict through
+    # goalforge-trace-read (no lock of its own, so no nesting with flock 9).
+    # --override (--mode human only, see the human gate) skips the read; the
+    # ledger row records override: true. Refusal: exit 2. A refused read or a
+    # non-integer seq: exit 1, naming the offending line and its repair.
     local NO_GATE_ROW
     if [[ "$KIND" == "wp" && "$RESPEC_STRICT" == 1 && "$TO" == "verified" && "$OVERRIDE" != "true" ]]; then
-        NO_GATE_ROW="$(python3 - "$SCRIPT_DIR/goalforge-trace-read" "$FEATURE_DIR/trace-events.jsonl" "$WP_NAME" <<'PY'
-import sys, json, os, subprocess
-reader, log, wp = sys.argv[1], sys.argv[2], sys.argv[3]
+        NO_GATE_ROW="$(python3 - "$SCRIPT_DIR/goalforge-trace-read" "$FEATURE_DIR/trace-events.jsonl" "$WP_NAME" "$FROM" <<'PY'
+import sys, json, os, runpy, subprocess
+reader, log, wp, frm = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+
+def corrupt(msg, bad):
+    """Exit 1 with msg, the first line for which bad(line, is_last) holds, and its repair (C6)."""
+    path = os.path.abspath(log)
+    lines = open(log, encoding="utf-8", errors="replace").read().split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    for i, ln in enumerate(lines):
+        if ln.strip() and bad(ln, i == len(lines) - 1):
+            msg += "; offending line %d: %s" % (i, ln)
+            msg += "; repair: correct or delete the row named above in %s (line index counts from 0), then re-run this transition" % path
+            break
+    else:
+        msg += "; offending line: not located; repair: inspect %s" % path
+    print(msg)
+    sys.exit(1)
+
+def parsed(ln):
+    try:
+        return True, json.loads(ln)
+    except ValueError:
+        return False, None
+
+def unreadable(ln, last):
+    # The reader's strict checks in its order: interior JSON parse, a JSON
+    # object, a known schema_version, the v1 envelope fields.
+    ok, o = parsed(ln)
+    if not ok:
+        return not last
+    return (not isinstance(o, dict) or o.get("schema_version") not in known
+            or any(k not in o for k in ("seq", "type", "schema_version")))
+
+def own_bad_seq(ln, last):
+    ok, o = parsed(ln)
+    return ok and isinstance(o, dict) and o.get("wp") == wp and type(o.get("seq")) is not int
+
 rows = []
 if os.path.isfile(log):
     p = subprocess.run([sys.executable, reader, log], capture_output=True, text=True)
     if p.returncode != 0:
-        print(p.stderr.strip() or "goalforge-trace-read exit %d" % p.returncode)
-        sys.exit(1)
+        known = runpy.run_path(reader)["KNOWN_SCHEMA_VERSIONS"]
+        corrupt(p.stderr.strip() or "goalforge-trace-read exit %d" % p.returncode, unreadable)
     rows = [json.loads(ln) for ln in p.stdout.splitlines() if ln.strip()]
 rows = [r for r in rows if r.get("wp") == wp]
-for r in rows:
-    if type(r.get("seq")) is not int:
-        print("trace row has a non-integer seq: %s" % json.dumps(r))
-        sys.exit(1)
+bad = [r for r in rows if type(r.get("seq")) is not int]
+if bad:
+    corrupt("trace row has a non-integer seq: %s" % json.dumps(bad[0]), own_bad_seq)
 moves = [r for r in rows if r.get("type") == "wp.status_changed"]
 impl = [r for r in moves if r.get("to") == "implemented"]
 if not impl or max(moves, key=lambda r: r["seq"]).get("to") != "implemented":
     sys.exit(print("%s has no implemented transition" % wp))
+if frm != "implemented":
+    sys.exit(print("%s is at status %s but its newest trace row goes -> implemented"
+                   " (a transition emit was lost; run the missing transition or --override)" % (wp, frm)))
 anchor = max(impl, key=lambda r: r["seq"])
 passed = {r.get("gate") for r in rows
           if r.get("type") == "gate.result" and r.get("result") == "pass" and r["seq"] > anchor["seq"]}
+newest = {}
+for r in sorted(rows, key=lambda r: r["seq"]):
+    if r.get("type") == "gate.result" and r["seq"] > anchor["seq"]:
+        newest[r.get("gate")] = r.get("result")
 for g in ("A", "B", "C"):
     if g not in passed:
         sys.exit(print("gate %s has no pass row since implemented (run gate %s or --override)" % (g, g)))
+    if newest[g] != "pass":
+        sys.exit(print("gate %s newest result since implemented is %s, not pass (run gate %s or --override)"
+                       % (g, newest[g], g)))
 PY
 )" || { flock -u 9; exec 9>&-; echo "ERROR: verified check failed for $WP_DIR: $NO_GATE_ROW; refused" >&2; return 1; }
         if [[ -n "$NO_GATE_ROW" ]]; then

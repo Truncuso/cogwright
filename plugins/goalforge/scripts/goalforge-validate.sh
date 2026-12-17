@@ -1940,6 +1940,11 @@ for path, kind, fm, has_ckpt in all_files:
         # Feature-altitude goal block (schema v4). Integrity-checked when present;
         # no required-field/enum checks (specs predate this and may omit them).
         check_goal_block(path, fm, kind)
+        # spec.md carries no status (wp-04): a leftover field is ignored, never
+        # an error; the WARN lists it (migration: leave + WARN).
+        if 'status' in fm:
+            warn(path, f"spec.md frontmatter carries `status: {fm.get('status')}`, which nothing reads: "
+                       "the feature overview.md is the only status carrier")
 
     elif kind == 'wp':
         check_required(path, fm, WP_REQUIRED)

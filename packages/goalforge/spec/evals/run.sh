@@ -114,6 +114,93 @@ else
   echo "  PASS: a non-enum status is rejected by the validator"
   PASS=$((PASS+1))
 fi
+
+# ── wp-04 b2/b3: spec.md carries no status ─────────────────────────────────
+# The feature overview.md is the only status carrier. pin_spec_no_status reads
+# the template FRONTMATTER (between the first two ---) for ^status: and
+# SKILL.md for the literals that wrote or named spec.md's own status; a
+# repo-wide negative pin finds none of those literals in the package outside
+# evals/fixtures (the respec known-bad snapshots keep them by design) and
+# outside this file. Each pin passes on the shipped files and must fail on a
+# sabotage copy under mktemp.
+PKG_DIR="$(cd "$SKILL_DIR/.." && pwd)"
+SPEC_TEMPLATE="$PKG_DIR/references/templates/feature-spec.md"
+SCHEMA_MD="$PKG_DIR/references/schema.md"
+SELF="$SKILL_DIR/evals/run.sh"
+SPEC_STATUS_LITS=(
+  'spec.md carries its own `status: spec`'
+  '`spec.md` carries its own `status: spec`'
+  "spec.md's own \`status: spec\`"
+  '(status: spec; first spec)'
+)
+SCHEMA_SENTENCE='The feature `overview.md` is the only status carrier; `spec.md` has no `status:` field.'
+
+frontmatter_of() { awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' "$1"; }
+
+# pin_absent <file> <grep-mode: -F|-E> <pattern> [label] — 0 when absent, else 1 + the hit
+pin_absent() {
+  if grep -q "$2" -- "$3" "$1"; then
+    echo "        present in ${4:-$1}: $3"
+    return 1
+  fi
+  return 0
+}
+
+pin_spec_no_status() { # $1 template $2 spec SKILL.md
+  local fm rc=0 l
+  fm="$(mktemp)"; frontmatter_of "$1" > "$fm"
+  [ -s "$fm" ] || { echo "        no frontmatter read from $1"; rc=1; }
+  pin_absent "$fm" -E '^status:' "$1 (frontmatter)" || rc=1
+  rm -f "$fm"
+  pin_absent "$2" -E '^  status: spec$' || rc=1
+  for l in "${SPEC_STATUS_LITS[@]}"; do pin_absent "$2" -F "$l" || rc=1; done
+  return "$rc"
+}
+
+pin_repo_no_spec_status() { # $1 package root
+  local l hits rc=0
+  for l in "${SPEC_STATUS_LITS[@]}"; do
+    hits="$(grep -rlF -- "$l" "$1" 2>/dev/null | grep -v '/evals/fixtures/' | grep -vxF "$SELF" || true)"
+    [ -z "$hits" ] || { echo "        $l found in: $hits"; rc=1; }
+  done
+  return "$rc"
+}
+
+pin_schema_status_carrier() { # $1 schema.md
+  grep -qF -- "$SCHEMA_SENTENCE" "$1" || { echo "        $1 lacks: $SCHEMA_SENTENCE"; return 1; }
+}
+
+expect_pass() { # $1 desc, rest = command
+  local d="$1"; shift
+  if "$@"; then echo "  PASS: $d"; PASS=$((PASS+1)); else echo "  FAIL: $d"; FAIL=$((FAIL+1)); fi
+}
+expect_fail() { # $1 desc, rest = command (its diagnostics are the expected red)
+  local d="$1"; shift
+  if "$@" >/dev/null; then echo "  FAIL: $d (sabotage not caught)"; FAIL=$((FAIL+1)); else echo "  PASS: $d"; PASS=$((PASS+1)); fi
+}
+
+expect_pass "pin_spec_no_status: template and SKILL.md give spec.md no status" \
+  pin_spec_no_status "$SPEC_TEMPLATE" "$SKILL_MD"
+expect_pass "pin_repo_no_spec_status: no spec.md-status literal in the package" \
+  pin_repo_no_spec_status "$PKG_DIR"
+expect_pass "pin_schema_status_carrier: schema.md names overview.md the only status carrier" \
+  pin_schema_status_carrier "$SCHEMA_MD"
+
+SAB="$(mktemp -d)"
+awk 'NR>1 && !d && /^---$/ {print "status: draft"; d=1} {print}' "$SPEC_TEMPLATE" > "$SAB/feature-spec.md"
+cp "$SKILL_MD" "$SAB/SKILL.md"
+printf '%s\n' "(spec.md carries its own \`status: spec\`; don't conflate the two.)" >> "$SAB/SKILL.md"
+expect_fail "sabotage: template frontmatter re-gains status: draft" \
+  pin_spec_no_status "$SAB/feature-spec.md" "$SKILL_MD"
+expect_fail "sabotage: SKILL.md re-gains spec.md's own status literal" \
+  pin_spec_no_status "$SPEC_TEMPLATE" "$SAB/SKILL.md"
+mkdir -p "$SAB/pkg/references"; cp "$SAB/SKILL.md" "$SAB/pkg/references/x.md"
+expect_fail "sabotage: a package file re-gains a spec.md-status literal" \
+  pin_repo_no_spec_status "$SAB/pkg"
+grep -vF -- "$SCHEMA_SENTENCE" "$SCHEMA_MD" > "$SAB/schema.md" || true
+expect_fail "sabotage: schema.md loses the status-carrier sentence" \
+  pin_schema_status_carrier "$SAB/schema.md"
+rm -rf "$SAB"
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

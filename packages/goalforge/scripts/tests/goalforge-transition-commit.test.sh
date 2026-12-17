@@ -266,6 +266,117 @@ fresh
 run "$PR" "$FEAT/wp-01-code" implemented --code-root "$CR"
 check "base-dir allow, --code-root: rc 0, one commit.linked, no base-dir text" '[[ $RC -eq 0 && "$(linked_count wp-01-code)" == 1 ]] && ! grep -q "owned_files are" <<<"$OUT"'
 
+echo "── commit range: a later fix commit links when an earlier linked commit deleted owned files"
+# range_wp: schema-6 wp-01-code owning src/a.sh and src/del.sh, seeded ready row;
+# sets WPR. code_commit <msg>: commits the code repo work tree, prints the sha.
+range_wp() {
+    WPR="$FEAT/wp-01-code"
+    set_owned "$WPR" $'owned_files:\n  - src/a.sh\n  - src/del.sh'
+    sed -i 's/^plan: feat$/plan: feat\nschema_version: 6/' "$WPR/overview.md"
+    printf '{"ts": "2026-12-07T00:00:00Z", "wp": "wp-01-code", "from": "hardened", "to": "ready", "reason": "seed", "commit": ""}\n' >"$FEAT/.sdd-transitions.jsonl"
+}
+code_commit() {
+    git -C "$CR" add -A && git -C "$CR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1" && head_of "$CR"
+}
+# Each case builds its own tree, runs against the SUT in $1 and returns 0 when
+# its behavior holds; a failing assertion prints one "- <case>:" line.
+range_refused() {  # $1 case, $2 linked rows before
+    [[ $RC -eq 2 ]] || { echo "      - $1: rc $RC, expected 2: $OUT"; return 1; }
+    grep -qF -- "--code-root $CR does not hold every owned file of wp-01-code (owned files split across repositories are refused); pass --code-root naming the one repository that holds them all; owned_files are relative to the git toplevel $CR" <<<"$OUT" || { echo "      - $1: refusal text differs: $OUT"; return 1; }
+    [[ "$(grep -c . <<<"$OUT")" == 1 ]] || { echo "      - $1: more than one stderr line: $OUT"; return 1; }
+    grep -q "^status: executing" "$WPR/overview.md" || { echo "      - $1: status moved"; return 1; }
+    [[ "$(linked_count wp-01-code)" == "$2" ]] || { echo "      - $1: a commit.linked row was written"; return 1; }
+}
+range_after_delete() {  # b1 (fixture HEAD = C1: edits a.sh, deletes del.sh)
+    local TRANSITION="$1" c1 c2
+    fresh; range_wp; c1="$(head_of "$CR")"
+    run "$PR" "$WPR" implemented --commit "$c1" --code-root "$CR"
+    [[ $RC -eq 0 ]] || { echo "      - range-after-delete: C1 link refused: $OUT"; return 1; }
+    run "$PR" "$WPR" executing
+    [[ $RC -eq 0 ]] || { echo "      - range-after-delete: implemented -> executing refused: $OUT"; return 1; }
+    echo a5 >"$CR/src/a.sh"; c2="$(code_commit "fix: a.sh")"
+    run "$PR" "$WPR" implemented --commit "$c2" --code-root "$CR"
+    [[ $RC -eq 0 ]] || { echo "      - range-after-delete: C2 link refused (rc $RC): $OUT"; return 1; }
+    grep -q "^status: implemented" "$WPR/overview.md" || { echo "      - range-after-delete: status not implemented"; return 1; }
+    [[ "$(linked_count wp-01-code)" == 2 && "$(linked_field wp-01-code commit)" == "$c2" && "$(ledger_commit wp-01-code)" == "$c2" ]] \
+        || { echo "      - range-after-delete: newest commit.linked or ledger commit is not C2"; return 1; }
+}
+range_no_prior_link() {  # b2(i): C1 never linked
+    local TRANSITION="$1" c2
+    fresh; range_wp
+    echo a5 >"$CR/src/a.sh"; c2="$(code_commit "fix: a.sh")"
+    run "$PR" "$WPR" implemented --commit "$c2" --code-root "$CR"
+    range_refused range-no-prior-link 0
+}
+range_non_ancestor() {  # b2(ii): linked side-branch S, unlinked main-line M, C2 on M
+    local TRANSITION="$1" s c2
+    fresh; range_wp
+    git -C "$CR" ls-tree -r --name-only merge-miss -- src/del.sh | grep -q . || { echo "      - range-non-ancestor: fixture broken, merge-miss does not hold del.sh"; return 1; }
+    git -C "$CR" checkout -q -b side-del merge-miss
+    echo s1 >"$CR/src/a.sh"; rm "$CR/src/del.sh"; s="$(code_commit "side: delete del.sh")"
+    git -C "$CR" checkout -q main
+    run "$PR" "$WPR" implemented --commit "$s" --code-root "$CR"
+    [[ $RC -eq 0 ]] || { echo "      - range-non-ancestor: S link refused: $OUT"; return 1; }
+    run "$PR" "$WPR" executing
+    [[ $RC -eq 0 ]] || { echo "      - range-non-ancestor: implemented -> executing refused: $OUT"; return 1; }
+    echo a5 >"$CR/src/a.sh"; c2="$(code_commit "fix: a.sh")"
+    ! git -C "$CR" merge-base --is-ancestor "$s" "$c2" || { echo "      - range-non-ancestor: fixture broken, S is an ancestor of C2"; return 1; }
+    git -C "$CR" ls-tree -r --name-only "$c2^" -- src/del.sh | grep -q . && { echo "      - range-non-ancestor: fixture broken, M holds del.sh"; return 1; }
+    run "$PR" "$WPR" implemented --commit "$c2" --code-root "$CR"
+    range_refused range-non-ancestor 1
+}
+range_unreadable_trace() {  # b2(iii): b1 history, torn interior trace line before the C2 link
+    local TRANSITION="$1" c1 c2
+    fresh; range_wp; c1="$(head_of "$CR")"
+    run "$PR" "$WPR" implemented --commit "$c1" --code-root "$CR"
+    [[ $RC -eq 0 ]] || { echo "      - range-unreadable-trace: C1 link refused: $OUT"; return 1; }
+    run "$PR" "$WPR" executing
+    [[ $RC -eq 0 ]] || { echo "      - range-unreadable-trace: implemented -> executing refused: $OUT"; return 1; }
+    echo a5 >"$CR/src/a.sh"; c2="$(code_commit "fix: a.sh")"
+    sed -i '1a {"torn": ' "$FEAT/trace-events.jsonl"
+    run "$PR" "$WPR" implemented --commit "$c2" --code-root "$CR"
+    sed -i '2{/^{"torn": $/d}' "$FEAT/trace-events.jsonl"
+    range_refused range-unreadable-trace 1
+}
+range_all() {  # $1 SUT: runs every case, prints one "- <case>:" line per red case
+    local c
+    for c in range_after_delete range_no_prior_link range_non_ancestor range_unreadable_trace; do "$c" "$1"; done
+}
+RANGE_OUT="$(range_all "$TRANSITION" 2>&1)"
+N=$((N+10))  # range_all ran fresh in a subshell: skip its tree numbers
+for c in range-after-delete range-no-prior-link range-non-ancestor range-unreadable-trace; do
+    if grep -qF -- "- $c:" <<<"$RANGE_OUT"; then bad "$c"; grep -F -- "- $c:" <<<"$RANGE_OUT"; else ok "$c"; fi
+done
+
+echo "── mutant arm m-holds-commit-only: the range clause of _holds_all removed"
+PKG="$(cd "$SD/../.." && pwd)"
+MUT="$T/mut"; mkdir -p "$MUT"
+cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$MUT/"
+sed '/ls-tree -r --name-only "\$base"/d' "$TRANSITION" >"$MUT/scripts/goalforge-transition.sh"
+if cmp -s "$TRANSITION" "$MUT/scripts/goalforge-transition.sh"; then
+    bad "m-holds-commit-only: not a mutant (sed matched nothing)"
+else
+    MUT_OUT="$(range_all "$MUT/scripts/goalforge-transition.sh" 2>&1)"; N=$((N+10))
+    if grep -qF -- "- range-after-delete:" <<<"$MUT_OUT"; then ok "m-holds-commit-only: range-after-delete red"; else bad "m-holds-commit-only: range-after-delete stayed green"; fi
+    for c in range-no-prior-link range-non-ancestor range-unreadable-trace; do
+        if grep -qF -- "- $c:" <<<"$MUT_OUT"; then bad "m-holds-commit-only: $c went red"; grep -F -- "- $c:" <<<"$MUT_OUT"; else ok "m-holds-commit-only: $c green"; fi
+    done
+fi
+
+echo "── mutant arm m-range-no-ancestry: the ancestry filter of _range_base removed"
+MUT2="$T/mut2"; mkdir -p "$MUT2"
+cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$MUT2/"
+sed '/merge-base --is-ancestor "\$c"/d' "$TRANSITION" >"$MUT2/scripts/goalforge-transition.sh"
+if cmp -s "$TRANSITION" "$MUT2/scripts/goalforge-transition.sh"; then
+    bad "m-range-no-ancestry: not a mutant (sed matched nothing)"
+else
+    MUT2_OUT="$(range_all "$MUT2/scripts/goalforge-transition.sh" 2>&1)"; N=$((N+10))
+    if grep -qF -- "- range-non-ancestor:" <<<"$MUT2_OUT"; then ok "m-range-no-ancestry: range-non-ancestor red"; else bad "m-range-no-ancestry: range-non-ancestor stayed green"; fi
+    for c in range-after-delete range-no-prior-link range-unreadable-trace; do
+        if grep -qF -- "- $c:" <<<"$MUT2_OUT"; then bad "m-range-no-ancestry: $c went red"; grep -F -- "- $c:" <<<"$MUT2_OUT"; else ok "m-range-no-ancestry: $c green"; fi
+    done
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
