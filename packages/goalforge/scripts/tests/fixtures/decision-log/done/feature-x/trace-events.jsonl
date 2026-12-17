@@ -1,0 +1,8 @@
+{"seq":0,"ts":"2026-12-17T10:00:00Z","type":"gate.result","wp":"wp-01","gate":"A","result":"pass","schema_version":2}
+{"seq":1,"ts":"2026-12-17T10:01:00Z","type":"gate.result","wp":"wp-01","gate":"B","result":"pass","schema_version":2}
+{"seq":2,"ts":"2026-12-17T10:02:00Z","type":"gate.result","wp":"wp-01","gate":"C","result":"pass","schema_version":2}
+{"seq":3,"ts":"2026-12-17T10:03:00Z","type":"gate.result","wp":"wp-02","gate":"A","result":"pass","schema_version":2}
+{"seq":4,"ts":"2026-12-17T10:04:00Z","type":"gate.result","wp":"wp-02","gate":"B","result":"fail","reason":"first review finding","schema_version":2}
+{"seq":5,"ts":"2026-12-17T10:05:00Z","type":"gate.result","wp":"wp-02","gate":"B","result":"pass","schema_version":2}
+{"seq":6,"ts":"2026-12-17T10:06:00Z","type":"gate.result","wp":"wp-02","gate":"C","result":"pass","schema_version":2}
+{"seq":7,"ts":"2026-12-17T10:07:00Z","type":"wp.status_changed","wp":"wp-02","from":"implemented","to":"verified","schema_version":2}

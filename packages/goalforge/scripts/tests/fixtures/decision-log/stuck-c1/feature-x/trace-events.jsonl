@@ -1,0 +1,2 @@
+{"seq":0,"ts":"2026-12-17T10:00:00Z","type":"gate.result","wp":"wp-01","gate":"A","result":"fail","reason":"tests red","schema_version":2}
+{"seq":1,"ts":"2026-12-17T10:01:00Z","type":"decision.recorded","wp":"wp-01","kind":"approach-switch","what":"switch approach","why":"first approach failed","reversible":true,"session":"fixture-session","schema_version":2}
