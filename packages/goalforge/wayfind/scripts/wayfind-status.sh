@@ -45,7 +45,7 @@ die() { printf '%s: %s\n' "$PROG" "$*" >&2; exit 2; }
 # literal: backslash, double-quote, and all control chars (< 0x20). Applied to
 # EVERY interpolated string (slugs, error text) so a stray metacharacter can
 # never break the emitted JSON. (Same helper as the sibling scripts.)
-json_escape() {
+json_escape_r() {
   local s="$1" out="" i len c code
   len=${#s}
   for (( i = 0; i < len; i++ )); do
@@ -63,19 +63,24 @@ json_escape() {
         ;;
     esac
   done
-  printf '%s' "$out"
+  REPLY="$out"
 }
+json_escape() { json_escape_r "$1"; printf '%s' "$REPLY"; }
 
-trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
+# *_r variants set REPLY instead of printing: no $(...) fork per call, which
+# dominated the scan on large maps (about 400 tickets: 9-22 s, mostly forks).
+trim_r() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; REPLY="$s"; }
+trim() { trim_r "$1"; printf '%s' "$REPLY"; }
 
-unquote() {
+unquote_r() {
   local s="$1"
   case "$s" in
     '"'*'"') s="${s#\"}"; s="${s%\"}" ;;
     "'"*"'") s="${s#\'}"; s="${s%\'}" ;;
   esac
-  printf '%s' "$s"
+  REPLY="$s"
 }
+unquote() { unquote_r "$1"; printf '%s' "$REPLY"; }
 
 # --- map status ------------------------------------------------------------
 # Reads map.md frontmatter; sets M_STATUS to the raw `status:` scalar.
@@ -90,12 +95,12 @@ map_status() {
   while IFS= read -r line || [ -n "$line" ]; do
     if [ "$first" -eq 1 ]; then
       first=0
-      if [ "$(trim "$line")" = "---" ]; then in_fm=1; continue; else return 1; fi
+      trim_r "$line"; if [ "$REPLY" = "---" ]; then in_fm=1; continue; else return 1; fi
     fi
     if [ "$in_fm" -eq 1 ]; then
-      if [ "$(trim "$line")" = "---" ]; then closed=1; break; fi
+      trim_r "$line"; if [ "$REPLY" = "---" ]; then closed=1; break; fi
       case "$line" in
-        status:*) M_STATUS="$(unquote "$(trim "${line#status:}")")" ;;
+        status:*) trim_r "${line#status:}"; unquote_r "$REPLY"; M_STATUS="$REPLY" ;;
       esac
     fi
   done < "$file"
@@ -145,12 +150,12 @@ count_open_tickets() {
     while IFS= read -r line || [ -n "$line" ]; do
       if [ "$first" -eq 1 ]; then
         first=0
-        if [ "$(trim "$line")" = "---" ]; then in_fm=1; continue; else break; fi
+        trim_r "$line"; if [ "$REPLY" = "---" ]; then in_fm=1; continue; else break; fi
       fi
       if [ "$in_fm" -eq 1 ]; then
-        if [ "$(trim "$line")" = "---" ]; then break; fi
+        trim_r "$line"; if [ "$REPLY" = "---" ]; then break; fi
         case "$line" in
-          status:*) t_status="$(unquote "$(trim "${line#status:}")")" ;;
+          status:*) trim_r "${line#status:}"; unquote_r "$REPLY"; t_status="$REPLY" ;;
         esac
       fi
     done < "$f"
