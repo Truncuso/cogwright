@@ -82,6 +82,173 @@ else
     echo "$OUT5" | sed 's/^/        /'
 fi
 
+# ── working-agreement wp-01: five schema_version-2 types (b1-b4) ────────────
+READ="$SD/../goalforge-trace-read"
+TRANSITION="$SD/../goalforge-transition.sh"
+FX="$SD/fixtures/trace-types"
+unset GOALFORGE_TRACE_EMIT
+SHA64="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+# One valid row per new type (every field of its branch) + one version-1 type.
+B1_ROWS=(
+  '{"type":"alignment.approved","feature":"feat-x","sha256":"'"$SHA64"'","alignment_version":1,"covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
+  '{"type":"decision.recorded","wp":"wp-01-x","kind":"choice","what":"use flat branches","why":"simpler","reversible":true,"session":"fixture-session"}'
+  '{"type":"come_back.raised","wp":"wp-01-x","kind":"stuck","summary":"two approaches failed","report_ref":"feat-x/wp-01-x/realign-2026-12-17.md"}'
+  '{"type":"review.depth","wp":"wp-01-x","depth":"light","signals":{"protected_checks":"ok","mutation":0.85,"risk":"low","revert":"armed"}}'
+  '{"type":"review.depth_reset","reply":"reset it","session":"fixture-session"}'
+  '{"type":"wp.status_changed","wp":"wp-01-x","from":"spec","to":"hardened"}'
+)
+
+# emit_rc <feature-dir> <event-json> -> prints the emitter's exit code
+emit_rc() { "$EMIT" --feature-dir "$1" --event "$2" >/dev/null 2>&1; echo $?; }
+sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+# ── b1 allow: six rows land, every one stamped schema_version exactly 2 ─────
+FD6="$T/v2-allow"; mkdir -p "$FD6"
+rcs=""
+for row in "${B1_ROWS[@]}"; do rcs+="$(emit_rc "$FD6" "$row")"; done
+SV="$(python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print(len(r), sorted({x["schema_version"] for x in r}))' "$FD6/trace-events.jsonl" 2>&1)"
+if [[ "$rcs" == "000000" && "$SV" == "6 [2]" ]]; then
+    ok "b1 allow: 5 new types + wp.status_changed exit 0, all rows schema_version 2"
+else
+    bad "b1 allow: expected rcs 000000 and '6 [2]' (rcs=$rcs, rows/versions=$SV)"
+fi
+
+# ── b3 allow: wp null and wp string on decision.recorded and come_back.raised
+FD7="$T/v2-null"; mkdir -p "$FD7"
+B3_ROWS=(
+  '{"type":"decision.recorded","wp":null,"kind":"scope","what":"w","why":"y","reversible":false,"session":"fixture-session"}'
+  '{"type":"decision.recorded","wp":"wp-02-y","kind":"assumption","what":"w","why":"y","reversible":true,"session":"fixture-session"}'
+  '{"type":"come_back.raised","wp":null,"kind":"done","summary":"s","report_ref":"feat-x/done-report.md"}'
+  '{"type":"come_back.raised","wp":"wp-02-y","kind":"new-dependency","summary":"s","report_ref":"feat-x/h.md"}'
+)
+for row in "${B3_ROWS[@]}"; do
+    OUTN="$("$EMIT" --feature-dir "$FD7" --event "$row" 2>&1)"; RCN=$?
+    if [[ "$RCN" -eq 0 ]] && ! grep -q 'Traceback' <<<"$OUTN"; then
+        ok "b3 allow: $(cut -c1-70 <<<"$row") -> exit 0"
+    else
+        bad "b3 allow: $row (rc=$RCN)"; echo "$OUTN" | sed 's/^/        /'
+    fi
+done
+
+# ── b2 block: each malformed row exits 2 and leaves the log byte-identical ──
+FD8="$T/v2-block"; mkdir -p "$FD8"
+"$EMIT" --feature-dir "$FD8" --event "${B1_ROWS[5]}" >/dev/null 2>&1
+# Derived per type: drop the last field (missing required) and add "extra":1.
+mapfile -t B2_DERIVED < <(python3 - "${B1_ROWS[@]:0:5}" <<'PY'
+import json, sys
+for raw in sys.argv[1:]:
+    row = json.loads(raw)
+    missing = dict(row); missing.pop(list(row)[-1])
+    print(json.dumps(missing))
+    print(json.dumps(dict(row, extra=1)))
+PY
+)
+B2_ROWS=(
+  "${B2_DERIVED[@]}"
+  '{"type":"come_back.raised","wp":"wp-01-x","kind":"unsure","summary":"s","report_ref":"r.md"}'
+  '{"type":"review.depth","wp":"wp-01-x","depth":"medium","signals":{"protected_checks":"ok","mutation":0.9,"risk":"low","revert":"armed"}}'
+  '{"type":"decision.recorded","wp":"wp-01-x","kind":"other","what":"w","why":"y","reversible":true,"session":"fixture-session"}'
+  '{"type":"alignment.approved","feature":"feat-x","sha256":"abc","alignment_version":1,"covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
+  '{"type":"alignment.approved","feature":"feat-x","sha256":"'"$SHA64"'","alignment_version":"1","covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
+  '{"type":"decision.recorded","wp":5,"kind":"choice","what":"w","why":"y","reversible":true,"session":"fixture-session"}'
+)
+if [[ "${#B2_DERIVED[@]}" -ne 10 ]]; then bad "b2 block: expected 10 derived rows, got ${#B2_DERIVED[@]}"; fi
+for row in "${B2_ROWS[@]}"; do
+    before="$(sha_of "$FD8/trace-events.jsonl")"
+    rc="$(emit_rc "$FD8" "$row")"
+    after="$(sha_of "$FD8/trace-events.jsonl")"
+    if [[ "$rc" -eq 2 && "$before" == "$after" ]]; then
+        ok "b2 block: $(cut -c1-70 <<<"$row") -> exit 2, log unchanged"
+    else
+        bad "b2 block: $row (rc=$rc, log changed: $([[ "$before" == "$after" ]] && echo no || echo yes))"
+    fi
+done
+
+# ── b4 replay: archived version-1 rows validate and read, alone and mixed ───
+# validate_all <log> -> "OK <n>" when every row passes _validate(row, load_schema())
+validate_all() {
+    python3 - "$EMIT" "$1" <<'PY'
+import sys, json, importlib.util
+from importlib.machinery import SourceFileLoader
+loader = SourceFileLoader("emit", sys.argv[1])
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("emit", loader))
+loader.exec_module(mod)
+schema = mod.load_schema()
+rows = [json.loads(l) for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
+bad = [(r.get("seq"), mod._validate(r, schema)) for r in rows if mod._validate(r, schema)]
+print("BAD %s" % bad[:2] if bad else "OK %d" % len(rows))
+PY
+}
+# read_counts <log> -> per-type counts (sorted JSON) of goalforge-trace-read's output
+read_counts() {
+    "$READ" "$1" | python3 -c 'import sys,json,collections; c=collections.Counter(json.loads(l)["type"] for l in sys.stdin if l.strip()); print(json.dumps(dict(sorted(c.items()))))'
+    return "${PIPESTATUS[0]}"
+}
+
+# archived-v1.jsonl is the first 325 rows (a contiguous prefix, under the 100KB
+# commit limit) of a real archived feature log, session and reader values scrubbed.
+# archived-v1.counts.json holds the per-type counts goalforge-trace-read gave on
+# this fixture before the version-2 change (the pre-change oracle).
+ARCH="$FX/archived-v1.jsonl"
+V="$(validate_all "$ARCH")"
+[[ "$V" == "OK 325" ]] && ok "b4 replay: all 325 archived v1 rows validate" || bad "b4 replay: archived rows ($V)"
+GOT="$(read_counts "$ARCH")"; RCR=$?
+WANT="$(python3 -c 'import json,sys; print(json.dumps(dict(sorted(json.load(open(sys.argv[1])).items()))))' "$FX/archived-v1.counts.json")"
+if [[ "$RCR" -eq 0 && "$GOT" == "$WANT" ]]; then
+    ok "b4 replay: trace-read exits 0 on the archived log, per-type counts unchanged"
+else
+    bad "b4 replay: trace-read archived (rc=$RCR) got $GOT want $WANT"
+fi
+
+# Fixture feature whose trace-events.jsonl is the mixed log (archived + b1 rows).
+MF="$T/mixed/feat-mixed"; MWP="$MF/wp-01-mixed"; mkdir -p "$MWP"
+cat > "$MF/overview.md" <<'EOF'
+---
+name: feat-mixed
+title: mixed-log replay fixture
+status: ready
+created: 2026-12-17
+feature: feat-mixed
+work_packages: [wp-01-mixed]
+---
+
+# fixture feature
+EOF
+cat > "$MWP/overview.md" <<'EOF'
+---
+name: wp-01-mixed
+title: mixed-log replay WP
+status: spec
+stage_updated: 2026-12-17
+severity: LOW
+parallel: false
+depends_on: []
+plan: feat-mixed
+---
+
+# fixture wp
+EOF
+cp "$ARCH" "$MF/trace-events.jsonl"
+rcs=""
+for row in "${B1_ROWS[@]}"; do rcs+="$(emit_rc "$MF" "$row")"; done
+MIXV="$(python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print(sorted({x["schema_version"] for x in r}), r[-1]["seq"])' "$MF/trace-events.jsonl")"
+V="$(validate_all "$MF/trace-events.jsonl")"
+if [[ "$rcs" == "000000" && "$MIXV" == "[1, 2] 330" && "$V" == "OK 331" ]]; then
+    ok "b4 replay: mixed v1+v2 log (331 rows) validates, seq continues to 330"
+else
+    bad "b4 replay: mixed log (rcs=$rcs, versions/last-seq=$MIXV, validate=$V)"
+fi
+"$READ" "$MF/trace-events.jsonl" >/dev/null 2>&1 && ok "b4 replay: trace-read exits 0 on the mixed log" \
+    || bad "b4 replay: trace-read on the mixed log failed"
+OUTT="$(bash "$TRANSITION" "$MWP" hardened --reason "mixed-log replay" 2>&1)"; RCT=$?
+if [[ "$RCT" -eq 0 ]] && grep -q '^status: hardened' "$MWP/overview.md" \
+   && "$READ" "$MF/trace-events.jsonl" >/dev/null 2>&1; then
+    ok "b4 replay: goalforge-transition.sh spec -> hardened on the mixed-log feature exits 0"
+else
+    bad "b4 replay: transition on the mixed-log feature (rc=$RCT)"; echo "$OUTT" | sed 's/^/        /'
+fi
+
 echo
 echo "goalforge-trace-emit.test.sh: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

@@ -39,7 +39,7 @@ this contract without scraping markdown.
 | `seq` | integer ≥ 0 | yes | Strictly monotonic per feature log; emitter-assigned; enables O(1) since-offset tail reads. |
 | `ts` | string (RFC3339 UTC, `…Z`) | yes | Emission timestamp. |
 | `type` | string (enum, see below) | yes | Event type discriminator. |
-| `schema_version` | integer ≥ 1 | yes | Row-level schema version. A consumer keys parsing off this; a future bump adds a `oneOf`/const branch (see below), never rewrites old rows. |
+| `schema_version` | integer ≥ 1 | yes | Row-level schema version. A consumer keys parsing off this; a bump marks that new types may appear (branches are flat, see the embedded schema), never rewrites old rows. |
 
 ### Monotonic-`seq` rules
 
@@ -110,6 +110,11 @@ report, emitted once per C7 touchpoint. Producer:
 `scripts/goalforge-stage-report.sh`, called from `capture`, `spec`, `harden`,
 `execute` and `verify`. A stage exit with NO human touchpoint (`decompose`,
 `run`) carries no report obligation (wp-07 OQ3, user 2026-09-13).
+
+Five event types are added with `schema_version` 2 by goalforge-working-agreement
+wp-01 (its spec C2, C4, C5, C6): `alignment.approved`, `decision.recorded`,
+`come_back.raised`, `review.depth`, `review.depth_reset`. They are schema-only
+in that WP; their producers land in later WPs of the same feature.
 
 ### `wp.status_changed`
 
@@ -462,6 +467,71 @@ Every `ref` is `<path>:<line>` or `<path>#<heading>`
 
 Plus attribution fields (as above).
 
+### `alignment.approved`
+
+The human's approval of a feature's `alignment.md` (working-agreement spec C2).
+The approval lives only in this row, never in the file, so hashing is not
+circular; a later row supersedes an earlier one and the newest row's `sha256`
+is the one checked. Producer: `goalforge-alignment.sh approve` (a later WP of
+goalforge-working-agreement).
+
+| Field | Type | Required | Semantics |
+|---|---|---|---|
+| `feature` | string | yes | Feature id the alignment belongs to. |
+| `sha256` | string (`^[0-9a-f]{64}$`) | yes | sha256 of `alignment.md` at approval. |
+| `alignment_version` | integer ≥ 1 | yes | Version of the alignment record format. |
+| `covers` | array of string (`hardened->ready`) | yes | Gates the granted room covers. |
+| `reply` | string | yes | The human's verbatim approving reply. |
+| `session` | string | yes | Session id the approval was given in. |
+
+### `decision.recorded`
+
+A decision the agent took alone (working-agreement spec C6), delivered in the
+done report. An `approach-switch` row is written when the agent abandons an
+approach after a failure. Producer: `goalforge-decision.sh record` only.
+
+| Field | Type | Required | Semantics |
+|---|---|---|---|
+| `wp` | string \| null | yes | WP the decision belongs to; `null` for a feature-level decision. |
+| `kind` | string (`choice`\|`assumption`\|`approach-switch`\|`scope`) | yes | Decision kind. |
+| `what` | string | yes | What was decided. |
+| `why` | string | yes | Why. |
+| `reversible` | boolean | yes | Whether the decision is a two-way door. |
+| `session` | string | yes | Session id. |
+
+### `come_back.raised`
+
+One of the seven come-backs (working-agreement spec C4): the only points where
+a run under an approved alignment returns to the human.
+
+| Field | Type | Required | Semantics |
+|---|---|---|---|
+| `wp` | string \| null | yes | WP that raised it; `null` for a feature-level come-back. |
+| `kind` | string (`boundary`\|`goal-change`\|`stuck`\|`done`\|`hard-to-reverse`\|`taste`\|`new-dependency`) | yes | Come-back id (C4); no other value is legal. |
+| `summary` | string | yes | One-line description. |
+| `report_ref` | string | yes | Repo-relative path to the report or handoff. |
+
+### `review.depth`
+
+The gate B review depth chosen by `goalforge-review-depth.sh` (working-agreement
+spec C5), with the signals it was chosen from.
+
+| Field | Type | Required | Semantics |
+|---|---|---|---|
+| `wp` | string | yes | WP reviewed. |
+| `depth` | string (`light`\|`full`) | yes | Chosen depth. |
+| `signals` | object `{protected_checks, mutation, risk, revert}` | yes | `protected_checks`: `ok`\|`touched`\|`absent`; `mutation`: number (score) or string (e.g. `absent`); `risk`: string; `revert`: `armed`\|`tripped`. All four required, no others. |
+
+### `review.depth_reset`
+
+An attended reset of a tripped review-depth revert trigger (working-agreement
+spec C5): after it, `goalforge-review-depth.sh` chooses depth from signals again.
+
+| Field | Type | Required | Semantics |
+|---|---|---|---|
+| `reply` | string | yes | The human's verbatim reset reply. |
+| `session` | string | yes | Session id. |
+
 ## Legacy `.sdd-transitions.jsonl` derivation cross-check (task-04)
 
 The legacy ledger row shape (from `goalforge-transition.sh` `do_write`) is:
@@ -532,10 +602,13 @@ proves derive + live-emit on one workspace yields no duplicate and no mis-ordere
 ## Embedded JSON Schema (draft-07)
 
 The machine-checkable contract. This is the **first** ` ```json ` block in the
-doc — the single schema home. A `schema_version` bump adds a branch here (a
-`oneOf` const branch note): a future row with `schema_version: 2` would be
-validated by a version-2 branch set added alongside these, never by rewriting
-these; validators select the branch set by the row's `schema_version`.
+doc — the single schema home. Branches are flat: every `oneOf` branch is valid
+under any `schema_version`, and validators never select a branch set by it.
+A `schema_version` bump marks that a log may contain the types added with it
+(version 2: `alignment.approved`, `decision.recorded`, `come_back.raised`,
+`review.depth`, `review.depth_reset`); old rows are never rewritten, and a log
+mixing version-1 and version-2 rows is legal (`goalforge-trace-derive` still
+stamps version 1).
 
 ```json
 {
@@ -570,7 +643,12 @@ these; validators select the branch set by the row's `schema_version`.
         "second_opinion.ok",
         "second_opinion.skipped",
         "second_opinion.invalid",
-        "stage.report"
+        "stage.report",
+        "alignment.approved",
+        "decision.recorded",
+        "come_back.raised",
+        "review.depth",
+        "review.depth_reset"
       ]
     },
     "schema_version": { "type": "integer", "minimum": 1 }
@@ -1010,6 +1088,80 @@ these; validators select the branch set by the row's `schema_version`.
         "decision_ref": { "type": "string" }
       },
       "required": ["type", "stage", "wp", "reader", "changed", "issues", "next_gate"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "type": { "const": "alignment.approved" },
+        "seq": {}, "ts": {}, "schema_version": {},
+        "feature": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "alignment_version": { "type": "integer", "minimum": 1 },
+        "covers": { "type": "array", "items": { "type": "string", "enum": ["hardened->ready"] } },
+        "reply": { "type": "string" },
+        "session": { "type": "string" }
+      },
+      "required": ["type", "feature", "sha256", "alignment_version", "covers", "reply", "session"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "type": { "const": "decision.recorded" },
+        "seq": {}, "ts": {}, "schema_version": {},
+        "wp": { "type": ["string", "null"] },
+        "kind": { "type": "string", "enum": ["choice", "assumption", "approach-switch", "scope"] },
+        "what": { "type": "string" },
+        "why": { "type": "string" },
+        "reversible": { "type": "boolean" },
+        "session": { "type": "string" }
+      },
+      "required": ["type", "wp", "kind", "what", "why", "reversible", "session"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "type": { "const": "come_back.raised" },
+        "seq": {}, "ts": {}, "schema_version": {},
+        "wp": { "type": ["string", "null"] },
+        "kind": {
+          "type": "string",
+          "enum": ["boundary", "goal-change", "stuck", "done", "hard-to-reverse", "taste", "new-dependency"]
+        },
+        "summary": { "type": "string" },
+        "report_ref": { "type": "string" }
+      },
+      "required": ["type", "wp", "kind", "summary", "report_ref"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "type": { "const": "review.depth" },
+        "seq": {}, "ts": {}, "schema_version": {},
+        "wp": { "type": "string" },
+        "depth": { "type": "string", "enum": ["light", "full"] },
+        "signals": {
+          "type": "object",
+          "required": ["protected_checks", "mutation", "risk", "revert"],
+          "additionalProperties": false,
+          "properties": {
+            "protected_checks": { "type": "string", "enum": ["ok", "touched", "absent"] },
+            "mutation": { "type": ["number", "string"] },
+            "risk": { "type": "string" },
+            "revert": { "type": "string", "enum": ["armed", "tripped"] }
+          }
+        }
+      },
+      "required": ["type", "wp", "depth", "signals"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "type": { "const": "review.depth_reset" },
+        "seq": {}, "ts": {}, "schema_version": {},
+        "reply": { "type": "string" },
+        "session": { "type": "string" }
+      },
+      "required": ["type", "reply", "session"],
       "additionalProperties": false
     }
   ]

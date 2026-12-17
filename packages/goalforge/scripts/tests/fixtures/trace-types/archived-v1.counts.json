@@ -1,0 +1,16 @@
+{
+ "commit.linked": 65,
+ "dispatch.completed": 9,
+ "dispatch.launched": 8,
+ "feature.status_changed": 6,
+ "finding.recorded": 2,
+ "gate.result": 153,
+ "harden.parked": 1,
+ "harden.reset": 1,
+ "harden.round": 16,
+ "harden.warn": 5,
+ "second_opinion.ok": 8,
+ "stage.report": 2,
+ "wp.status_changed": 43,
+ "wp.verified": 6
+}

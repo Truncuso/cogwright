@@ -472,8 +472,8 @@ b13_case() {  # $1 transition
     vfx 5 implemented I A C && go "$tr" "$TD" verified --override && taken "b13(xxiii)" "$TD" verified auto true || rc=1
     vfx 6 implemented I A C && go "$tr" "$TD" verified --mode human && refused "b13(xxiv)" "$TD" implemented 2 "$(vg_line B)" || rc=1
     # C6: an interior complete row of a sibling WP with an unknown schema_version.
-    vfx 6 implemented I A B C && sed -i '3i {"seq": 99, "ts": "2026-11-17T10:00:09Z", "type": "gate.result", "schema_version": 2, "wp": "wp-02-b", "gate": "A", "result": "pass"}' "$FD/trace-events.jsonl" \
-        && go "$tr" "$TD" verified && corrupt "b13(xxv)block" 2 'unknown schema_version 2' || rc=1
+    vfx 6 implemented I A B C && sed -i '3i {"seq": 99, "ts": "2026-11-17T10:00:09Z", "type": "gate.result", "schema_version": 99, "wp": "wp-02-b", "gate": "A", "result": "pass"}' "$FD/trace-events.jsonl" \
+        && go "$tr" "$TD" verified && corrupt "b13(xxv)block" 2 'unknown schema_version 99' || rc=1
     sed -i '3d' "$FD/trace-events.jsonl" && go "$tr" "$TD" verified && taken "b13(xxv)allow" "$TD" verified || rc=1
     return "$rc"
 }
