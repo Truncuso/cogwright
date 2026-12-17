@@ -412,8 +412,9 @@ PY
 # the current directory when EVERY owned file belongs to it, else the plans
 # repository when every owned file belongs to it. Membership is decided by git,
 # never by filesystem existence: a path belongs when git tracks it at the linked
-# commit or its first parent, or the commit's first-parent diff touches it
-# (entries ending in / match by prefix). Needs git >= 2.31.
+# commit or its first parent, or the commit's first-parent diff touches it, or
+# git tracks it at the range base (_range_base) (entries ending in / match by
+# prefix). Needs git >= 2.31.
 read_owned_files() {  # $1 overview.md -> one owned_files entry per line; exit 3 when malformed
     # PyYAML, split as goalforge-validate.sh splits frontmatter. Absent, null or
     # [] prints nothing; anything but a list of non-empty one-line strings (or
@@ -449,14 +450,46 @@ _fp_diff() {  # $1 root $2 sha $3.. paths -> first-parent diff names inside the 
         --no-commit-id --name-only -r "$sha" -- "$@" 2>/dev/null
 }
 
+# Range base (wp-03 of goalforge-verified-gate-followups): the first parent of
+# the oldest commit.linked commit of WP_NAME in FEATURE_DIR's trace whose repo is
+# the repository of $1 and which is an ancestor of $2, so a fix commit links after
+# an earlier linked commit of the same WP deleted owned files. The trace is read
+# strict through goalforge-trace-read; a missing or unreadable trace, no such
+# row, or a root commit prints nothing (the commit-or-parent rule alone).
+_range_base() {  # $1 root $2 sha -> prints the base sha, or nothing
+    local root="$1" sha="$2" repo c
+    [[ -f "$FEATURE_DIR/trace-events.jsonl" ]] || return 0
+    repo="$(_repo_name "$root" 2>/dev/null)" || return 0
+    while IFS= read -r c; do
+        [[ -n "$c" ]] || continue
+        git -C "$root" merge-base --is-ancestor "$c" "$sha" >/dev/null 2>&1 || continue
+        git -C "$root" rev-parse -q --verify "$c^1" 2>/dev/null || true
+        return 0
+    done < <(python3 - "$SCRIPT_DIR/goalforge-trace-read" "$FEATURE_DIR/trace-events.jsonl" "$WP_NAME" "$repo" 2>/dev/null <<'PY'
+import sys, json, subprocess
+reader, log, wp, repo = sys.argv[1:5]
+p = subprocess.run([sys.executable, reader, log], capture_output=True, text=True)
+if p.returncode != 0:
+    sys.exit(0)
+rows = [json.loads(ln) for ln in p.stdout.splitlines() if ln.strip()]
+rows = [r for r in rows if r.get("type") == "commit.linked" and r.get("wp") == wp
+        and r.get("repo") == repo and type(r.get("seq")) is int and isinstance(r.get("commit"), str)]
+for r in sorted(rows, key=lambda r: r["seq"]):
+    print(r["commit"])
+PY
+)
+}
+
 _holds_all() {  # $1 root $2 sha; OWNED in scope -> 0 when every owned path belongs
-    local root="$1" sha="$2" p parent=""
+    local root="$1" sha="$2" p parent="" base="" based=0
     git -C "$root" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
     parent="$(git -C "$root" rev-parse -q --verify "$sha^1" 2>/dev/null || true)"
     for p in "${OWNED[@]}"; do
         [[ -n "$(git -C "$root" ls-tree -r --name-only "$sha" -- "$p" 2>/dev/null)" ]] && continue
         [[ -n "$parent" && -n "$(git -C "$root" ls-tree -r --name-only "$parent" -- "$p" 2>/dev/null)" ]] && continue
         [[ -n "$(_fp_diff "$root" "$sha" "$p")" ]] && continue
+        [[ "$based" == 1 ]] || { base="$(_range_base "$root" "$sha")"; based=1; }
+        [[ -n "$base" && -n "$(git -C "$root" ls-tree -r --name-only "$base" -- "$p" 2>/dev/null)" ]] && continue
         return 1
     done
 }
