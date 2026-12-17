@@ -99,6 +99,9 @@ pin_park()   { grep -qF -- "$PARK" "$1"; }
 pin_human()  { grep -qF -- "$HUMAN" "$1"; }
 pin_rerun()  { grep -qF -- "$RERUN" "$1"; }
 pin_noskip() { ! grep -qF -- "skip that gate" "$1"; }
+# The phrase may span a line break: match on whitespace-joined text.
+REDISPATCH='HIGH ones are recorded, the WP is moved `implemented → executing` with a `--reason`, and re-dispatched'
+pin_redispatch() { [[ "$(tr -s '[:space:]' ' ' <"$1")" == *"$REDISPATCH"* ]]; }
 pin() {  # $1 desc, $2 pin fn
   if "$2" "$SKILL_MD"; then
     echo "  PASS [STATIC-CONTRACT]: $1"; PASS=$((PASS+1))
@@ -111,6 +114,7 @@ pin "exit 4 parks the WP at implemented, names the disabled gate in findings.md,
 pin "exit 4: --override is the human's decision" pin_human
 pin "gates A, B and C all re-run after any return to implemented" pin_rerun
 pin "exit 4 no longer skips the gate (absent: skip that gate)" pin_noskip
+pin "gate B HIGH re-dispatch first moves the WP implemented -> executing with a --reason" pin_redispatch
 
 SAB="$(mktemp -d)"
 trap 'rm -rf "$SAB"' EXIT
@@ -133,6 +137,8 @@ sabotage "old skip-and-note exit-4 text fails the park pin" pin_park \
 sabotage "dropped human-override phrase fails its pin" pin_human 's/`--override` is the human.s decision. //'
 sabotage "dropped re-run sentence fails its pin" pin_rerun '/^Gates A, B and C all re-run/d'
 sabotage "restored skip that gate fails the absence check" pin_noskip 's/and do not transition;/and do not transition; skip that gate;/'
+sabotage "dropped implemented -> executing move clause fails the re-dispatch pin" pin_redispatch \
+  ':a;N;$!ba;s/, the WP is moved[[:space:]]*`implemented → executing` with a `--reason`,//'
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

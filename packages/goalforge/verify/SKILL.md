@@ -73,9 +73,9 @@ effort). Dispatch it as `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` with the
 expertise bundle resolved for this WP from
 `${CLAUDE_PLUGIN_ROOT}/references/expertise-map.yaml`. It reads the diff, not
 the plan files: correctness, error handling, complexity delta, AI-slop
-anti-patterns, and the root-cause gate
-(`~/.claude/rules/common/code-review.md`). CRITICAL findings BLOCK; HIGH ones are
-recorded and re-dispatched to `goalforge-execute` once.
+anti-patterns, and the root-cause gate (`~/.claude/rules/common/code-review.md`).
+CRITICAL findings BLOCK; HIGH ones are recorded, the WP is moved
+`implemented → executing` with a `--reason`, and re-dispatched to `goalforge-execute` once.
 
 ## Gate C — goal judge
 

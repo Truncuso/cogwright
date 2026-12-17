@@ -375,15 +375,26 @@ b24_case "$(mirror "$TRANSITION_SUT")" && ok "b24 template feature: schema_versi
 
 # ══ b13: verified precondition (references/state-machine.md §Policy) ════════
 # At schema_version >= 6, -> verified needs a wp.status_changed -> implemented
-# trace row and, after the newest one by seq, gate.result rows A, B and C with
-# result pass for this WP. Every fixture holds a hardened then a ready ledger
+# trace row and, after the newest one by seq, the newest gate.result row of
+# each of A, B and C with result pass for this WP, and status implemented on
+# disk; --override needs --mode human; an unreadable trace or a non-integer seq
+# names the offending line and its repair. Every fixture holds a hardened then a ready ledger
 # row, so the ready-row gate passes and only the verified gate decides. Trace
 # rows go through goalforge-trace-emit; `tok@ts` pins a row's ts.
 EMIT="$PKG/scripts/goalforge-trace-emit"
 TS0="2026-11-17T10:00:00Z"
 TS1="2099-01-01T00:00:00Z"
 vg_line() { printf 'verified refused: gate %s has no pass row since implemented (run gate %s or --override)' "$1" "$1"; }
+vn_line() { printf 'verified refused: gate %s newest result since implemented is %s, not pass (run gate %s or --override)' "$1" "$2" "$1"; }
 VN_LINE='verified refused: wp-01-a has no implemented transition'
+REPAIR='repair: correct or delete the row named above in'
+trace_n() { wc -l <"$FD/trace-events.jsonl"; }
+corrupt() {  # $1 id, $2 0-based line index of the bad row, rest = needles -> asserts the C6 refusal (exit 1, offending line, repair, log path)
+    local id="$1" i="$2" line; shift 2
+    line="$(sed -n "$((i + 1))p" "$FD/trace-events.jsonl")"
+    refused "$id" "$TD" implemented 1 'ERROR: verified check failed' "$@" \
+        "offending line $i: $line" "$REPAIR" "$FD/trace-events.jsonl" 'then re-run this transition'
+}
 vtok() {  # $1 token[@ts] -> prints one trace event JSON
     local t="${1%@*}" ts="" j
     [[ "$1" == *@* ]] && ts="${1#*@}"
@@ -411,7 +422,7 @@ vfx() {  # $1 schema_version ('' = no key), $2 status, rest = trace tokens -> se
     done
 }
 b13_case() {  # $1 transition
-    local tr="$1" rc=0 sv st
+    local tr="$1" rc=0 sv st n m
     vfx 6 implemented I && go "$tr" "$TD" verified && refused "b13(i)" "$TD" implemented 2 "$(vg_line A)" || rc=1
     vfx 6 implemented I A C && go "$tr" "$TD" verified && refused "b13(ii)" "$TD" implemented 2 "$(vg_line B)" || rc=1
     vfx 6 implemented B I A C && go "$tr" "$TD" verified && refused "b13(iii)" "$TD" implemented 2 "$(vg_line B)" || rc=1
@@ -421,7 +432,7 @@ b13_case() {  # $1 transition
         vfx 6 "$st" A B C && go "$tr" "$TD" verified && refused "b13(vi)@$st" "$TD" "$st" 2 "$VN_LINE" || rc=1
     done
     vfx 6 implemented I A B C && go "$tr" "$TD" verified && taken "b13(vii)" "$TD" verified auto false || rc=1
-    vfx 6 implemented I A C && go "$tr" "$TD" verified --override && taken "b13(viii)" "$TD" verified auto true || rc=1
+    vfx 6 implemented I A C && go "$tr" "$TD" verified --override --mode human && taken "b13(viii)" "$TD" verified human true || rc=1
     vfx 6 implemented I A C X B I && go "$tr" "$TD" verified && refused "b13(ix)" "$TD" implemented 2 "$(vg_line A)" || rc=1
     vfx 6 implemented I sibA sibB sibC && go "$tr" "$TD" verified && refused "b13(x)" "$TD" implemented 2 "$(vg_line A)" || rc=1
     vfx 6 implemented I A C Bfail && go "$tr" "$TD" verified && refused "b13(xi)" "$TD" implemented 2 "$(vg_line B)" || rc=1
@@ -434,14 +445,40 @@ b13_case() {  # $1 transition
     done
     vfx 6 implemented && go "$tr" "$TD" verified && refused "b13(xiv)" "$TD" implemented 2 "$VN_LINE" || rc=1
     vfx 6 implemented I A B C && sed -i '2i {"seq": torn' "$FD/trace-events.jsonl" && go "$tr" "$TD" verified \
-        && refused "b13(xv)" "$TD" implemented 1 'ERROR: verified check failed' || rc=1
+        && corrupt "b13(xv)" 1 'interior unparseable line 1' || rc=1
+    sed -i '2d' "$FD/trace-events.jsonl" && go "$tr" "$TD" verified && taken "b13(xv)allow" "$TD" verified || rc=1
+    vfx 6 implemented I A C && sed -i '2i {"seq": torn' "$FD/trace-events.jsonl" \
+        && go "$tr" "$TD" verified --override --mode human && taken "b13(xv)allow" "$TD" verified human true || rc=1
     # Stale lap: the newest status change for the WP is not -> implemented.
     vfx 6 implemented I A B C "X@$TS1" && go "$tr" "$TD" verified && refused "b13(xvi)" "$TD" implemented 2 "$VN_LINE" || rc=1
     vfx 6 ready I A B C "V@$TS1" "H@$TS1" "R@$TS1" && go "$tr" "$TD" verified && refused "b13(xvii)" "$TD" ready 2 "$VN_LINE" || rc=1
+    # C2: an own row whose seq is a string; the reader accepts it, the gate does not.
+    vfx 6 implemented I A B C Bfail && n="$(trace_n)" \
+        && printf '%s\n' '{"seq": "9", "ts": "2026-11-17T10:00:09Z", "type": "gate.result", "schema_version": 1, "wp": "wp-01-a", "gate": "B", "result": "pass"}' >>"$FD/trace-events.jsonl" \
+        && go "$tr" "$TD" verified && corrupt "b13(xviii)" "$n" 'trace row has a non-integer seq' || rc=1
+    # C1: the newest result per gate decides; a later fail beats an older pass.
+    vfx 6 implemented I A B C Bfail && go "$tr" "$TD" verified && refused "b13(xix)" "$TD" implemented 2 "$(vn_line B fail)" || rc=1
+    vfx 6 implemented I A Bfail B C && go "$tr" "$TD" verified && taken "b13(xx)" "$TD" verified auto false || rc=1
+    # C4: a lost -> executing emit leaves the trace at implemented.
+    vfx 6 executing I A B C && go "$tr" "$TD" verified \
+        && refused "b13(xxi)" "$TD" executing 2 'verified refused: wp-01-a is at status executing but its newest trace row goes -> implemented' || rc=1
+    # C5: --override on the edge to verified needs --mode human at schema 6.
+    vfx 6 implemented I A C && n="$(trace_n)" || rc=1
+    for m in "" auto evidence; do
+        go "$tr" "$TD" verified --override ${m:+--mode "$m"} \
+            && refused "b13(xxii)" "$TD" implemented 2 'human gate refused:' '--override is a human decision' '--mode human' \
+            && { [[ "$(trace_n)" -eq "$n" ]] || { why "b13(xxii): a trace row was written (--mode ${m:-none})"; false; }; } || rc=1
+    done
+    vfx 5 implemented I A C && go "$tr" "$TD" verified --override && taken "b13(xxiii)" "$TD" verified auto true || rc=1
+    vfx 6 implemented I A C && go "$tr" "$TD" verified --mode human && refused "b13(xxiv)" "$TD" implemented 2 "$(vg_line B)" || rc=1
+    # C6: an interior complete row of a sibling WP with an unknown schema_version.
+    vfx 6 implemented I A B C && sed -i '3i {"seq": 99, "ts": "2026-11-17T10:00:09Z", "type": "gate.result", "schema_version": 2, "wp": "wp-02-b", "gate": "A", "result": "pass"}' "$FD/trace-events.jsonl" \
+        && go "$tr" "$TD" verified && corrupt "b13(xxv)block" 2 'unknown schema_version 2' || rc=1
+    sed -i '3d' "$FD/trace-events.jsonl" && go "$tr" "$TD" verified && taken "b13(xxv)allow" "$TD" verified || rc=1
     return "$rc"
 }
-b13_case "$(mirror "$TRANSITION_SUT")" && ok "b13 verified precondition: schema-6 -> verified needs A, B and C pass rows after the newest implemented row by seq (exit 2, full refusal text); --override recorded; schema 5 and unversioned exempt; corrupt trace exit 1" || bad "b13 verified precondition"
-B13_IDS="b13(i) b13(ii) b13(iii) b13(iv) b13(v) b13(vi)@executing b13(vi)@ready b13(vii) b13(viii) b13(ix) b13(x) b13(xi) b13(xii)gates-first b13(xii)mirror b13(xiii)@schema5 b13(xiii)@schemanone b13(xiv) b13(xv) b13(xvi) b13(xvii)"
+b13_case "$(mirror "$TRANSITION_SUT")" && ok "b13 verified precondition: schema-6 -> verified needs the newest gate.result of A, B and C after the newest implemented row by seq to be pass and status implemented (exit 2, full refusal text); --override needs --mode human and is recorded; schema 5 and unversioned exempt; corrupt trace or non-integer seq exit 1 naming the line and its repair" || bad "b13 verified precondition"
+B13_IDS="b13(i) b13(ii) b13(iii) b13(iv) b13(v) b13(vi)@executing b13(vi)@ready b13(vii) b13(viii) b13(ix) b13(x) b13(xi) b13(xii)gates-first b13(xii)mirror b13(xiii)@schema5 b13(xiii)@schemanone b13(xiv) b13(xv) b13(xv)allow b13(xvi) b13(xvii) b13(xviii) b13(xix) b13(xx) b13(xxi) b13(xxii) b13(xxiii) b13(xxiv) b13(xxv)block b13(xxv)allow"
 b13_arm() {  # $1 label, $2 mutant SUT, $3 ids that must go red, [$4 ids left unasserted]
     local id green=""
     for id in $B13_IDS; do [[ " $3 ${4:-} " == *" $id "* ]] || green+="$id "; done
@@ -457,11 +494,23 @@ sed '/# ── verified gate/,/^    TS="\$(date -u/s/\["seq"\]/["ts"]/g' "$TRANS
 # Fixture rows emitted in one second share a ts, so a ts compare may also
 # refuse, or name another letter in, the cases built without a pinned ts.
 b13_arm m-verified-ts-compare "$T/m-vg-ts.sh" "b13(xii)mirror" \
-    "b13(ii) b13(iii) b13(iv) b13(vii) b13(ix) b13(xi)"
+    "b13(ii) b13(iii) b13(iv) b13(vii) b13(ix) b13(xi) b13(xv)allow b13(xix) b13(xx) b13(xxiv) b13(xxv)allow"
 sed 's/"\$KIND" == "wp" \&\& "\$RESPEC_STRICT" == 1 \&\& "\$TO" == "verified"/"$KIND" == "wp" \&\& "$TO" == "verified"/' "$TRANSITION_SUT" >"$T/m-vg-noschema.sh"
 b13_arm m-verified-no-schema-guard "$T/m-vg-noschema.sh" "b13(xiii)@schema5 b13(xiii)@schemanone"
 sed 's/^if not impl or max(moves, key=lambda r: r\["seq"\]).get("to") != "implemented":$/if not impl:/' "$TRANSITION_SUT" >"$T/m-vg-implonly.sh"
 b13_arm m-verified-anchor-impl-only "$T/m-vg-implonly.sh" "b13(xvi) b13(xvii)"
+sed 's/^    if newest\[g\] != "pass":$/    if False:/' "$TRANSITION_SUT" >"$T/m-vg-anypass.sh"
+b13_arm m-verified-any-pass "$T/m-vg-anypass.sh" "b13(xix)"
+sed 's/^bad = \[r for r in rows if type(r.get("seq")) is not int\]$/bad = []/' "$TRANSITION_SUT" >"$T/m-vg-noint.sh"
+b13_arm m-verified-no-int-check "$T/m-vg-noint.sh" "b13(xviii)"
+sed 's/^if frm != "implemented":$/if False:/' "$TRANSITION_SUT" >"$T/m-vg-nostatus.sh"
+b13_arm m-verified-no-status-check "$T/m-vg-nostatus.sh" "b13(xxi)"
+sed 's/^    if \[\[ "\$KIND" == "wp" \&\& "\$TO" == "verified" \&\& "\$OVERRIDE" == "true" .*; then$/    if false; then/' "$TRANSITION_SUT" >"$T/m-vg-overridenohuman.sh"
+b13_arm m-verified-override-no-human "$T/m-vg-overridenohuman.sh" "b13(xxii)"
+sed '/^ *msg += "; repair: correct or delete/d' "$TRANSITION_SUT" >"$T/m-vg-norepair.sh"
+b13_arm m-verified-no-repair-text "$T/m-vg-norepair.sh" "b13(xv) b13(xviii) b13(xxv)block"
+sed 's/^    for i, ln in enumerate(lines):$/    for i, ln in []:/' "$TRANSITION_SUT" >"$T/m-vg-noscan.sh"
+b13_arm m-verified-no-line-scan "$T/m-vg-noscan.sh" "b13(xv) b13(xviii) b13(xxv)block"
 
 echo
 echo "goalforge-transition.test.sh: $PASS passed, $FAIL failed"
