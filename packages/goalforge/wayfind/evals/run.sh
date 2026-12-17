@@ -686,8 +686,8 @@ else pass "$name"; fi
 # batch of 4 streams + 7 audit items is a minor bump, and an unasserted version
 # silently drifts from the contract it names.
 name=skill-version
-if grep -qE '^[[:space:]]+version: 0\.4\.1$' "$SKILL_MD"; then pass "$name"
-else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.4.1"; fi
+if grep -qE '^[[:space:]]+version: 0\.4\.2$' "$SKILL_MD"; then pass "$name"
+else fail "$name" "SKILL.md frontmatter does not read metadata.version: 0.4.2"; fi
 
 # Prose budget as an ASSERTION, not an inspection: SKILL.md is always-loaded, so
 # growth is a real cost. Ceiling 418 = 361 (0.2.0 as-built: 301 baseline + 60)
