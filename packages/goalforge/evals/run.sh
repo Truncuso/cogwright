@@ -8,8 +8,18 @@
 #                                scripts/tests/goalforge-evals-coverage.test.sh
 #                                (CI runs this; skips the hooks/tests and
 #                                scripts/tests globs)
+#
+# Default mode ends with one 6-key JSON row (skill, skill_name, last_pass_rate,
+# harness_sha, ts, commit_sha) as its last stdout line. When SKILL_EVAL_EMIT
+# names an executable, the row's fields are also passed to it (its output goes
+# to stderr, its exit code is ignored). --suites-only prints no row.
 
 set -uo pipefail
+
+# SKILL_EVAL_EMIT is read once and unset, so no child process (a nested run.sh
+# in a copied package) inherits it and forwards a second row for the same run.
+EMIT_BIN="${SKILL_EVAL_EMIT:-}"
+unset SKILL_EVAL_EMIT
 
 SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL_MD="$SKILL_DIR/SKILL.md"
@@ -604,5 +614,30 @@ rm -f "$FIXTURE_MANIFEST_BEFORE" "$FIXTURE_MANIFEST_AFTER" "/tmp/goalforge-fixtu
 
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
+
+# ── pass-rate row (default mode only) ───────────────────────────────────────
+# harness_sha: sha256 of "<path> <blob>" lines for the tracked stage-0 files of
+# evals/, paths rewritten to packages/goalforge/evals/ so the value is the same
+# in a dev checkout and an installed copy; "" outside a git work tree.
+ROW_RATE="$(LC_ALL=C awk -v p="$PASS" -v f="$FAIL" 'BEGIN { t = p + f; printf "%.4f", (t ? p / t : 0) }')"
+ROW_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ROW_HSHA=""
+ROW_COMMIT=""
+if git -C "$SKILL_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  ROW_HSHA="$(git -C "$SKILL_DIR" ls-files -s -- evals/ 2>/dev/null \
+    | awk -F'\t' '{ split($1, a, " "); if (a[3] == "0") print "packages/goalforge/" substr($0, index($0, "\t") + 1), a[2] }' \
+    | LC_ALL=C sort | sha256sum | cut -c1-12)"
+  ROW_COMMIT="$(git -C "$SKILL_DIR" rev-parse --verify -q HEAD 2>/dev/null || true)"
+fi
+
+# Forward before the row prints; the emitter's output goes to stderr so its
+# RATCHET-RAISE line cannot land after the row, and its exit code is ignored.
+if [ -n "$EMIT_BIN" ] && [ -f "$EMIT_BIN" ] && [ -x "$EMIT_BIN" ]; then
+  "$EMIT_BIN" --skill packages/goalforge --pass-rate "$ROW_RATE" --harness-sha "$ROW_HSHA" \
+    --skill-name goalforge --commit-sha "$ROW_COMMIT" >&2 2>&1 || true
+fi
+
+printf '{"skill":"packages/goalforge","skill_name":"goalforge","last_pass_rate":%s,"harness_sha":"%s","ts":"%s","commit_sha":"%s"}\n' \
+  "$ROW_RATE" "$ROW_HSHA" "$ROW_TS" "$ROW_COMMIT"
 
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1
