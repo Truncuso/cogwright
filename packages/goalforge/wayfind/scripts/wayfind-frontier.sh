@@ -35,7 +35,7 @@ warn() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 # literal: backslash, double-quote, and all control chars (< 0x20). Applied to
 # EVERY interpolated string (ticket basenames, claimed_by, dep tokens) so a
 # quoted/embedded metacharacter can never break the emitted JSON.
-json_escape() {
+json_escape_r() {
   local s="$1" out="" i len c code
   len=${#s}
   for (( i = 0; i < len; i++ )); do
@@ -53,19 +53,21 @@ json_escape() {
         ;;
     esac
   done
-  printf '%s' "$out"
+  REPLY="$out"
 }
+json_escape() { json_escape_r "$1"; printf '%s' "$REPLY"; }
 
 # Strip a single layer of surrounding matching quotes (single or double) from a
 # YAML scalar. A lone quote (length-1 token) is left untouched.
-unquote() {
+unquote_r() {
   local s="$1"
   case "$s" in
     '"'*'"') s="${s#\"}"; s="${s%\"}" ;;
     "'"*"'") s="${s#\'}"; s="${s%\'}" ;;
   esac
-  printf '%s' "$s"
+  REPLY="$s"
 }
+unquote() { unquote_r "$1"; printf '%s' "$REPLY"; }
 
 # --- --self-test: bundle fixtures + assert every facet ----------------------
 if [ "${1:-}" = "--self-test" ]; then
@@ -297,7 +299,10 @@ shopt -u nullglob
 # --- parse one ticket's frontmatter -----------------------------------------
 # Sets P_STATUS P_TYPE P_DEPS (space-separated ticket-NN) P_CBY P_CAT.
 # Returns 1 on malformed frontmatter.
-trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
+# *_r variants set REPLY instead of printing: no $(...) fork per call, which
+# dominated the scan on large maps (about 400 tickets: 9-22 s, mostly forks).
+trim_r() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; REPLY="$s"; }
+trim() { trim_r "$1"; printf '%s' "$REPLY"; }
 
 parse_ticket() {
   local file="$1"
@@ -307,16 +312,16 @@ parse_ticket() {
   while IFS= read -r line || [ -n "$line" ]; do
     if [ "$first" -eq 1 ]; then
       first=0
-      if [ "$(trim "$line")" = "---" ]; then in_fm=1; continue; else return 1; fi
+      trim_r "$line"; if [ "$REPLY" = "---" ]; then in_fm=1; continue; else return 1; fi
     fi
     if [ "$in_fm" -eq 1 ]; then
-      if [ "$(trim "$line")" = "---" ]; then closed=1; break; fi
+      trim_r "$line"; if [ "$REPLY" = "---" ]; then closed=1; break; fi
       case "$line" in
-        status:*)      P_STATUS="$(trim "${line#status:}")" ;;
-        ticket_type:*) P_TYPE="$(trim "${line#ticket_type:}")" ;;
-        depends_on:*)  deps_raw="$(trim "${line#depends_on:}")" ;;
-        claimed_by:*)  P_CBY="$(trim "${line#claimed_by:}")" ;;
-        claimed_at:*)  P_CAT="$(trim "${line#claimed_at:}")" ;;
+        status:*)      trim_r "${line#status:}"; P_STATUS="$REPLY" ;;
+        ticket_type:*) trim_r "${line#ticket_type:}"; P_TYPE="$REPLY" ;;
+        depends_on:*)  trim_r "${line#depends_on:}"; deps_raw="$REPLY" ;;
+        claimed_by:*)  trim_r "${line#claimed_by:}"; P_CBY="$REPLY" ;;
+        claimed_at:*)  trim_r "${line#claimed_at:}"; P_CAT="$REPLY" ;;
       esac
     fi
   done < "$file"
@@ -343,8 +348,7 @@ parse_ticket() {
   IFS=' ' read -ra dep_tokens <<< "$inner"
   local d
   for d in "${dep_tokens[@]}"; do
-    d="$(trim "$d")"
-    d="$(unquote "$d")"
+    trim_r "$d"; unquote_r "$REPLY"; d="$REPLY"
     [ -n "$d" ] || continue
     # every dep must be a bare ticket-number reference; anything else (a glob
     # survivor, a stray token) is malformed frontmatter.
@@ -353,8 +357,8 @@ parse_ticket() {
   done
 
   # normalize null-ish claim fields, stripping any surrounding quotes first
-  P_CBY="$(unquote "$P_CBY")"
-  P_CAT="$(unquote "$P_CAT")"
+  unquote_r "$P_CBY"; P_CBY="$REPLY"
+  unquote_r "$P_CAT"; P_CAT="$REPLY"
   case "$P_CBY" in null|"") P_CBY="" ;; esac
   case "$P_CAT" in null|"") P_CAT="" ;; esac
 
@@ -372,7 +376,7 @@ declare -A NN_STATUS NN_FILE
 BASES=()
 
 for f in "${TICKET_FILES[@]}"; do
-  base="$(basename "$f" .md)"
+  base="${f##*/}"; base="${base%.md}"
   if ! parse_ticket "$f"; then
     die "malformed frontmatter: $f"
   fi
@@ -406,6 +410,19 @@ for base in "${BASES[@]}"; do
   done
 done
 
+# sort_c_into <items...> -> SORTED, in C byte order (what `LC_ALL=C sort` gives).
+# Insertion sort in the shell: the lists are one ticket's unsatisfied deps, a
+# handful of ticket-NN tokens, so a sort fork per blocked ticket cost more.
+sort_c_into() {
+  local LC_ALL=C x i
+  SORTED=()
+  for x in "$@"; do
+    i=${#SORTED[@]}
+    while (( i > 0 )) && [[ "${SORTED[i-1]}" > "$x" ]]; do SORTED[i]="${SORTED[i-1]}"; i=$((i - 1)); done
+    SORTED[i]="$x"
+  done
+}
+
 # dep satisfied iff the matching ticket is resolved or out-of-scope
 dep_satisfied() {
   local s="${NN_STATUS[$1]:-}"
@@ -433,7 +450,7 @@ for base in "${SORTED_BASES[@]}"; do
   done
 
   claimed_by="${CBY[$base]}"
-  base_j="$(json_escape "$base")"
+  json_escape_r "$base"; base_j="$REPLY"
 
   # frontier: open AND all deps satisfied AND unclaimed
   if [ "$status" = "open" ] && [ "${#unsat[@]}" -eq 0 ] && [ -z "$claimed_by" ]; then
@@ -447,10 +464,10 @@ for base in "${SORTED_BASES[@]}"; do
   # claimed-ticket deadlock indistinguishable from healthy live work. The
   # arrays overlap by design; consumers must not treat them as a partition.
   if [ "$status" = "open" ] && [ "${#unsat[@]}" -gt 0 ]; then
-    mapfile -t unsat_sorted < <(printf '%s\n' "${unsat[@]}" | LC_ALL=C sort)
+    sort_c_into "${unsat[@]}"; unsat_sorted=("${SORTED[@]}")
     waiting=""
     for w in "${unsat_sorted[@]}"; do
-      waiting="${waiting:+$waiting, }\"$(json_escape "$w")\""
+      json_escape_r "$w"; waiting="${waiting:+$waiting, }\"$REPLY\""
     done
     blocked_items+=("{\"ticket\": \"$base_j\", \"waiting_on\": [$waiting]}")
   fi
@@ -469,7 +486,8 @@ for base in "${SORTED_BASES[@]}"; do
         die "malformed frontmatter: invalid claimed_at ($claimed_at) in $base"
       fi
     fi
-    claimed_items+=("{\"ticket\": \"$base_j\", \"by\": \"$(json_escape "$claimed_by")\", \"age_days\": $age}")
+    json_escape_r "$claimed_by"
+    claimed_items+=("{\"ticket\": \"$base_j\", \"by\": \"$REPLY\", \"age_days\": $age}")
     if [ "$age" -gt "$STALE_DAYS" ]; then
       stale_items+=("\"$base_j\"")
       warn "stale claim: $base held by $claimed_by for $age days (>$STALE_DAYS)"
