@@ -326,15 +326,42 @@ and d['maps'][0]['frontier']==['ticket-01-g'] and d['maps'][2]['frontier']==['ti
     fail "$name" "expected 3 entries with the broken one degraded: $OUT"
   else pass "$name"; fi
 
-  # b7 read-only: no root content changes, no file appears (lock/trace included)
+  # b7 read-only: no root content changes, no file appears (lock/trace included).
+  # Fresh roots no earlier case ran on (a file an earlier run left behind would
+  # already sit in the "before" hash), plus a git-tracked root whose ticket is
+  # stat-dirty but content-clean: a refreshing `git status` rewrites .git/index.
   name=read-only
-  before="$(hash_dir "$ROOT1")$(hash_dir "$ROOT4")"
-  run_case --json "$ROOT1" "$ROOT4"; r_json="$RC"; ok_nonempty=0
-  chk "len(d['maps'])==4" && ok_nonempty=1
-  run_case "$ROOT1" "$ROOT4"; r_md="$RC"
-  after="$(hash_dir "$ROOT1")$(hash_dir "$ROOT4")"
+  ROOT7="$ST_TMP/r7"
+  mk_map "$ROOT7/alpha" working "$LOOSE_BODY"
+  mk_ticket "$ROOT7/alpha" ticket-01-first open '[]'
+  mk_ticket "$ROOT7/alpha" ticket-02-second open '[ticket-01]'
+  mk_map "$ROOT7/beta" charting
+  mk_ticket "$ROOT7/beta" ticket-01-seed open '[]'
+  ROOT7G="$ST_TMP/r7g"; want_maps=2
+  if command -v git >/dev/null 2>&1; then
+    mk_map "$ROOT7G/tracked" working
+    mk_ticket "$ROOT7G/tracked" ticket-01-tracked open '[]'
+    (
+      cd "$ROOT7G"
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+      git init -q . 2>/dev/null
+      git add .
+      git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+        -c core.hooksPath=/dev/null commit -q -m fixture
+    ) >/dev/null 2>&1
+    touch -d 2026-07-14 "$ROOT7G/tracked/wayfind/ticket-01-tracked.md"
+    want_maps=3
+  else
+    mkdir -p "$ROOT7G"; printf 'skip [%s]: git unavailable, no git-tracked root\n' "$name"
+  fi
+  before="$(hash_dir "$ROOT7")$(hash_dir "$ROOT7G")"
+  run_case --json "$ROOT7" "$ROOT7G"; r_json="$RC"; ok_nonempty=0
+  chk "len(d['maps'])==$want_maps" && ok_nonempty=1
+  run_case "$ROOT7" "$ROOT7G"; r_md="$RC"
+  after="$(hash_dir "$ROOT7")$(hash_dir "$ROOT7G")"
   if [ "$r_json" -ne 0 ] || [ "$r_md" -ne 0 ] || [ "$ok_nonempty" -ne 1 ]; then fail "$name" "the runs did not produce a view ($r_json/$r_md/$ok_nonempty)"
-  elif [ "$before" != "$after" ]; then fail "$name" "a plans root was mutated"
+  elif [ "$want_maps" -eq 3 ] && [ ! -f "$ROOT7G/.git/index" ]; then fail "$name" "the git-tracked fixture has no .git/index to guard"
+  elif [ "$before" != "$after" ]; then fail "$name" "a plans root was mutated (files or .git/index)"
   else pass "$name"; fi
 
   if [ "$st_fail" -eq 0 ]; then
@@ -430,8 +457,11 @@ if NOW is None:
 
 # The siblings see the same "now" this script ages against.
 SIB_ENV = dict(os.environ, WAYFIND_NOW=NOW.isoformat())
+# GIT_OPTIONAL_LOCKS=0: `git status` must not refresh and rewrite .git/index
+# (the view writes nothing, and a refresh can collide with a live index.lock).
 GIT_ENV = {k: v for k, v in os.environ.items()
            if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+GIT_ENV["GIT_OPTIONAL_LOCKS"] = "0"
 
 
 def sibling(script, arg):

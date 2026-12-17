@@ -578,6 +578,22 @@ name=wayfind-open-items-self-test
 set +e; bash "$OPEN_ITEMS_SH" --self-test >/dev/null 2>&1; RC=$?; set -e
 [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "wayfind-open-items.sh --self-test exited $RC"
 
+# NEGATIVE CONTROLS for the b7 read-only case: each mutant copy of the scripts
+# dir must turn [read-only] red. m-fixed-file writes one fixed-name file next to
+# every aged ticket; m-optional-locks lets `git status` refresh .git/index.
+oi_mutant() { # oi_mutant <name> <filter-cmd...>: filter the script into a scripts-dir copy, run its self-test
+  local name="$1" d; shift
+  d="$(mktemp -d "$COPY_ROOT/XXXXXX")"; cp -R "$SCRIPTS_DIR/." "$d/"
+  "$@" < "$OPEN_ITEMS_SH" > "$d/wayfind-open-items.sh"
+  if cmp -s "$OPEN_ITEMS_SH" "$d/wayfind-open-items.sh"; then fail "$name" "the mutant is vacuous: the filter changed nothing"; return; fi
+  set +e; OI_OUT="$(bash "$d/wayfind-open-items.sh" --self-test 2>&1)"; RC=$?; set -e
+  if [ "$RC" -ne 0 ] && case "$OI_OUT" in *"FAIL [read-only]"*) true ;; *) false ;; esac; then pass "$name"
+  else fail "$name" "the b7 read-only case did not catch the mutant (self-test exit $RC)"; fi
+}
+oi_mutant control-open-items-read-only-fixed-file \
+  awk '{print} /^    where = \["git", "-C"/ {print "    open(os.path.join(os.path.dirname(path), \".oi-mutant\"), \"w\").close()"}'
+oi_mutant control-open-items-read-only-optional-locks grep -vF 'GIT_ENV["GIT_OPTIONAL_LOCKS"]'
+
 # The view REUSES the two sibling scripts; re-parsing ticket frontmatter here
 # would fork their contract. Any of these tokens in the source is a re-parse.
 name=open-items-no-reparse
