@@ -311,6 +311,7 @@ range_no_prior_link() {  # b2(i): C1 never linked
 range_non_ancestor() {  # b2(ii): linked side-branch S, unlinked main-line M, C2 on M
     local TRANSITION="$1" s c2
     fresh; range_wp
+    git -C "$CR" ls-tree -r --name-only merge-miss -- src/del.sh | grep -q . || { echo "      - range-non-ancestor: fixture broken, merge-miss does not hold del.sh"; return 1; }
     git -C "$CR" checkout -q -b side-del merge-miss
     echo s1 >"$CR/src/a.sh"; rm "$CR/src/del.sh"; s="$(code_commit "side: delete del.sh")"
     git -C "$CR" checkout -q main
@@ -359,6 +360,20 @@ else
     if grep -qF -- "- range-after-delete:" <<<"$MUT_OUT"; then ok "m-holds-commit-only: range-after-delete red"; else bad "m-holds-commit-only: range-after-delete stayed green"; fi
     for c in range-no-prior-link range-non-ancestor range-unreadable-trace; do
         if grep -qF -- "- $c:" <<<"$MUT_OUT"; then bad "m-holds-commit-only: $c went red"; grep -F -- "- $c:" <<<"$MUT_OUT"; else ok "m-holds-commit-only: $c green"; fi
+    done
+fi
+
+echo "── mutant arm m-range-no-ancestry: the ancestry filter of _range_base removed"
+MUT2="$T/mut2"; mkdir -p "$MUT2"
+cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$MUT2/"
+sed '/merge-base --is-ancestor "\$c"/d' "$TRANSITION" >"$MUT2/scripts/goalforge-transition.sh"
+if cmp -s "$TRANSITION" "$MUT2/scripts/goalforge-transition.sh"; then
+    bad "m-range-no-ancestry: not a mutant (sed matched nothing)"
+else
+    MUT2_OUT="$(range_all "$MUT2/scripts/goalforge-transition.sh" 2>&1)"; N=$((N+10))
+    if grep -qF -- "- range-non-ancestor:" <<<"$MUT2_OUT"; then ok "m-range-no-ancestry: range-non-ancestor red"; else bad "m-range-no-ancestry: range-non-ancestor stayed green"; fi
+    for c in range-after-delete range-no-prior-link range-unreadable-trace; do
+        if grep -qF -- "- $c:" <<<"$MUT2_OUT"; then bad "m-range-no-ancestry: $c went red"; grep -F -- "- $c:" <<<"$MUT2_OUT"; else ok "m-range-no-ancestry: $c green"; fi
     done
 fi
 
