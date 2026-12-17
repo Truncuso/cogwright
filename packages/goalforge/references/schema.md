@@ -187,6 +187,7 @@ sources: [SRC-01]
 
 `status:` is the single source of truth for feature lifecycle. It lives here
 in frontmatter. No folder move is ever required or meaningful.
+The feature `overview.md` is the only status carrier; `spec.md` has no `status:` field.
 
 ---
 

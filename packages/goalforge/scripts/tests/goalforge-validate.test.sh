@@ -691,6 +691,46 @@ if [ ! -e "$OWE_TOP/src/a.sh" ]; then PRE4=0; else PRE4=1; fi
 OUT="$(cd "$OWE" && bash "$VALIDATE" --show "$OWN/feat" 2>&1)"; RC=$?
 if [ "$PRE" -eq 0 ] && [ "$PRE4" -eq 0 ] && [ "$RC" -eq 0 ] && ! grep -qF 'owned_files are repo-root relative' <<<"$OUT"; then ok "owned-files-plans-outside-git-silent"; else bad "owned-files-plans-outside-git-silent (pre=$PRE pre4=$PRE4 rc=$RC)"; echo "$OUT" | sed 's/^/        /'; fi
 
+# ══ wp-04 b1: spec.md carries no status — validate WARNs (never errors) on a
+#    leftover `status:` in spec.md frontmatter. Every WARN assertion runs with
+#    --show; the WARN must not change the exit code. ═══════════════════════════
+SS_MSG='the feature overview.md is the only status carrier'
+mkspec() { # $1=plans-root $2=feature $3=extra frontmatter line ('' = none)
+    cat > "$1/$2/spec.md" <<EOF
+---
+name: $2-spec
+title: $2 — spec
+${3:+$3
+}created: 2026-12-17
+feature: $2
+---
+
+# $2 spec
+EOF
+}
+nss() { grep '^WARN' <<<"$1" | grep -F 'spec.md' | grep -cF "$SS_MSG"; }
+SSW="$ROOT/spec-status-warn"; mkfeature "$SSW" f; mkspec "$SSW" f 'status: draft'
+OUT="$(bash "$VALIDATE" --show --feature f "$SSW" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nss "$OUT")" -eq 1 ]; then
+    ok "spec-status-warn"
+else
+    bad "spec-status-warn (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+OUT="$(bash "$VALIDATE" --show --strict --feature f "$SSW" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nss "$OUT")" -eq 1 ]; then
+    ok "spec-status-warn-strict-exit-0"
+else
+    bad "spec-status-warn-strict-exit-0 (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+SSA="$ROOT/spec-status-absent"; mkfeature "$SSA" f; mkspec "$SSA" f ''
+OUT="$(bash "$VALIDATE" --show --feature f "$SSA" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nss "$OUT")" -eq 0 ] && grep -qF '2 plan file(s) validated' <<<"$OUT" \
+   && ! grep -q '^status:' "$SSA/f/spec.md" && grep -q '^feature: f$' "$SSA/f/spec.md"; then
+    ok "spec-status-absent"
+else
+    bad "spec-status-absent (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

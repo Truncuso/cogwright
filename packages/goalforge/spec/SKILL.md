@@ -160,7 +160,7 @@ approval.
   ```yaml
   name: <feature>-spec
   title: <human title> — spec
-  status: spec
+  # no status: line — the feature overview.md is the only status carrier
   created: <today YYYY-MM-DD>
   updated: <today YYYY-MM-DD>
   feature: <feature>
@@ -237,7 +237,7 @@ and re-present the gate as `[yes/no/revise]` — never stall, never advance.
 
 This gate enforces the `spec → ready` human-gated transition for the feature
 (`references/state-machine.md` §Feature policy; goalforge-spec advances
-overview.md, not spec.md's own `status: spec`).
+overview.md, the only status carrier; spec.md has no status field).
 
 ### Step 4 — Ratify (the `yes` branch, attended only)
 
@@ -266,7 +266,7 @@ It sets `status: ready`. Then add the spec link to the Links section of
 
 ```
 Updated: <PLANS_ROOT>/<feature>/overview.md  (status: spec → ready)
-Created: <PLANS_ROOT>/<feature>/spec.md      (status: spec; first spec)
+Created: <PLANS_ROOT>/<feature>/spec.md      (first spec; no status field)
 Applied: respec/<YYYY-MM-DD>-<slug>/         (revision; apply report lists superseded and reharden WPs)
 Next: run goalforge-decompose (first spec) or goalforge-harden on the reharden WPs (revision).
 ```
@@ -330,7 +330,7 @@ Templates at `${CLAUDE_PLUGIN_ROOT}/references/templates/`. Stamped files carry:
 
 ## Gotchas
 
-- The human-gated transition protected here is `overview.md` advancing from `spec` to `ready` (the ratification, per this skill's Step 3 gate + Outputs table) — it NEVER happens without explicit approval: not on re-run, not if `spec.md` already exists, not via any flag. A second pass over an approved spec is legal only as a respec proposal the human ratifies and `goalforge-respec-apply.sh` reconciles; an unratified or unreconciled second pass (a hand edit of `spec.md`, a `RATIFIED` written without a `yes`, an apply skipped) is forbidden. (`spec.md` carries its own `status: spec`; don't conflate the two.) Bypassing the gate violates the SDD state-machine contract.
+- The human-gated transition protected here is `overview.md` advancing from `spec` to `ready` (the ratification, per this skill's Step 3 gate + Outputs table) — it NEVER happens without explicit approval: not on re-run, not if `spec.md` already exists, not via any flag. A second pass over an approved spec is legal only as a respec proposal the human ratifies and `goalforge-respec-apply.sh` reconciles; an unratified or unreconciled second pass (a hand edit of `spec.md`, a `RATIFIED` written without a `yes`, an apply skipped) is forbidden. (`spec.md` has no status field; `overview.md` is the only status carrier.) Bypassing the gate violates the SDD state-machine contract.
 - The goal block (`task_type`, `goal.outcome`, `goal.verification`, etc.) is authored in `spec.md` frontmatter, NOT in `overview.md` — writing goal block fields to `overview.md` is incorrect and those values will be ignored by `goalforge-harden` and `goalforge-execute`.
 - If `spec.md` already exists at `draft`, the skill must ask the user whether to overwrite or merge — silently overwriting discards prior design decisions. An approved spec is never overwritten: it is revised through a respec proposal, which supersedes affected verified WPs in place instead of deleting their evidence.
 - Goal facets left partially specified must have a corresponding entry in `## Open Questions`; an empty facet with no open question entry will not be detected here but will be surfaced (and grilled) by `goalforge-harden` — this is expected behavior, but it delays the chain unnecessarily if the spec author forgot to record the question.
