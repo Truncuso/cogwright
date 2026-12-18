@@ -624,17 +624,25 @@ ROW_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ROW_HSHA=""
 ROW_COMMIT=""
 if git -C "$SKILL_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  ROW_HSHA="$(git -C "$SKILL_DIR" ls-files -s -- evals/ 2>/dev/null \
+  ROW_LSF="$(git -C "$SKILL_DIR" ls-files -s -- evals/ 2>/dev/null)"
+  ROW_HSHA="$(printf '%s' "$ROW_LSF" \
     | awk -F'\t' '{ split($1, a, " "); if (a[3] == "0") print "packages/goalforge/" substr($0, index($0, "\t") + 1), a[2] }' \
     | LC_ALL=C sort | sha256sum | cut -c1-12)"
-  ROW_COMMIT="$(git -C "$SKILL_DIR" rev-parse --verify -q HEAD 2>/dev/null || true)"
+  # An enclosing repo that tracks no evals/ file yields the emitter's "no tracked
+  # harness files" constant (e3b0c44298fc), and its HEAD says nothing about this
+  # harness, so commit_sha stays "".
+  [ -n "$ROW_LSF" ] && ROW_COMMIT="$(git -C "$SKILL_DIR" rev-parse --verify -q HEAD 2>/dev/null || true)"
 fi
 
 # Forward before the row prints; the emitter's output goes to stderr so its
 # RATCHET-RAISE line cannot land after the row, and its exit code is ignored.
+# A hung emitter is cut off after 30 s (when timeout(1) exists) so a reporting
+# side channel can never block the eval run.
 if [ -n "$EMIT_BIN" ] && [ -f "$EMIT_BIN" ] && [ -x "$EMIT_BIN" ]; then
-  "$EMIT_BIN" --skill packages/goalforge --pass-rate "$ROW_RATE" --harness-sha "$ROW_HSHA" \
-    --skill-name goalforge --commit-sha "$ROW_COMMIT" >&2 2>&1 || true
+  ROW_TMO=()
+  command -v timeout >/dev/null 2>&1 && ROW_TMO=(timeout 30)
+  ${ROW_TMO[@]+"${ROW_TMO[@]}"} "$EMIT_BIN" --skill packages/goalforge --pass-rate "$ROW_RATE" \
+    --harness-sha "$ROW_HSHA" --skill-name goalforge --commit-sha "$ROW_COMMIT" >&2 2>&1 || true
 fi
 
 printf '{"skill":"packages/goalforge","skill_name":"goalforge","last_pass_rate":%s,"harness_sha":"%s","ts":"%s","commit_sha":"%s"}\n' \
