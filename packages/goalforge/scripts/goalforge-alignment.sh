@@ -16,8 +16,10 @@
 #   * widening: room.covers holds a value the newest previous alignment.approved
 #     row did not cover, and the reply does not quote that value verbatim. With no
 #     previous row nothing counts as a widening.
-#   * missing/unparseable alignment.md, empty reply, unreadable trace log, or the
-#     emitter rejecting the row.
+#   * an alignment.md the validator rejects (goalforge_validate_alignment.check_alignment,
+#     the same C1 checks goalforge-validate.sh runs): an invalid file is never approved.
+#   * missing/unparseable alignment.md, empty reply, unreadable trace log, a widening
+#     that cannot be computed, or the emitter rejecting the row.
 # Trust model (spec Design §Room rule): nothing here proves a human typed the reply.
 #
 # session comes from goalforge-attribution.sh --json (.session), "unknown" on degrade.
@@ -55,10 +57,14 @@ done
 ALIGN="$FEATURE_DIR/alignment.md"
 [[ -f "$ALIGN" ]] || refuse "no alignment.md in $FEATURE_DIR"
 
-# alignment.md frontmatter -> {feature, alignment_version, covers}
-META="$(python3 - "$ALIGN" <<'PY'
+# alignment.md frontmatter -> C1 checks -> {feature, alignment_version, covers}
+META="$(python3 - "$ALIGN" "$SD" <<'PY'
 import json, sys
 import yaml
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from goalforge_validate_alignment import check_alignment
 
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 if not lines or lines[0].strip() != "---":
@@ -72,19 +78,15 @@ except yaml.YAMLError as exc:
     sys.exit(f"alignment.md frontmatter is not valid YAML: {exc}")
 if not isinstance(fm, dict):
     sys.exit("alignment.md frontmatter is not a mapping")
-room = fm.get("room")
-covers = room.get("covers") if isinstance(room, dict) else None
-version = fm.get("alignment_version")
-feature = fm.get("feature")
-if not (isinstance(covers, list) and all(isinstance(c, str) for c in covers)):
-    sys.exit("room.covers must be a list of strings")
-if not (isinstance(version, int) and not isinstance(version, bool) and version >= 1):
-    sys.exit("alignment_version must be an integer >= 1")
-if not (isinstance(feature, str) and feature.strip()):
-    sys.exit("feature must be a non-empty string")
-print(json.dumps({"feature": feature, "alignment_version": version, "covers": covers}))
+findings = check_alignment(fm)
+for msg, _ in findings:
+    print(f"alignment.md: {msg}", file=sys.stderr)
+if findings:
+    sys.exit(1)
+print(json.dumps({"feature": fm["feature"], "alignment_version": fm["alignment_version"],
+                  "covers": fm["room"]["covers"]}))
 PY
-)" || refuse "alignment.md is not approvable: run goalforge-validate.sh on it"
+)" || refuse "alignment.md is not approvable (see the lines above)"
 
 COVERS="$(jq -c '.covers' <<<"$META")"
 
@@ -99,9 +101,11 @@ PREV_ROWS="$(rows "$APPROVED")" || refuse "cannot read $LOG"
 [[ -n "$PREV_ROWS" ]] || refuse "cannot read $LOG"
 BEFORE="$(jq 'length' <<<"$PREV_ROWS")"
 
-# widening = room.covers values the newest previous approval did not cover
+# widening = room.covers values the newest previous approval did not cover;
+# a previous row without covers counts every value as a widening (fail closed)
 ADDED="$(jq -r --argjson now "$COVERS" \
-    'if length == 0 then empty else ($now - (last.covers))[] end' <<<"$PREV_ROWS")"
+    'if length == 0 then empty else ($now - (last.covers // []))[] end' <<<"$PREV_ROWS")" \
+    || refuse "cannot compute the widening against the previous approval"
 while IFS= read -r value; do
     [[ -n "$value" ]] || continue
     [[ "$REPLY" == *"$value"* ]] || refuse "widening not quoted: room.covers gains '$value' but the reply does not quote it"

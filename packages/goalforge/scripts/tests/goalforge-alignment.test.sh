@@ -64,6 +64,23 @@ cp "$FX/covers-empty/feature-x/alignment.md" "$FD/alignment.md"
 approve "$FD" yes >/dev/null 2>&1; RC=$?
 check "b3: narrowing covers exits 0" test "$RC" -eq 0
 
+# ── an alignment.md the validator rejects is never approved (gate B, 2026-12-19) ─
+for c in approved-by bad-work-mode; do
+    FD="$(stage "$c" "inv-$c")"; LOG="$FD/trace-events.jsonl"
+    approve "$FD" yes >/dev/null 2>"$T/err"; RC=$?
+    check "invalid ($c): exit 2" test "$RC" -eq 2
+    check "invalid ($c): stderr names the C1 finding" grep -q '^alignment.md: ' "$T/err"
+    check "invalid ($c): no row written" test "$(rows "$LOG" "$AP")" -eq 0
+done
+
+# ── a previous approval without covers counts every value as a widening ─────
+FD="$(stage valid nocovers)"; LOG="$FD/trace-events.jsonl"
+printf '%s\n' '{"seq":0,"ts":"2026-12-19T00:00:00Z","type":"alignment.approved","schema_version":2,"feature":"feature-x","sha256":"0000000000000000000000000000000000000000000000000000000000000000","alignment_version":1,"reply":"yes","session":"s"}' >"$LOG"
+approve "$FD" yes >/dev/null 2>"$T/err"; RC=$?
+check "no-covers baseline: unquoted reply exits 2" test "$RC" -eq 2
+check "no-covers baseline: stderr says 'widening not quoted'" grep -q 'widening not quoted' "$T/err"
+check "no-covers baseline: no row added" test "$(rows "$LOG" "$AP")" -eq 1
+
 # ── usage and input refusals leave the log alone ─────────────────────────────
 FD="$(stage valid refusals)"; LOG="$FD/trace-events.jsonl"
 approve "$FD" "   " >/dev/null 2>&1; check "blank reply exits 2" test $? -eq 2
