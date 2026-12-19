@@ -535,6 +535,10 @@
     },
     {
       "from": "skills/spec/SKILL.md",
+      "path": "references/templates/alignment.md"
+    },
+    {
+      "from": "skills/spec/SKILL.md",
       "path": "scripts/goalforge-respec-apply.sh"
     },
     {

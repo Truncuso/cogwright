@@ -165,6 +165,24 @@ def come_back_ids() -> set[str]:
 _approved_cache: dict[str, bool] = {}
 
 
+def newest_approved_sha(feature_dir: Path) -> str | None:
+    """sha256 of the newest alignment.approved row in the feature's trace log;
+    None when the log is unreadable or holds no such row."""
+    try:
+        log_lines = (feature_dir / 'trace-events.jsonl').read_text(encoding='utf-8').split('\n')
+    except OSError:
+        return None
+    newest = None
+    for line in log_lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get('type') == 'alignment.approved':
+            newest = row.get('sha256')
+    return newest
+
+
 def alignment_approved(feature_dir: Path) -> bool:
     """Approved alignment: alignment.md exists and its sha256 equals the newest
     alignment.approved row of the feature's trace log."""
@@ -174,19 +192,7 @@ def alignment_approved(feature_dir: Path) -> bool:
         align = feature_dir / 'alignment.md'
         if align.is_file():
             sha = hashlib.sha256(align.read_bytes()).hexdigest()
-            newest = None
-            try:
-                log_lines = (feature_dir / 'trace-events.jsonl').read_text(encoding='utf-8').split('\n')
-            except OSError:
-                log_lines = []
-            for line in log_lines:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict) and row.get('type') == 'alignment.approved':
-                    newest = row.get('sha256')
-            approved = newest == sha
+            approved = newest_approved_sha(feature_dir) == sha
         _approved_cache[key] = approved
     return _approved_cache[key]
 
