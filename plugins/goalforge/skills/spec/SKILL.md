@@ -13,9 +13,10 @@ and ratifies it with the human. spec → ready is the single human-gated spec-ap
 for a first spec and a revision alike: the stage proposes, the human ratifies,
 and the skill halts and asks for explicit approval before taking that edge.
 
-- **First spec** (feature at `draft`): the design pass writes `spec.md` as the
-  proposal and takes `draft -> spec` (ungated). The Step 3 `yes` takes
-  `spec -> ready --mode human`.
+- **First spec** (feature at `draft`): an attended alignment session (Step 2a)
+  and the design pass write `alignment.md` and `spec.md` as the proposal and
+  take `draft -> spec` (ungated). The one Step 3 `yes` first approves the
+  alignment, then takes `spec -> ready --mode human`.
 - **Revision** (feature at `spec`, entered through a respec edge
   `ready|active|executing|completed -> spec` with `--reason "<learning>"`):
   the stage writes only the proposal dir `respec/<YYYY-MM-DD>-<slug>/`
@@ -44,6 +45,12 @@ verbatim approval prompt to a handoff and stop (the run resumes at feature
 `spec` when a human approves, or on the next `goalforge-run`); the parked prompt
 is the gate block with the `grill` token stripped. A first spec may still take
 the ungated `draft -> spec` proposal edge. Accepting a spec is a human commitment.
+Here the alignment-session step asks nothing: no interview, no AskUserQuestion, so
+the step is not an exception to that rule. It writes `alignment.md` as a proposal
+with the human fields (work mode, room, budget level, delivery, Why, What good
+looks like) listed in `## Notes` as awaiting the human at the gate. In this mode
+it never runs `goalforge-alignment.sh approve` (the script refuses under
+`unattended` anyway), so the parked feature stays at `spec`.
 Spec *content* quality checks (personas/architect/judge) are evidence-decidable and
 still run. See `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`. Unset
 (`interactive`) behaviour is unchanged.
@@ -61,6 +68,7 @@ still run. See `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`. Unset
 | File | Template | Written | Feature status after |
 |---|---|---|---|
 | `<PLANS_ROOT>/<feature>/spec.md` (first spec) | `feature-spec.md` | at `draft -> spec`, as the proposal | `spec` |
+| `<PLANS_ROOT>/<feature>/alignment.md` (first spec, or a respec with an existing one) | `alignment.md` | Step 2a, as the proposal; approved by the Step 5 `approve` call | unchanged |
 | `<PLANS_ROOT>/<feature>/respec/<YYYY-MM-DD>-<slug>/proposed-spec.md` + `diff.json` (revision) | — | at feature `spec`, as the proposal | `spec` |
 | `<PLANS_ROOT>/<feature>/respec/<YYYY-MM-DD>-<slug>/RATIFIED` (revision) | — | Step 3 `yes`, attended only | `spec` |
 | `<PLANS_ROOT>/<feature>/overview.md` | — (status via `goalforge-transition.sh`) | Step 3 `yes` | `ready` |
@@ -107,6 +115,39 @@ settle (criterion: `${CLAUDE_PLUGIN_ROOT}/references/fidelity.md`) — spike it 
 unblock the section instead of writing the section around the gap; the findings
 feed the spec text and any ADR candidates. Most blockers do not qualify and stay
 in `## Open Questions` for `goalforge-harden` — this is guidance, not a step.
+
+### Step 2a — Alignment session
+
+Capture and spec are one attended session, not two. On a first spec, and on a
+respec of a feature that already has `alignment.md`, hold the conversation
+below with the human and write `<PLANS_ROOT>/<feature>/alignment.md` from
+`${CLAUDE_PLUGIN_ROOT}/references/templates/alignment.md`. A respec of a feature
+without `alignment.md` skips this step and keeps today's path.
+
+- **The human decides:** `work_mode`, `room.covers`, `budget.level`,
+  `delivery`, and the `## Why` and `## What good looks like` sections.
+  Ask in plain words, in the human's own terms, and write their answers down as
+  given.
+- **You write:** `budget.estimate` and `budget.pace`, proposed from the
+  design pass. The human sees them at the gate and may change them.
+
+Run the validator during the design pass and fix what it reports:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-validate.sh" --feature <feature> --show <PLANS_ROOT>
+```
+
+If the capture intake was vague, its grill (`preset: capture-intake`) is folded
+into this session: ask those questions here, in the same conversation.
+
+**Which questioner runs.** Probe the session skill listing first. If the
+`interview` skill is absent, ask the same questions one at a time with
+`AskUserQuestion` (the degrade in `relations.yaml`). If it is present, delegate
+with the literal `preset: alignment`. When the interview front door halts on an
+unknown preset and reports the available presets, re-invoke it in the same turn
+with `preset: spec-grill`, without asking the human, and say so in one line.
+No fallback advances status: the feature stays at `draft` or `spec` until
+the Step 3 gate.
 
 ### Step 2b — Author the feature goal block
 
@@ -181,14 +222,21 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stage-report.sh" spec <feature> \
 ```
 
 The report's `changed[]` carries the goal block first — it is the contract the
-rest of the spec serves — then Design, Interface Contract and Non-Goals (for a
-revision: the `diff.json` buckets, `changed` and `dropped` keys first); its
+rest of the spec serves — then the alignment terms (work mode, room, budget,
+delivery) when `alignment.md` exists, then Design, Interface Contract and
+Non-Goals (for a revision: the `diff.json` buckets, `changed` and `dropped`
+keys first); its
 `issues[]` carry the Open Questions, one per bullet, each with its `ref`; and
 its `next_gate.ask` is verbatim:
 
 ```text
 Ratify this spec proposal and advance status (spec → ready)? [yes/no/revise/grill]  (grill omitted when SDD_AUTONOMY=unattended or the interview skill is unresolvable)
 ```
+
+When a re-alignment's `room.covers` gains a value over the newest
+`alignment.approved` row in `trace-events.jsonl`, the gate ask names each added
+value and requires the reply to quote it. `goalforge-alignment.sh approve`
+refuses a reply that does not.
 
 If any goal facet is vague or unset (and not a deliberate open question), refine
 it in Step 2b before re-presenting rather than asking the user to ratify an
@@ -247,14 +295,26 @@ overview.md, the only status carrier; spec.md has no status field).
 
 ### Step 5 — Advance `overview.md` status
 
-Take the gate edge through the single status writer:
+Take the gate edge through the single status writer. Read the human's reply
+into a variable through a single-quoted heredoc, so the text reaches both calls
+unchanged. Run `goalforge-alignment.sh approve` first; the transition runs only
+when it exits 0:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
-  --from spec --mode human --reason "spec ratified: <verbatim reply>"
+REPLY="$(cat <<'REPLY_EOF'
+<verbatim reply>
+REPLY_EOF
+)"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY" \
+  && bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
+       --from spec --mode human --reason "spec ratified: $REPLY"
 ```
 
-It sets `status: ready`. Then add the spec link to the Links section of
+A non-zero exit from `approve` is a refusal: report it and stop at `spec`;
+the feature does not advance. Run `approve` only on a first spec or when
+`<feature>/alignment.md` exists. A respec of a feature without `alignment.md`
+keeps today's path: use the transition call alone, with `--reason "spec ratified:
+<verbatim reply>"`. The transition sets `status: ready`. Then add the spec link to the Links section of
 `overview.md` if not already present. Do not modify any other frontmatter fields.
 
 ### Step 6 — Outputs written
@@ -291,6 +351,7 @@ change the human gate or any status transition):
 
 - **Never** take `spec -> ready` or write `RATIFIED` without explicit human
   approval (Step 3 gate).
+- **Never** run `goalforge-alignment.sh approve` without the human's `yes`, and never take `spec -> ready` after a non-zero `approve`.
 - **Never** create WP folders or task files — those belong to `goalforge-decompose`.
 - **Never** modify `todo.md` or edit any WP file by hand — a revision's WP
   effects come only from `goalforge-respec-apply.sh`.
