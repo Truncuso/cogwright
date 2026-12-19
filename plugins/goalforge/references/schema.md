@@ -246,6 +246,12 @@ human_required: null              # null, or "<reason>" naming why a human must
                                   # judgment call) — see spec.md Interface
                                   # Contract §C7. A set human_required: is never
                                   # auto-advanced by the signal-scoped rule.
+                                  # Under an approved alignment's room only a
+                                  # come-back id holds the gate — see
+                                  # "human_required under room" below.
+review: requested                 # optional; absent normally. Asks harden G3 for
+                                  # one reviewer on this WP whatever its severity
+                                  # and register — see "review: requested" below.
 plan: <feature>                   # parent feature slug
 tags: [tag1, tag2]
 relationships:
@@ -387,7 +393,9 @@ writer:** `goalforge-transition.sh` (never hand-edit). Each row:
   "reason": "<short why — the decision rationale>", "override": <bool>,
   "commit": "<full 40-char sha>",
   // ── attribution stamp (auto-filled by goalforge-attribution.sh; degrade → "unknown") ──
-  "mode": "human" | "auto",          // human-gated edge vs autonomous engine
+  "mode": "human" | "auto" | "room", // human-gated edge vs autonomous engine; "room" = hardened -> ready under the approved alignment's room (C3)
+  "room_ref": "alignment.md@<sha256 first 12>",  // only on a "room" row: the approval the advance relied on
+  "ready_commit": "<code-repo HEAD sha>",         // optional, every -> ready row (any mode) when --code-root resolves; read by review-depth signal 1
   "actor": "human:<git user.name>" | "<skill|auto>",
   "session": "<CLAUDE_CODE_SESSION_ID>",
   "model": "<opus|sonnet|deepseek-v4-pro|…>",
@@ -401,6 +409,90 @@ autonomous-run counterpart to a human approver. Alternatives/why are
 **referenced** (`decision_ref` → ADR `Considered Options` / `findings.md`),
 never duplicated into the row. Readers/validators **tolerate older rows** that
 predate the stamp (additive fields; missing = un-stamped, not invalid).
+`room_ref` and `ready_commit` are additive in the same way; `goalforge-transition.sh` writes them once `--mode room` and `--code-root` land (feature goalforge-working-agreement, spec C2/C3).
+
+---
+
+## Alignment record — `<feature>/alignment.md`
+
+The human-side terms of a feature, written in the alignment session from the
+human's answers (goalforge-working-agreement spec C1). Optional: a feature without
+`alignment.md` behaves exactly as before. The shipped template is
+`references/templates/alignment.md`; `goalforge-validate.sh` checks every field
+and enum below (ERROR on a missing field, an unknown enum value, or any top-level
+key outside this set).
+
+```yaml
+---
+type: alignment
+alignment_version: 1            # record version of this contract; integer >= 1
+feature: <feature>
+created: YYYY-MM-DD
+work_mode: build                # build | solve | explore | taste
+room:
+  covers: [hardened->ready]     # enum, today one value; [] = no room
+budget:
+  level: normal                 # quick | normal | thorough | open | exact
+  estimate: {elapsed: PT6H, tokens: null}   # ISO-8601 duration; tokens int or null
+  pace: finish-fast             # finish-fast | use-available
+metric: null                    # solve mode: {command: "<cmd>", target: "<op value>"}
+delivery: [decided-alone, evidence-for-done]   # what the human receives at done
+---
+```
+
+Body sections: `## Why`, `## What good looks like`, `## Notes`. Goal, constraints and
+boundaries live in `spec.md` and are not copied. The template's first body line is
+the marker `<!-- Template: alignment v4 (frontmatter-first, flat layout) -->`.
+
+**No approval fields.** The file carries none (an `approved_by`, `approved_at` or
+similar key is a validator ERROR): approval lives only in the `alignment.approved`
+trace row, so the hash is not circular and a draft cannot look approved.
+
+### Approval row — `alignment.approved`
+
+Written by `goalforge-alignment.sh approve <feature-dir> --reply "<verbatim reply>"`
+through `goalforge-trace-emit` into `<feature>/trace-events.jsonl` (row schema:
+`references/trace-events.md`):
+
+| Field | Semantics |
+|---|---|
+| `feature` | The `feature:` of alignment.md. |
+| `sha256` | 64-hex sha256 of alignment.md at approval. |
+| `alignment_version` | The file's `alignment_version`. |
+| `covers` | The file's `room.covers` at approval. |
+| `reply` | The human's reply, verbatim. |
+| `session` | Origin session id (`unknown` on degrade). |
+
+- A later row supersedes the earlier one (re-alignment); the newest row is the one checked.
+- **Approved alignment** (the validator's and the room gate's predicate): `alignment.md`
+  exists and its sha256 equals the newest `alignment.approved` row. An edit after
+  approval makes it unapproved until approved again.
+- The script refuses (exit 2, no row) under `SDD_AUTONOMY=unattended`, and a
+  `room.covers` that gains a value the previous row did not cover unless the reply
+  quotes that value verbatim ("widening not quoted"); with no previous row nothing is
+  a widening. It never writes the transition ledger: the status ledger keeps its
+  single writer. No check proves a human typed the reply (same trust as `--mode human`).
+
+### `human_required` under room
+
+Under an approved alignment's room, a WP's `human_required` holds the
+`hardened -> ready` gate only when its value is one of the seven come-back ids
+(`boundary`, `goal-change`, `stuck`, `done`, `hard-to-reverse`, `taste`,
+`new-dependency`). The ids are the `come_back.raised.kind` enum in
+`references/trace-events.md`, the single source until a dedicated come-backs
+reference lists the same ids. A value naming none does not hold under room;
+`goalforge-validate.sh` WARNs `human_required names no come-back: ignored under
+room` for such a WP, only in a feature with an approved alignment. Without room the
+existing rule is unchanged: a set `human_required` is never auto-advanced.
+
+### `goal.verification.protected_checks` and `review: requested`
+
+- `goal.verification.protected_checks` (optional list of code-repo-relative paths):
+  the check files (tests, fixtures, the verification command's scripts) the builder
+  must not modify. The review-depth script reads it: a diff touching one sets the
+  `protected_checks` signal to `touched`, a WP without the list reads `absent`.
+- `review: requested` (optional WP frontmatter key): asks harden G3 to run one
+  reviewer on this WP whatever its severity and register. Absent is the normal case.
 
 ---
 
@@ -422,6 +514,7 @@ goal:
     strategy: deterministic | judge | human
     command: "<the exact reproducible command — command-only, no prose>"
     check: "<schema-5 string alias of command; under strategy: judge (any schema_version), the mapping {artifact, rubric, block_on}>"
+    protected_checks: [<code-repo-relative paths>]   # optional; check files the builder must not touch
     behaviors:                  # optional; the b1..bN oracle rows checklist
       - id: b1                  #   items reference in their `[b1,b2]` tags
         given: "<precondition>"

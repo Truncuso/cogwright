@@ -243,6 +243,10 @@
     },
     {
       "from": "references/schema.md",
+      "path": "references/templates/alignment.md"
+    },
+    {
+      "from": "references/schema.md",
       "path": "references/templates/reharden-evidence.md"
     },
     {
