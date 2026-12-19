@@ -23,7 +23,7 @@ DONE="$SD/../goalforge-done-report.sh"
 REPO="$(cd "$SD/../../../.." && pwd)"
 SCHEMA="packages/goalforge/references/schema/stage-report.schema.json"
 
-FD="$(stage done)"
+FD="$(stage 'done')"
 "$DEC" record --feature-dir "$FD" --wp wp-01 --kind choice --what "use jq for parsing" --why "already a dependency" --reversible yes
 "$DEC" record --feature-dir "$FD" --wp wp-02 --kind assumption --what "trace is append-only" --why "emitter contract" --reversible no
 "$DEC" record --feature-dir "$FD" --kind scope --what "no done stage enum" --why "schema stays fixed" --reversible yes
