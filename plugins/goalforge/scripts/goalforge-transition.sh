@@ -782,6 +782,17 @@ transition() {
         fi
     fi
 
+    # ── ready_commit (spec C2): every -> ready row records the code root's HEAD
+    # when --code-root names a git work tree; anything else refuses here.
+    local READY_COMMIT=""
+    if [[ "$TO" == "ready" && -n "$CODE_ROOT_ARG" ]]; then
+        [[ "$(git -C "$CODE_ROOT_ARG" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] \
+            && READY_COMMIT="$(git -C "$CODE_ROOT_ARG" rev-parse HEAD 2>/dev/null)" || READY_COMMIT=""
+        if [[ ! "$READY_COMMIT" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo "ERROR: ready refused: --code-root $CODE_ROOT_ARG is not a git work tree with a HEAD commit" >&2; return 2
+        fi
+    fi
+
     # ── →ready findings.md backstop — WP-only ────────────────────────────────
     # goalforge-harden creates findings.md only on the interview-resolution path;
     # a clean WP with ZERO open questions skipped it entirely, and goalforge-verify
@@ -805,17 +816,6 @@ transition() {
         fi
         printf '\n<!-- auto-created by goalforge-transition.sh at %s->ready: WP hardened with zero recorded resolutions -->\n' "$FROM" >> "$WP_DIR/findings.md"
         echo "note: findings.md was missing — created from template (harden recorded no resolutions)" >&2
-    fi
-
-    # ── ready_commit (spec C2): every -> ready row records the code root's HEAD
-    # when --code-root names a git work tree; anything else refuses here.
-    local READY_COMMIT=""
-    if [[ "$TO" == "ready" && -n "$CODE_ROOT_ARG" ]]; then
-        READY_COMMIT="$(git -C "$CODE_ROOT_ARG" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-            && git -C "$CODE_ROOT_ARG" rev-parse HEAD 2>/dev/null)" || READY_COMMIT=""
-        if [[ ! "$READY_COMMIT" =~ ^[0-9a-f]{40,64}$ ]]; then
-            echo "ERROR: ready refused: --code-root $CODE_ROOT_ARG is not a git work tree with a HEAD commit" >&2; return 2
-        fi
     fi
 
     local LOCKFILE="$FEATURE_DIR/.sdd-transitions.lock"

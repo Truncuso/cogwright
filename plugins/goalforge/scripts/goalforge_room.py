@@ -5,9 +5,12 @@ A WP passes hardened -> ready under room only when the feature's alignment.md is
 approved (newest alignment.approved sha256 equals the file's), its room.covers
 holds hardened->ready, and the WP is outside the exclusions: on register
 production (absent or any value other than spike reads as production) a
-severity other than LOW or MEDIUM; task_type migration; a human_required that
-names a come-back id (or any human_required when the come-back ids cannot be
-read: fail closed). A human_required that names no come-back is ignored here.
+severity other than LOW or MEDIUM; task_type migration; a human_required whose
+whole value or leading token (split on ':' or whitespace) is a come-back id,
+case-insensitively, (or any human_required when the come-back ids cannot be
+read: fail closed). A human_required that names no come-back is ignored
+here. A non-string task_type, severity, register or human_required is
+unreadable input and refuses.
 
 room_refusal() is pure: it returns the refusal text, prefixed 'room refused: ',
 or None. The CLI prints room_ref (alignment.md@<sha12>) on a pass (exit 0) and
@@ -23,6 +26,7 @@ from pathlib import Path
 
 import yaml
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import goalforge_validate_alignment as gva  # noqa: E402
 
@@ -55,6 +59,9 @@ def room_refusal(wp_fm: dict, align_bytes: bytes | None, align_fm: dict | None,
     covers = room.get('covers') if isinstance(room, dict) else None
     if not isinstance(covers, list) or EDGE not in covers:
         return PREFIX + f'room: room.covers does not hold {EDGE}'
+    for key in ('task_type', 'severity', 'register'):
+        if wp_fm.get(key) is not None and not isinstance(wp_fm.get(key), str):
+            return PREFIX + f'unreadable input: {key} is not a string'
     register = wp_fm.get('register')
     severity = wp_fm.get('severity')
     if register != 'spike' and severity not in ('LOW', 'MEDIUM'):
@@ -67,9 +74,11 @@ def room_refusal(wp_fm: dict, align_bytes: bytes | None, align_fm: dict | None,
         if not come_back:
             return PREFIX + 'human_required: come-back ids unreadable (references/trace-events.md); fail closed'
         values = hr if isinstance(hr, list) else [hr]
-        held = [v for v in values if isinstance(v, str) and v.strip() in come_back]
+        if not values or not all(isinstance(v, str) for v in values):
+            return PREFIX + 'unreadable input: human_required is not a string or a list of strings'
+        held = [i for i in (gva.come_back_named(v, come_back) for v in values) if i]
         if held:
-            return PREFIX + f'human_required: {held[0].strip()} is a come-back and holds under room'
+            return PREFIX + f'human_required: {held[0]} is a come-back and holds under room'
     return None
 
 

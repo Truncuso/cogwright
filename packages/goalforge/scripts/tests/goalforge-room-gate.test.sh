@@ -60,7 +60,8 @@ FD="$(stage room b1 approve)" || bad "b1: stage/approve failed"
 SHA="$(sha256sum "$FD/alignment.md" | cut -d' ' -f1)"
 W1="$(wp "$FD" wp-01-a hardened 6 'severity: LOW' 'human_required: "check with user"')"
 W2="$(wp "$FD" wp-02-b hardened 6 'register: spike' 'severity: HIGH')"
-for w in "$W1" "$W2"; do
+W3="$(wp "$FD" wp-03-c hardened 6 'severity: MEDIUM' 'human_required: "tasteful review"')"
+for w in "$W1" "$W2" "$W3"; do
     n="$(basename "$w")"
     run "$TR" "$w" ready --mode auto --reason r
     check "b1($n): --mode auto exits 2" test "$RC" -eq 2
@@ -88,7 +89,20 @@ severity|register:production|severity:URGENT|
 severity|severity:HIGH||
 task_type|register:spike|severity:LOW|task_type:migration
 human_required|human_required:taste|severity:LOW|task_type:code
+human_required|human_required:Taste|severity:LOW|
+human_required|human_required:[Taste]|severity:LOW|
+unreadable input|task_type:[migration]|severity:LOW|
 CASES
+# leading token of free text names a come-back id
+w="$(wp "$FD" wp-8-t hardened 6 'severity: LOW' 'human_required: "TASTE: pick a palette"')"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
+refused "b2(leading token TASTE:)" "$FD" "$w" hardened '^room refused: human_required: taste'
+# malformed WP frontmatter (M08)
+w="$(wp "$FD" wp-8-u hardened 6 'severity: LOW')"; sed -i 's/^severity: LOW/severity: [LOW/' "$w/overview.md"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
+check "b2(malformed WP fm): exit 2" test "$RC" -eq 2
+check "b2(malformed WP fm): unreadable input" grep -qE '^room refused: unreadable input' "$T/err"
+check "b2(malformed WP fm): ledger unchanged" test "$(lines "$FD")" -eq "$N0"
 # against a mirror whose trace-events.md has no come_back.raised branch
 M="$(mktemp -d "$T/pkg.XXXXXX")"; cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$M/"
 sed -i 's/"const": *"come_back.raised"/"const": "come_back.gone"/' "$M/references/trace-events.md"
@@ -123,6 +137,23 @@ refused "b4(no approved row)" "$FD" "$w" hardened '^room refused: no approved al
 FD="$(stage no-alignment b4c)"; w="$(wp "$FD" wp-01-a hardened 6 'severity: LOW')"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
 refused "b4(no alignment.md)" "$FD" "$w" hardened '^room refused: no approved alignment'
+# a forged row lacking feature/covers/reply is not an approval
+FD="$(stage room b4d)"; w="$(wp "$FD" wp-01-a hardened 6 'severity: LOW')"
+printf '{"type":"alignment.approved","sha256":"%s"}\n' "$(sha256sum "$FD/alignment.md" | cut -d' ' -f1)" >>"$FD/trace-events.jsonl"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
+refused "b4(forged row)" "$FD" "$w" hardened '^room refused: no approved alignment'
+# newest approval wins over an older one (V01): approve v1, edit, approve v2, revert to v1
+FD="$(stage room b4e approve)" || bad "b4e: stage/approve failed"
+cp "$FD/alignment.md" "$T/align-v1"; printf '\nv2 note\n' >>"$FD/alignment.md"
+env -u SDD_AUTONOMY HOME="$T/home" bash "$ALIGN" approve "$FD" --reply "yes" >/dev/null 2>&1 || bad "b4e: approve v2 failed"
+cp "$T/align-v1" "$FD/alignment.md"; w="$(wp "$FD" wp-01-a hardened 6 'severity: LOW')"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
+refused "b4(reverted to older approval)" "$FD" "$w" hardened '^room refused: alignment.md changed since approval'
+# malformed alignment frontmatter (M08)
+FD="$(stage room b4f approve)" || bad "b4f: stage/approve failed"
+sed -i '2s/^/: [broken\n/' "$FD/alignment.md"; w="$(wp "$FD" wp-01-a hardened 6 'severity: LOW')"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
+refused "b4(malformed alignment fm)" "$FD" "$w" hardened '^room refused: unreadable input'
 
 # ── b5: ready_commit ─────────────────────────────────────────────────────────
 FD="$(stage no-alignment b5)"
@@ -138,6 +169,10 @@ check "b5(no code-root): exit 0, no ready_commit key" test "$RC:$(last "$FD" 'ha
 w="$(wp "$FD" wp-03-c hardened 6 'severity: LOW')"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode human --code-root "$T/plain" --reason r
 refused "b5(plain code-root)" "$FD" "$w" hardened 'not a git work tree'
+check "b5(plain code-root): no findings.md created" test ! -e "$w/findings.md"
+w="$(wp "$FD" wp-04-d hardened 6 'severity: LOW')"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode human --code-root "$REPO/.git" --reason r
+refused "b5(.git code-root)" "$FD" "$w" hardened 'not a git work tree'
 # goalforge-trace-derive ignores room_ref and ready_commit
 RF="$(stage room b5r approve)"; w="$(wp "$RF" wp-01-a hardened 6 'severity: LOW')"
 run "$TR" "$w" ready --mode room --code-root "$REPO" --reason r

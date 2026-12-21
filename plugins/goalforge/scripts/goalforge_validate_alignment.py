@@ -178,9 +178,34 @@ def newest_approved_sha(feature_dir: Path) -> str | None:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get('type') == 'alignment.approved':
-            newest = row.get('sha256')
+        if _is_approval(row):
+            newest = row['sha256']
     return newest
+
+
+_SHA256 = re.compile(r'[0-9a-f]{64}')
+
+
+def _is_approval(row) -> bool:
+    """A row as goalforge-alignment.sh approve writes it: type, feature, covers,
+    reply and a 64-hex sha256. Any other row is ignored."""
+    return (isinstance(row, dict) and row.get('type') == 'alignment.approved'
+            and all(k in row for k in ('feature', 'covers', 'reply'))
+            and isinstance(row.get('sha256'), str) and _SHA256.fullmatch(row['sha256']) is not None)
+
+
+def come_back_named(value, ids: set[str]) -> str | None:
+    """The come-back id a human_required value names, or None. Matches the whole
+    value or its leading token (split on ':' or whitespace), case-insensitively."""
+    if not isinstance(value, str):
+        return None
+    lowered = {i.lower(): i for i in ids}
+    text = value.strip().lower()
+    lead = re.split(r'[:\s]', text, maxsplit=1)[0]
+    for candidate in (text, lead):
+        if candidate in lowered:
+            return lowered[candidate]
+    return None
 
 
 def alignment_approved(feature_dir: Path) -> bool:
@@ -207,6 +232,6 @@ def human_required_warning(fm: dict, feature_dir: Path) -> str | None:
     if not ids or not alignment_approved(feature_dir):
         return None
     values = hr if isinstance(hr, list) else [hr]
-    if any(not (isinstance(v, str) and v.strip() in ids) for v in values):
+    if any(come_back_named(v, ids) is None for v in values):
         return WARN_HUMAN_REQUIRED
     return None

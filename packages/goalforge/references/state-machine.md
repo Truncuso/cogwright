@@ -51,7 +51,11 @@ is illegal.
   its `room.covers` holds `hardened->ready`; on `register: production` (absent
   reads as production) `severity` is `LOW` or `MEDIUM`; `task_type ≠ migration`;
   and `human_required:` names no come-back id from `references/trace-events.md`
-  (unreadable ids refuse any set value). The ledger row carries `mode: room`
+  (named = the whole value or its leading token, split on `:` or whitespace,
+  equals an id case-insensitively; unreadable ids refuse any set value). Only
+  rows carrying `feature`, `covers`, `reply` and a 64-hex `sha256` count as
+  approvals. A non-string `task_type`, `severity`, `register` or
+  `human_required` is unreadable input. The ledger row carries `mode: room`
   and `room_ref: alignment.md@<first 12 of the approved sha256>`. Any other
   case exits 2 with stderr `room refused: <clause>` (`edge`, `schema`, `no
   approved alignment`, `alignment.md changed since approval`, `room`,
