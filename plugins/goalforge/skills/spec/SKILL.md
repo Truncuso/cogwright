@@ -48,9 +48,10 @@ the ungated `draft -> spec` proposal edge. Accepting a spec is a human commitmen
 Here the alignment-session step asks nothing: no interview, no AskUserQuestion, so
 the step is not an exception to that rule. It writes `alignment.md` as a proposal
 with the human fields (work mode, room, budget level, delivery, Why, What good
-looks like) listed in `## Notes` as awaiting the human at the gate. In this mode
-it never runs `goalforge-alignment.sh approve` (the script refuses under
-`unattended` anyway), so the parked feature stays at `spec`.
+looks like) listed in `## Notes` as awaiting the human at the gate, and sets
+`room.covers: []` (fail closed): the human widens at the gate, which then requires
+the quoted value. In this mode it never runs `goalforge-alignment.sh approve` (the
+script refuses under `unattended` anyway), so the parked feature stays at `spec`.
 Spec *content* quality checks (personas/architect/judge) are evidence-decidable and
 still run. See `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`. Unset
 (`interactive`) behaviour is unchanged.
@@ -138,7 +139,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-validate.sh" --feature <feature> -
 ```
 
 If the capture intake was vague, its grill (`preset: capture-intake`) is folded
-into this session: ask those questions here, in the same conversation.
+into this session: ask those questions here, in the same conversation. When done,
+stamp `intake_grill: done` on the `overview.md` frontmatter.
 
 **Which questioner runs.** Probe the session skill listing first. If the
 `interview` skill is absent, ask the same questions one at a time with
@@ -235,8 +237,11 @@ Ratify this spec proposal and advance status (spec → ready)? [yes/no/revise/gr
 
 When a re-alignment's `room.covers` gains a value over the newest
 `alignment.approved` row in `trace-events.jsonl`, the gate ask names each added
-value and requires the reply to quote it. `goalforge-alignment.sh approve`
-refuses a reply that does not.
+value and requires the reply to quote it (the ask is the fixed text above plus
+one line per added value, computed by comparing `alignment.md` `room.covers` with
+the newest `alignment.approved` row, or via a read-only `goalforge-alignment.sh`
+check mode if one exists). `goalforge-alignment.sh approve` refuses a reply that
+does not.
 
 If any goal facet is vague or unset (and not a deliberate open question), refine
 it in Step 2b before re-presenting rather than asking the user to ratify an
@@ -284,8 +289,34 @@ overview.md, the only status carrier; spec.md has no status field).
 
 ### Step 4 — Ratify (the `yes` branch, attended only)
 
+Each bash block runs in its own shell: set REPLY in the same block that uses it.
+
 - **First spec**: nothing more to write — `spec.md` is the ratified proposal.
-- **Revision**: write `RATIFIED` in the proposal dir, one line
+  Step 5 will approve and advance status.
+- **Revision with `alignment.md`**: on a revision of a feature that already has
+  `<feature>/alignment.md`, run `goalforge-alignment.sh approve` FIRST. Only on
+  its exit 0, write `RATIFIED` in the proposal dir and run
+  `goalforge-respec-apply.sh`. A non-zero exit from `approve` is a refusal:
+  report it and stop at `spec`; the feature does not advance and no `RATIFIED`
+  is written.
+
+  ```bash
+  REPLY="$(cat <<'REPLY_EOF'
+  <verbatim reply>
+  REPLY_EOF
+  )"
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY" \
+    && { echo "ratified_by: human date=<proposal-dir date> sha256=<proposed-spec.md> diff_sha256=<diff.json> base_sha256=<spec.md> reply=$REPLY" \
+         > "<PLANS_ROOT>/<feature>/respec/<YYYY-MM-DD>-<slug>/RATIFIED"; } \
+    && bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-respec-apply.sh" <feature-dir> <proposal-dir>
+  ```
+
+  The respec-apply script supersedes affected `verified` WPs in place, writes
+  reharden evidence for affected `ready` WPs, and copies the proposal over
+  `spec.md`. A non-zero exit is a refusal: report it and stop, never patch
+  `spec.md` by hand. See `references/respec.md` for the RATIFIED line format.
+
+- **Revision without `alignment.md`**: write `RATIFIED` in the proposal dir
   (`ratified_by: human date=<proposal-dir date> sha256=<proposed-spec.md> diff_sha256=<diff.json> base_sha256=<spec.md> reply=<verbatim reply>`,
   `references/respec.md`), then run
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-respec-apply.sh" <feature-dir> <proposal-dir>`.
@@ -295,27 +326,52 @@ overview.md, the only status carrier; spec.md has no status field).
 
 ### Step 5 — Advance `overview.md` status
 
-Take the gate edge through the single status writer. Read the human's reply
-into a variable through a single-quoted heredoc, so the text reaches both calls
-unchanged. Run `goalforge-alignment.sh approve` first; the transition runs only
-when it exits 0:
+Take the gate edge through the single status writer. Run `approve` only on a first
+spec or when `<feature>/alignment.md` exists. A respec of a feature without
+`alignment.md` keeps today's path (transition alone, no approve).
 
-```bash
-REPLY="$(cat <<'REPLY_EOF'
-<verbatim reply>
-REPLY_EOF
-)"
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY" \
-  && bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
+- **First spec**: run `goalforge-alignment.sh approve` first (the feature has
+  `alignment.md` from Step 2a); the transition runs only when it exits 0.
+
+  ```bash
+  REPLY="$(cat <<'REPLY_EOF'
+  <verbatim reply>
+  REPLY_EOF
+  )"
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY" \
+    && bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
+         --from spec --mode human --reason "spec ratified: $REPLY"
+  ```
+
+  A non-zero exit from `approve` is a refusal: report it and stop at `spec`;
+  the feature does not advance.
+
+- **Revision with `alignment.md`**: approve already ran in Step 4; run the
+  transition alone.
+
+  ```bash
+  REPLY="$(cat <<'REPLY_EOF'
+  <verbatim reply>
+  REPLY_EOF
+  )"
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
        --from spec --mode human --reason "spec ratified: $REPLY"
-```
+  ```
 
-A non-zero exit from `approve` is a refusal: report it and stop at `spec`;
-the feature does not advance. Run `approve` only on a first spec or when
-`<feature>/alignment.md` exists. A respec of a feature without `alignment.md`
-keeps today's path: use the transition call alone, with `--reason "spec ratified:
-<verbatim reply>"`. The transition sets `status: ready`. Then add the spec link to the Links section of
-`overview.md` if not already present. Do not modify any other frontmatter fields.
+- **Revision without `alignment.md`**: this respec path keeps today's
+  transition-only logic; use the transition call alone.
+
+  ```bash
+  REPLY="$(cat <<'REPLY_EOF'
+  <verbatim reply>
+  REPLY_EOF
+  )"
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
+       --from spec --mode human --reason "spec ratified: $REPLY"
+  ```
+
+The transition sets `status: ready`. Then add the spec link to the Links section
+of `overview.md` if not already present. Do not modify any other frontmatter fields.
 
 ### Step 6 — Outputs written
 

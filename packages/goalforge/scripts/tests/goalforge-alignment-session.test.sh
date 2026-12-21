@@ -138,13 +138,66 @@ c_order() { local b a t
     a="$(printf '%s\n' "$b" | grep -n 'goalforge-alignment\.sh" approve' | head -1 | cut -d: -f1)"
     t="$(printf '%s\n' "$b" | grep -n 'goalforge-transition\.sh".* ready' | head -1 | cut -d: -f1)"
     [[ -n "$a" && -n "$t" && "$a" -lt "$t" ]]; }
-facet "the approve line precedes the transition ... ready line" c_order "$SPEC" m_swap_approve
+facet "the approve line precedes the transition ... ready line" c_order "$SPEC" \
+    sub 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY"' \
+        'bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready'
+
+c_chained() { S5 "$1" | bash_blocks | tr '\n' ' ' | grep -q 'approve.*&&.*goalforge-transition\.sh'; }
+facet "transition is chained on approve success (&&)" c_chained "$SPEC" \
+    sub '&& bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
+         --from spec' \
+        $'\n  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \\\n         --from spec'
+
+c_approve_before_apply() { sec "$1" '### Step 4' | bash_blocks | tr '\n' ' ' | grep -q 'approve.*&&.*RATIFIED.*&&.*goalforge-respec-apply\.sh'; }
+facet "approve before respec-apply on the revision path (Step 4)" c_approve_before_apply "$SPEC" \
+    sub '&& { echo "ratified_by: human' $'\n  { echo "ratified_by: human'
 
 c_stop() { S5 "$1" | flat | has 'A non-zero exit from `approve` is a refusal: report it and stop at `spec`'; }
 facet "a non-zero approve stops at spec" c_stop "$SPEC" sub 'and stop at `spec`' 'and carry on'
 
-c_heredoc() { S5 "$1" | bash_blocks | grep -qE "<<'[A-Z_]+'"; }
+c_heredoc() { { sec "$1" '### Step 4'; S5 "$1"; } | bash_blocks | grep -qE "<<'[A-Z_]+'"; }
 facet "the reply is read through a single-quoted heredoc" c_heredoc "$SPEC" sub "<<'REPLY_EOF'" "<<REPLY_EOF"
+
+c_reply_self_contained() {
+    # Extract individual bash blocks, check each one that has $REPLY also has REPLY_EOF
+    local text; text="$({ sec "$1" '### Step 4'; S5 "$1"; })"
+    local in_bash=0 current_block="" fail=0
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^[[:space:]]*\`\`\`bash$ ]]; then
+            in_bash=1
+            current_block=""
+        elif [[ "$line" =~ ^[[:space:]]*\`\`\`$ ]] && [[ $in_bash -eq 1 ]]; then
+            in_bash=0
+            if [[ "$current_block" == *'$REPLY'* ]] && [[ "$current_block" != *'REPLY_EOF'* ]]; then
+                fail=1
+                break
+            fi
+        elif [[ $in_bash -eq 1 ]]; then
+            current_block="$current_block$line"
+        fi
+    done <<<"$text"
+    [[ $fail -eq 0 ]]
+}
+m_remove_first_reply_def() {
+    # Remove just the REPLY= lines from the first Step 5 bash block, keeping the rest
+    awk '
+    {
+        if (/### Step 5/) in_step5 = 1
+        if (in_step5 && !found && /^  REPLY="\$\(cat/) {
+            found = 1
+            skip = 1
+            next
+        }
+        if (skip && /^  REPLY_EOF$/) next
+        if (skip && /^  \)$/) {
+            skip = 0
+            next
+        }
+        print
+    }
+    ' "$1"
+}
+facet "every bash block with \$REPLY also has REPLY_EOF" c_reply_self_contained "$SPEC" m_remove_first_reply_def
 
 c_var_twice() { local b; b="$(S5 "$1" | bash_blocks)"
     printf '%s\n' "$b" | has 'approve <PLANS_ROOT>/<feature> --reply "$REPLY"' \
@@ -155,8 +208,8 @@ facet "the same variable goes to the transition --reason" c_var_twice "$SPEC" su
 c_when() { local t; t="$(S5 "$1" | flat)"
     [[ "$t" == *'only on a first spec or when'* ]] \
     && [[ "$t" == *'A respec of a feature without `alignment.md` keeps today'* ]]; }
-facet "approve runs only on a first spec or when alignment.md exists" c_when "$SPEC" sub 'only on a first spec or when' 'always, and also when'
-facet "a respec without alignment.md keeps today's path (Step 5)" c_when "$SPEC" sub 'keeps today' 'drops today'
+facet "approve runs only on a first spec or when alignment.md exists" c_when "$SPEC" sub 'Run `approve` only on a first' 'Run `approve` always and also on a first'
+facet "a respec without alignment.md keeps today's path (Step 5)" c_when "$SPEC" sub '`alignment.md` keeps today' '`alignment.md` drops today'
 
 echo
 echo "spec/SKILL.md fallback paragraph (b2)"
@@ -171,6 +224,11 @@ for n in 'preset: spec-grill' 'unknown preset' 'same turn' 'without asking the h
     facet "one paragraph names: $n" c_fb "$SPEC" sub "$n" 'zzz'
 done
 facet "the fallback is ONE paragraph (a split turns red)" c_fb "$SPEC" sub 'If it is present, delegate' $'\n\nIf it is present, delegate'
+
+c_preset_order() { local p; p="$(FB "$1" | flat)"
+    local a; a="$(printf '%s\n' "$p" | grep -o 'preset: [a-z-]*' | head -2 | tr '\n' ' ')"
+    [[ "$a" == "preset: alignment preset: spec-grill "* ]]; }
+facet "preset order: alignment before spec-grill" c_preset_order "$SPEC" sub 'preset: alignment' 'preset: other-preset'
 
 echo
 echo "spec/SKILL.md ## Unattended mode (b3)"
