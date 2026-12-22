@@ -488,8 +488,7 @@ existing rule is unchanged: a set `human_required` is never auto-advanced.
 ### `review: requested`
 
 - `review: requested` (optional WP frontmatter key): asks harden G3 to run one
-  reviewer on this WP whatever its severity and register. Absent is the normal case;
-  any other value stops `goalforge-g3-needed.sh` with exit 2.
+  reviewer on this WP whatever its severity and register. Absent is the normal case.
 
 ---
 

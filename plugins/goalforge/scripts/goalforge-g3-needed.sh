@@ -31,8 +31,6 @@ except Exception as exc:
 for key in ('severity', 'register'):
     if fm.get(key) is not None and not isinstance(fm[key], str):
         sys.exit(f'goalforge-g3-needed: {key} is not a string')
-if fm.get('review') not in (None, 'requested'):  # a typo must not drop a requested review
-    sys.exit("goalforge-g3-needed: review is neither absent nor 'requested'")
 skip = fm.get('register') == 'spike' or fm.get('severity') in ('LOW', 'MEDIUM')
 print('run' if fm.get('review') == 'requested' or not skip else 'skip')
 PY
