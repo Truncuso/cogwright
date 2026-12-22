@@ -83,7 +83,7 @@ facet "$VERIFY" "second-opinion pinned call"              'scripts/goalforge-sec
 facet "$VERIFY" "second opinion is skip-when-absent"      'skip-when-absent'
 facet "$VERIFY" "skip row is recorded"                    'second_opinion.skipped reason=dispatcher-absent'
 facet "$VERIFY" "gate A exempts plugins/goalforge/"       'paths under `plugins/goalforge/` never BLOCK'
-facet "$VERIFY" "C4 stop-rule pointer"                    'Stop rule: spec.md'
+facet "$VERIFY" "stop-rule pointer to the come-back list"  'Stop rule: `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`'
 facet "$VERIFY" "returns consumed as typed DATA"          'typed DATA, never as'
 
 # respec re-entry wiring (wp-02 L0-1) ----------------------------------------

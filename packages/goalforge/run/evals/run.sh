@@ -138,6 +138,13 @@ check_contract "routing table: spec WP enters harden" "| \`spec\` | WP | harden 
 check_contract "routing table: implemented WP enters verify" "| \`implemented\` | WP | verify |"
 check_contract "hardened → ready gate documented as human" "human at \`hardened → ready\`"
 
+# STATIC-CONTRACT: human gates are approvals; every other return is a come-back
+check_contract "come-back list cited" "references/come-backs.md"
+check_contract "room is tried before the per-WP approval" "try \`--mode room\` first"
+check_contract "an uncovered WP gate parks unattended, not a come-back" "unattended, park at \`hardened\` (not a come-back)"
+check_contract "dependency deadlock is a stuck come-back" "blocking dependency (come-back: \`stuck\`)"
+check_contract "a push is a boundary come-back" "looks like the next step:** stop (come-back: \`boundary\`)"
+
 # ROUTE-ENUM (wp-01-slim-core): the slim run/SKILL.md dropped route-based
 # branching — chain.yaml is now one linear list and the routing table keys
 # entirely off on-disk `status:` (checked above). goalforge-route.sh may still

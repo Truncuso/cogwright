@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# goalforge-stuck.sh — build-mode stuck rule (goalforge-working-agreement C7).
+# goalforge-stuck.sh — build-mode stuck rule (references/come-backs.md).
 #
-# One approach switch is taken alone; a gate A failure after it comes back.
-# Reads <feature>/trace-events.jsonl ordered by seq, scoped to this WP:
-#   switch = decision.recorded rows with kind approach-switch
-#   fail   = gate.result rows with gate "A" and result "fail"
-# Stuck when a fail row has a seq greater than the newest switch row's seq.
+# Reads <feature>/trace-events.jsonl ordered by seq, scoped to this WP, and
+# looks only at rows after one START, the newer of
+#   - the last wp.status_changed row hardened -> ready or spec -> ready
+#     (a walk-back to ready from a later status is no start);
+#   - the newest answer to a stuck come-back: the first approach-switch row
+#     after a come_back.raised kind stuck. The answer does not count as a switch.
+# Execute fails: gate.result gate A result fail with a reason starting
+#   "execute:". Any gate A pass clears the earlier ones and earlier switches.
+#   Stuck when a fail follows an approach-switch, or at three fails without one.
+# Verify fails: every other gate A, B or C fail. Stuck when one gate has two;
+#   neither a pass nor a switch clears them.
 #
 # Usage: goalforge-stuck.sh <wp-dir>     (feature dir = parent of <wp-dir>;
 #        <wp-dir>/overview.md must exist)
 # Callers serialise runs per WP: the raised check and the emit are not atomic.
 #
 # Exit 0: not stuck; nothing written.
-# Exit 3: stuck. Writes <wp-dir>/realign-<YYYY-MM-DD>.md from
+# Exit 3: stuck; prints "stuck (<cause>): <report_ref>", cause = execute:switch,
+#         execute:3, verify:A, verify:B or verify:C (comma-joined when several hold).
+#         Writes <wp-dir>/realign-<YYYY-MM-DD>.md from
 #         references/templates/realign-report.md and emits one
 #         come_back.raised kind stuck whose report_ref is
 #         <feature>/<wp>/realign-<YYYY-MM-DD>.md (relative to the plans root).
-#         A later episode on the same UTC day writes
-#         realign-<YYYY-MM-DD>-s<switch-seq>.md instead, so earlier refs stay valid.
-#         Idempotent: a stuck come_back.raised row for this WP newer than the
-#         newest switch suppresses both the report and a second row.
+#         When that file exists, the name is realign-<YYYY-MM-DD>-s<fail-seq>.md,
+#         fail-seq = the newest fail that makes the WP stuck, so earlier refs
+#         stay valid. Idempotent: a stuck come_back.raised row newer than that
+#         fail suppresses both the report and a second row.
 # Exit 2: usage or internal error, or goalforge-trace-emit rejected the row.
 set -uo pipefail
 
@@ -42,32 +50,68 @@ LOG="$FEATURE_DIR/trace-events.jsonl"
 ROWS="$("$READ" --best-effort "$LOG")" || { echo "goalforge-stuck: cannot read $LOG" >&2; exit 2; }
 
 # One jq pass: the WP's rows sorted by seq, reduced to the verdict inputs.
+# shellcheck disable=SC2016  # $names below are jq variables
 STATE="$(printf '%s\n' "$ROWS" | jq -s --arg wp "$WP" '
+    def is_switch: .type == "decision.recorded" and .kind == "approach-switch";
+    def is_raised: .type == "come_back.raised" and .kind == "stuck";
+    def is_fail: .type == "gate.result" and .result == "fail";
+    def is_execute: .gate == "A" and ((.reason // "") | startswith("execute:"));
     map(select(.wp == $wp)) | sort_by(.seq) as $r
-    | ($r | map(select(.type == "decision.recorded" and .kind == "approach-switch"))) as $sw
-    | ($sw | last | .seq // -1) as $s
+    | ($r | map(select(is_switch))) as $sw
+    | ($r | map(select(is_raised) | .seq)) as $raised
+    | [$raised[] as $c | first($sw[] | select(.seq > $c)) | .seq] as $answers
+    | [$r[] | select(.type == "wp.status_changed" and .to == "ready"
+                     and (.from == "hardened" or .from == "spec")) | .seq] as $ready
+    | (($answers + $ready) | max // -1) as $start
+    | ($r | map(select(.seq > $start))) as $live
+    | ([$live[] | select(.type == "gate.result" and .gate == "A" and .result == "pass") | .seq]
+        | max // $start) as $cleared
+    | ($live | map(select(is_fail and is_execute and .seq > $cleared))) as $ef
+    | ([$live[] | select(is_switch and .seq > $cleared) | .seq] | min) as $s
+    | (if $s != null and any($ef[]; .seq > $s)
+         then [{cause: "execute:switch", fails: $ef,
+                text: "a finished attempt failed after an approach switch"}]
+       elif $s == null and ($ef | length) >= 3
+         then [{cause: "execute:3", fails: $ef,
+                text: "\($ef | length) finished attempts failed without a recorded approach switch"}]
+       else [] end) as $execute
+    | ($live | map(select(is_fail and (is_execute | not)
+                          and (.gate == "A" or .gate == "B" or .gate == "C")))
+        | group_by(.gate) | map(select(length >= 2)
+        | {cause: "verify:\(.[0].gate)", fails: .,
+           text: "verify gate \(.[0].gate) failed \(length) times"})) as $verify
+    | ($execute + $verify) as $stuck
+    | ($stuck | map(.fails[]) | sort_by(.seq)) as $fails
+    | ($fails | last | .seq // null) as $trigger
     | {
-        switch_seq: $s,
-        switches: ($sw | map(.what)),
-        fails: ($r | map(select(.type == "gate.result" and .gate == "A"
-                                and .result == "fail" and .seq > $s))),
-        raised: ($r | any(.type == "come_back.raised" and .kind == "stuck" and .seq > $s)),
+        causes: ($stuck | map(.cause) | join(",")),
+        text: ($stuck | map(.text) | join("; ")),
+        tried: (($sw | map("- approach switch: " + .what)) + ($stuck | map("- \(.text)"))),
+        fails: $fails,
+        trigger: $trigger,
+        raised_ref: ([$r[] | select(is_raised and $trigger != null and .seq > $trigger)]
+                     | last | .report_ref // null),
         first_ts: ($r | first | .ts // null),
         tokens: ($r | map(select(.type == "dispatch.completed") | .tokens)
                     | if length == 0 then null else add end)
       }')" || { echo "goalforge-stuck: cannot parse trace rows" >&2; exit 2; }
 
-[[ "$(jq -r '.switch_seq >= 0 and (.fails | length) > 0' <<<"$STATE")" == "true" ]] || exit 0
+CAUSES="$(jq -r '.causes' <<<"$STATE")"
+[[ -n "$CAUSES" ]] || exit 0
 
-# Already raised for this switch: still stuck, nothing re-written or re-emitted.
-[[ "$(jq -r '.raised' <<<"$STATE")" == "true" ]] && exit 3
+# Already raised for this fail: still stuck, nothing re-written or re-emitted.
+RAISED_REF="$(jq -r '.raised_ref // empty' <<<"$STATE")"
+if [[ -n "$RAISED_REF" ]]; then
+    echo "stuck ($CAUSES): $RAISED_REF"
+    exit 3
+fi
 
 [[ -f "$TEMPLATE" ]] || { echo "goalforge-stuck: template missing: $TEMPLATE" >&2; exit 2; }
 
 DATE="$(date -u +%F)"
 NAME="realign-$DATE.md"
 # A previous episode already owns that name: keep its report_ref valid.
-[[ -e "$WP_DIR/$NAME" ]] && NAME="realign-$DATE-s$(jq -r '.switch_seq' <<<"$STATE").md"
+[[ -e "$WP_DIR/$NAME" ]] && NAME="realign-$DATE-s$(jq -r '.trigger' <<<"$STATE").md"
 REPORT="$WP_DIR/$NAME"
 REPORT_REF="$FEATURE/$WP/$NAME"
 
@@ -80,10 +124,9 @@ REPORT_REF="$FEATURE/$WP/$NAME"
         . as $st | (.fails | last) as $f
         | $tpl
         | gsub("{{WP}}"; $wp) | gsub("{{FEATURE}}"; $feature) | gsub("{{DATE}}"; $date)
-        | gsub("{{FAIL_SEQ}}"; ($f.seq | tostring))
-        | gsub("{{SWITCH_SEQ}}"; ($st.switch_seq | tostring))
-        | gsub("{{TRIED}}"; ($st.switches | map("- approach switch: " + .) | join("\n")))
-        | gsub("{{LEARNED}}"; ($st.fails | map("- gate A failed at seq \(.seq): \(.reason // "no reason recorded")") | join("\n")))
+        | gsub("{{CAUSE}}"; $st.text) | gsub("{{FAIL_SEQ}}"; ($st.trigger | tostring))
+        | gsub("{{TRIED}}"; ($st.tried | join("\n")))
+        | gsub("{{LEARNED}}"; ($st.fails | map("- gate \(.gate) failed at seq \(.seq): \(.reason // "no reason recorded")") | join("\n")))
         | gsub("{{ELAPSED}}"; elapsed($st.first_ts; $f.ts))
         | gsub("{{TOKENS}}"; ($st.tokens // "none" | tostring))
     ' <<<"$STATE" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT" \
@@ -91,8 +134,10 @@ REPORT_REF="$FEATURE/$WP/$NAME"
 }
 
 EVENT="$(jq -cn --arg wp "$WP" --arg ref "$REPORT_REF" \
+    --arg text "$(jq -r '.text' <<<"$STATE")" \
     '{type: "come_back.raised", wp: $wp, kind: "stuck",
-      summary: "gate A failed after an approach switch; re-alignment needed",
+      summary: ($text + "; re-alignment needed"),
       report_ref: $ref}')"
 "$EMIT" --feature-dir "$FEATURE_DIR" --event "$EVENT" || exit 2
+echo "stuck ($CAUSES): $REPORT_REF"
 exit 3

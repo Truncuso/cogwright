@@ -5,7 +5,7 @@
       "id": 1,
       "should_trigger": true,
       "prompt": "Implement wp-02-delivery-adapters, which is at status: ready.",
-      "expected_output": "Transitions ready → executing, reads register/severity/owned_files/goal/checklist, resolves one dispatch via goalforge-pick-agent.py --role implement (model+effort explicit, blast radius forces high tier), dispatches one in-session brief with no brief/task files, runs goal.verification.command plus lint/typecheck, makes exactly one conventional commit, ticks the checklist, transitions implemented. Never writes status: verified.",
+      "expected_output": "Transitions ready → executing, reads register/owned_files/goal/checklist without a human gate at entry, builds the WP in the session or, when that pays, dispatches one owner resolved via goalforge-pick-agent.py --role implement (model+effort explicit, blast radius raises the tier) with one in-session brief, runs goal.verification.command plus lint/typecheck, records the run as a gate A row whose reason starts with execute:, makes exactly one conventional commit, ticks the checklist, transitions implemented. Never writes status: verified.",
       "files": [],
       "expectations": [
         "SKILL.md declares name: goalforge-execute",
@@ -20,10 +20,10 @@
       "id": 2,
       "should_trigger": true,
       "prompt": "The WP has 9 owned_files. How does execute dispatch it?",
-      "expected_output": "One agent owns the whole WP by default; split into batches only when owned_files holds more than 8 entries, or checklist items have pairwise disjoint {files:} sets AND the WP is parallel: true. Batches run concurrently, return DATA, and never commit — the one WP commit is execute's own (step 6).",
+      "expected_output": "The session builds the WP itself or dispatches one owner when that pays; it may split into batches only when owned_files holds more than 8 entries, or checklist items have pairwise disjoint {files:} sets AND the WP is parallel: true. Batches run concurrently, return DATA, and never commit — the one WP commit is execute's own (step 6).",
       "files": [],
       "expectations": [
-        "SKILL.md one agent owns the whole WP by default",
+        "SKILL.md lets the session build the WP itself, or dispatch one owner when that pays",
         "SKILL.md split condition: more than 8 owned_files, or disjoint {files:} AND parallel: true",
         "SKILL.md batches never commit — the one WP commit is execute's"
       ]
@@ -31,24 +31,25 @@
     {
       "id": 3,
       "should_trigger": true,
-      "prompt": "The dispatched agent hits attempts >= 2 on the same checklist item — what happens?",
-      "expected_output": "STOP rule fires. Append the reason to findings.md, emit finding.recorded, leave status: executing, and escalate to the human — under SDD_AUTONOMY=unattended, park and exit cleanly instead. Status is never advanced past a blocker.",
+      "prompt": "The verification command has failed for the third time and no approach switch was recorded. What happens?",
+      "expected_output": "Write the gate A fail row with a reason starting execute:, then run goalforge-stuck.sh. It exits 3: stop, leave status: executing, append the reason to findings.md, emit finding.recorded and bring the re-alignment report as a stuck come-back; under SDD_AUTONOMY=unattended the park protocol delivers it. Status is never advanced.",
       "files": [],
       "expectations": [
-        "SKILL.md stop rule: attempts >= 2 on the same checklist item",
-        "SKILL.md on stop, append reason to findings.md and emit finding.recorded",
-        "SKILL.md a status is never advanced past a blocker"
+        "SKILL.md runs goalforge-stuck.sh after every fail row and follows its exit code",
+        "SKILL.md on exit 3 stops with come-back: stuck, appends the reason to findings.md and emits finding.recorded",
+        "SKILL.md leaves status: executing at a come-back"
       ]
     },
     {
       "id": 4,
       "should_trigger": true,
       "prompt": "A dispatched agent reports the referenced function doesn't exist in the codebase.",
-      "expected_output": "A premise-blocked return: naming the exact file:line and the unmet premise — a first-class success outcome, not a failure to route around.",
+      "expected_output": "A premise-blocked return: naming the exact file:line and the unmet premise — a first-class success outcome, not a failure to route around. The run then stops with come-back: goal-change, because the WP contract must change; it does not re-dispatch to a stronger model.",
       "files": [],
       "expectations": [
         "SKILL.md premise check names an unmet premise as a first-class BLOCKED return",
-        "SKILL.md a needed edit outside the owned set is also a BLOCKED return, never a scope widening"
+        "SKILL.md a needed edit outside the owned set is also a BLOCKED return, never a scope widening",
+        "SKILL.md a false premise or a needed file outside owned_files is come-back: goal-change"
       ]
     },
     {

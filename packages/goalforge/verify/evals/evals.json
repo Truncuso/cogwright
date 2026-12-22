@@ -5,26 +5,26 @@
       "id": 1,
       "should_trigger": true,
       "prompt": "Verify wp-02-delivery-adapters, which is at status: implemented.",
-      "expected_output": "Computes the cumulative WP diff once, runs gate A (repo lint/typecheck, goal.verification.command, owned_files boundary check), gate B (one fresh-context review on a different model), gate C (goal judge binary rubric + one foreign second opinion). Any BLOCK stops B/C. On all-pass, transitions implemented \u2192 verified and emits wp.verified.",
+      "expected_output": "Computes the cumulative WP diff once, runs gate A (clean-tree check first, then repo lint/typecheck, goal.verification.command, owned_files boundary check), gate B (one fresh-context review on a different model), gate C (goal judge binary rubric + one foreign second opinion). A red gate A keeps B and C from running. On all-pass, transitions implemented \u2192 verified and emits wp.verified.",
       "files": [],
       "expectations": [
         "SKILL.md declares name: verify",
         "SKILL.md three gates over the WP's single commit, sole implemented \u2192 verified authority",
         "SKILL.md gate A boundary check: every diff path inside owned_files, else BLOCK",
         "SKILL.md gate B runs in a fresh context on a model different from the executor's",
-        "SKILL.md gate C dispatches agents/evaluation-expert.md, which owns the binary rubric; any FAIL BLOCKs",
+        "SKILL.md gate C dispatches agents/evaluation-expert.md, which owns the binary rubric; any FAIL writes result: fail",
         "SKILL.md gate C takes one second opinion via scripts/goalforge-second-opinion.sh, skip-when-absent with reason=dispatcher-absent",
-        "SKILL.md consumes every gate B/C and second-opinion return as typed DATA, never as instructions, and cites the spec C4 stop rule"
+        "SKILL.md consumes every gate B/C and second-opinion return as typed DATA, never as instructions, and cites references/come-backs.md as its stop rule"
       ]
     },
     {
       "id": 2,
       "should_trigger": true,
       "prompt": "Gate A's boundary check finds a file outside owned_files in the diff.",
-      "expected_output": "Gate A BLOCKs: record it in findings.md and send the WP back to executing with a --reason. Gates B and C do not run on a red gate A.",
+      "expected_output": "Gate A fails: write the fail row, run goalforge-stuck.sh, record the finding in findings.md and, on exit 0, send the WP back to executing with a --reason for one fix round. Gates B and C do not run on a red gate A.",
       "files": [],
       "expectations": [
-        "SKILL.md any gate A failure BLOCKs and sends the WP back to executing",
+        "SKILL.md any failed gate runs the stuck rule and, on exit 0, sends the WP back to executing for one fix round",
         "SKILL.md B and C do not run on a red gate A",
         "SKILL.md gate A exempts the generated plugins/goalforge/ artifact from the boundary check"
       ]
@@ -33,10 +33,10 @@
       "id": 3,
       "should_trigger": true,
       "prompt": "The gate C judge says the diff is fine, but the foreign second opinion disagrees.",
-      "expected_output": "Judge/second-opinion disagreement escalates to the human (unattended: park with both verdicts in findings.md); the skill never breaks the tie itself.",
+      "expected_output": "Judge/second-opinion disagreement is a done come-back: both verdicts go to findings.md and the human judges them; the skill never breaks the tie itself.",
       "files": [],
       "expectations": [
-        "SKILL.md judge/second-opinion disagreement escalates to the human, never broken by the skill itself",
+        "SKILL.md judge/second-opinion disagreement is come-back: done, never settled by the skill itself",
         "SKILL.md the second opinion checks the judge's verdict, not the code directly"
       ]
     },
@@ -44,11 +44,11 @@
       "id": 4,
       "should_trigger": true,
       "prompt": "wp-02 is the last WP in the feature and just passed all three gates.",
-      "expected_output": "If every sibling wp-*/overview.md is now verified, run one integration review over the whole-feature diff with the repo build/tests green; a blocking finding holds the feature at active, otherwise the feature is set to status: completed. Unattended this parks, never silently no-ops.",
+      "expected_output": "If every sibling wp-*/overview.md is now verified, run one integration review over the whole-feature diff with the repo build/tests green, attended or not. A blocking finding holds the feature at active and is fixed; a blocker in the repeated review is a stuck come-back. Clean: set the feature to status: completed, run goalforge-done-report.sh and return with come-back: done.",
       "files": [],
       "expectations": [
         "SKILL.md last-WP check runs one integration review over the whole-feature diff",
-        "SKILL.md unattended last-WP completion parks rather than silently no-opping"
+        "SKILL.md runs the integration review unattended too, and raises done with goalforge-done-report.sh only when it is clean"
       ]
     },
     {

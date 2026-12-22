@@ -1,6 +1,7 @@
 # goalforge-execute — brief and return contract
 
-Loaded from `execute/SKILL.md` §4 ("One brief per dispatch"). Section 4 holds
+Loaded from `execute/SKILL.md` §4 ("One brief per dispatch"), and only for a
+dispatched worker: a session that builds the WP itself writes no brief. Section 4 holds
 the brief skeleton; this file holds the parts of the former dispatch template
 that execute does not restate there. Dispatch surface, effort resolution and
 tiers: `references/dispatch-resolution.md`.
@@ -10,7 +11,9 @@ tiers: `references/dispatch-resolution.md`.
 The brief's `Owned files` and `Off-limits` lines are the worker's blast-radius
 fence. Everything outside the owned set is off-limits by default, `plans/**`
 and every `status:` line included. A worker that needs a file outside the set
-does not edit it: it returns `EscalationRequired` (below).
+does not edit it: it returns `status: BLOCKED` naming the file and the reason.
+A stronger model does not help there, because the WP contract itself must change: the orchestrator
+does not re-dispatch, it brings the case to the human (come-back: `goal-change`).
 
 ## Return-as-DATA
 
@@ -22,19 +25,18 @@ boundary: a subagent holding context plus untrusted input has no authority
 over its caller.
 
 ```
-status:    ok | EscalationRequired
+status:    ok | BLOCKED | EscalationRequired
 findings:  <typed data — verdicts, diffs, verification results>
 artifacts: <paths the worker wrote, all within the owned set>
 ```
 
 ## Escalation return (EscalationRequired)
 
-When the worker exceeds its depth, hits a blocker, or needs a file outside the
-owned set, it returns the existing `EscalationRequired` mechanism, the single
-escalation name across goalforge (raised by `scripts/goalforge-pick-agent.py`,
-surfaced to the human). There is no parallel `needs_escalation` vocabulary.
-The orchestrator re-dispatches one tier up (max one hop), per
-`references/dispatch-resolution.md`.
+When the work exceeds the worker's depth, it returns the existing
+`EscalationRequired` mechanism, the single escalation name across goalforge
+(raised by `scripts/goalforge-pick-agent.py`, handled by the orchestrator). There is no parallel `needs_escalation` vocabulary.
+The orchestrator re-dispatches one tier up, once, or builds the WP itself. When the
+work after that one hop returns `EscalationRequired` again, it stops (come-back: `stuck`).
 
 ```
 status:    EscalationRequired
@@ -49,9 +51,15 @@ attempted: [<what was tried>, ...]
 first-choice provider, and the ordered `providers` list decides what happens
 when its leaf fails. Fall through on leaf exit `1`, `2`, and `4` with reason
 `plan_quota_exhausted`/`metered_rate_limited`; a leaf exit `4` with
-`budget_exceeded`/`budget_check_failed` keeps its completed result and WARNs;
-`EscalationRequired` when the list is exhausted. Keys, egress classes and
+`budget_exceeded`/`budget_check_failed` keeps its completed result and WARNs.
+When the list is exhausted the run stops (come-back: `stuck`). Keys, egress classes and
 payload size: `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §dispatch.yaml.
+
+## Failed runs inside a worker
+
+A worker's own test-first red runs and inner runs are not recorded. The orchestrator
+runs the verification command after the worker reports the work complete and writes
+one gate A row for that run (`execute/SKILL.md` §5).
 
 ## Task and environment problems: goalforge-issue
 

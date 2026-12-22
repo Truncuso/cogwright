@@ -3,7 +3,7 @@
 #
 # Check types:
 #   STATIC-CONTRACT: asserts SKILL.md declares the C1-C7 contract this slim
-#                     skill now states (wp-01-slim-core: one dispatch, one
+#                     skill now states (wp-01-slim-core: one build, one
 #                     commit, ready -> executing -> implemented)
 set -euo pipefail
 
@@ -36,7 +36,8 @@ check "register production: deterministic gate mandatory, tests from behaviors[]
 check "register spike: spike code never merged, findings.md is the deliverable" "spike code is never merged"
 
 # C5 — ownership decision
-check "one agent owns the whole WP by default" "One agent owns the whole WP by default"
+check "delegate when it pays: the session builds the WP itself, or dispatches" "Build the WP in this session from the goal"
+check "a dispatch goes to one owner, when that pays" "**one owner** when that pays"
 check "split only when owned_files > 8 or disjoint {files:} AND parallel: true" "more than 8 entries"
 check "batches never commit — the one WP commit is execute's" "never commit**: the one WP commit is yours"
 check "dispatch resolved via goalforge-pick-agent.py" "goalforge-pick-agent.py"
@@ -49,22 +50,56 @@ check "one brief per dispatch, written in-session, no brief/task files" "No brie
 check "off-limits edit outside owned set is a BLOCKED return" "a needed edit outside the set is a BLOCKED"
 check "premise-check: unmet premise is a first-class BLOCKED return" "Premise check"
 
-# C4 — stop rule
-check "stop rule: goal met, attempts >= 2, token ceiling, premise-blocked, repeat gate failure" "attempts >= 2\` on the same checklist item"
+# After each finished attempt
+check "one gate A row per finished attempt, reason starting execute:" "\"gate\":\"A\",\"result\":\"pass|fail\",\"reason\":\"execute: <text>\""
+check "a test-first red run and a worker's inner runs get no row" "own inner runs, get no row"
+check "goalforge-stuck.sh runs after every fail row" "scripts/goalforge-stuck.sh\" <wp>   # after every fail row"
+check "stuck rule exit 3 is the stuck come-back" "exit 3 means stop (come-back: \`stuck\`)"
+check "an approach switch is recorded before the next approach is built" "record an \`approach-switch\` with \`goalforge-decision.sh\` before you build the next"
+check "choices and assumptions are recorded, not asked" "record a \`choice\` or an \`assumption\` the same way"
+check "the human's answer to a stuck come-back is recorded as an approach-switch" "Record the human's answer to a \`stuck\` as an \`approach-switch\`"
+check "a needed file outside owned_files is a goal-change, not a tier hop" "no edit, no stronger model; stop (come-back: \`goal-change\`)"
+check "the token ceiling is a boundary come-back" "(default \`400000\`):** stop (come-back: \`boundary\`)"
+check "strategy: human waits for the verdict as a done come-back" "wait for the verdict first (come-back: \`done\`)"
+check "no human gate at execute entry" "There is no human gate"
+check "the seven come-backs are cited" "references/come-backs.md"
 check "SDD_WP_TOKEN_CEILING default 400000" "SDD_WP_TOKEN_CEILING\` (default \`400000\`)"
 check "on stop, findings.md gets the reason and finding.recorded emits" "emit \`finding.recorded\`"
-check "unattended parks and exits cleanly on a stop" "SDD_AUTONOMY=unattended"
+check "the come-back procedure also holds unattended" "SDD_AUTONOMY=unattended"
 
 # Step 6 — deterministic eval, one commit
-check "run goal.verification.command exactly as written, plus lint/typecheck" "exactly as written, plus repo lint"
+check "run goal.verification.command exactly as written, plus lint/typecheck" "exactly as written, plus"
+check "lint and type check are part of the recorded gate A run" "repo lint and type check, and record the run as one gate A row"
 check "exactly one conventional commit per WP" "make **exactly one** conventional"
 check "commit emits commit.linked with its sha" "emit \`commit.linked\` with its sha"
 check "advance to implemented, hand off to goalforge-verify" "hand off to \`goalforge-verify\`"
 
 # Gotchas
 check "verified is never written here — sole authority is goalforge-verify" "sole authority"
-check "batches never commit — verify gate A checks diff paths subset owned_files" "diff paths ⊆ owned_files"
-check "one owner is the default, not the fallback" "One owner is the default, not the fallback"
+check "batches never commit: verify gate A checks diff paths subset owned_files" "diff paths ⊆ owned_files"
+
+# Retired rules stay out of the skill (absence checks; each is proven able to
+# fail on a copy that carries the old text).
+absent() {
+  local desc="$1" old="$2"
+  if grep -qF -- "$old" "$SKILL_MD"; then
+    echo "  FAIL [RETIRED]: $desc"; FAIL=$((FAIL+1))
+  elif { cat "$SKILL_MD"; printf '%s\n' "$old"; } | grep -qF -- "$old"; then
+    echo "  PASS [RETIRED]: $desc"; PASS=$((PASS+1))
+  else
+    echo "  FAIL [RETIRED]: $desc (check cannot fail)"; FAIL=$((FAIL+1))
+  fi
+}
+absent "no attempts counter of its own" "attempts >= 2"
+absent "no mandatory single owner" "One agent owns the whole WP"
+absent "no execute-entry gate render" "is a human gate (C7)"
+
+LC="$(wc -l < "$SKILL_MD")"
+if [ "$LC" -le 125 ]; then
+  echo "  PASS [STATIC-CONTRACT]: SKILL.md <= 125 lines (got $LC)"; PASS=$((PASS+1))
+else
+  echo "  FAIL [STATIC-CONTRACT]: SKILL.md <= 125 lines (got $LC)"; FAIL=$((FAIL+1))
+fi
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

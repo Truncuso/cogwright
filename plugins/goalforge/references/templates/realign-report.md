@@ -1,7 +1,7 @@
 # Re-alignment: {{WP}}
 
-Feature: {{FEATURE}}. Raised by goalforge-stuck.sh on {{DATE}}: a gate A
-failure (seq {{FAIL_SEQ}}) followed the last approach switch (seq {{SWITCH_SEQ}}).
+Feature: {{FEATURE}}. Raised by goalforge-stuck.sh on {{DATE}}:
+{{CAUSE}} (newest fail: seq {{FAIL_SEQ}}).
 
 ## Tried
 
@@ -13,9 +13,9 @@ failure (seq {{FAIL_SEQ}}) followed the last approach switch (seq {{SWITCH_SEQ}}
 
 ## Options
 
-- change approach: try a third approach the human names or approves.
-- change goal: amend the WP goal so the current approach meets it.
-- stop: park the WP; no further attempts.
+- change approach: try another approach that the human names or approves.
+- change goal: amend the WP goal so that the work can meet it.
+- stop: leave the WP where it is; no further attempts.
 
 ## Spend
 

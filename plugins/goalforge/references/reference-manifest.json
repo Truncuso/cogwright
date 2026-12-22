@@ -71,6 +71,10 @@
     },
     {
       "from": "commands/implement.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "commands/implement.md",
       "path": "references/schema.md"
     },
     {
@@ -159,11 +163,27 @@
     },
     {
       "from": "references/autonomy-policy.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "references/autonomy-policy.md",
       "path": "references/state-machine.md"
     },
     {
       "from": "references/autonomy-policy.md",
       "path": "scripts/token-meter.sh"
+    },
+    {
+      "from": "references/come-backs.md",
+      "path": "references/autonomy-policy.md"
+    },
+    {
+      "from": "references/come-backs.md",
+      "path": "references/respec.md"
+    },
+    {
+      "from": "references/come-backs.md",
+      "path": "references/trace-events.md"
     },
     {
       "from": "references/finding-contract.md",
@@ -355,6 +375,10 @@
     },
     {
       "from": "skills/execute/SKILL.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/execute/SKILL.md",
       "path": "references/dispatch.yaml"
     },
     {
@@ -368,6 +392,10 @@
     {
       "from": "skills/execute/SKILL.md",
       "path": "scripts/goalforge-harness-check.sh"
+    },
+    {
+      "from": "skills/execute/SKILL.md",
+      "path": "scripts/goalforge-workflow-compile.py"
     },
     {
       "from": "skills/execute/SKILL.md",
@@ -503,6 +531,10 @@
     },
     {
       "from": "skills/run/SKILL.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/run/SKILL.md",
       "path": "references/schema.md"
     },
     {
@@ -555,6 +587,10 @@
     },
     {
       "from": "skills/verify/SKILL.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/verify/SKILL.md",
       "path": "references/expertise-map.yaml"
     },
     {
@@ -568,6 +604,10 @@
     {
       "from": "skills/verify/SKILL.md",
       "path": "references/tier-map.md"
+    },
+    {
+      "from": "skills/verify/SKILL.md",
+      "path": "scripts/goalforge-done-report.sh"
     },
     {
       "from": "skills/wayfind/SKILL.md",

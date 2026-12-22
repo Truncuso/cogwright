@@ -39,7 +39,7 @@ steps:
     human_gated: true    # hardened → ready
 
   - skill: goalforge/execute
-    purpose: "Dispatch one owning agent against the WP checklist, run goal.verification.command, land one commit; ready → executing → implemented"
+    purpose: "Build the WP in the session or through one dispatched owner when that pays, run goal.verification.command, land one commit; ready → executing → implemented"
     precondition:
       target: wp
       status: ready
