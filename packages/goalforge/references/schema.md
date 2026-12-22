@@ -395,7 +395,7 @@ writer:** `goalforge-transition.sh` (never hand-edit). Each row:
   // ── attribution stamp (auto-filled by goalforge-attribution.sh; degrade → "unknown") ──
   "mode": "human" | "auto" | "room", // human-gated edge vs autonomous engine; "room" = hardened -> ready under the approved alignment's room (C3)
   "room_ref": "alignment.md@<sha256 first 12>",  // only on a "room" row: the approval the advance relied on
-  "ready_commit": "<code-repo HEAD sha>",         // optional, every -> ready row (any mode) when --code-root resolves; read by review-depth signal 1
+  "ready_commit": "<code-repo HEAD sha>",         // optional, every -> ready row (any mode) when --code-root resolves; audit field, no reader
   "actor": "human:<git user.name>" | "<skill|auto>",
   "session": "<CLAUDE_CODE_SESSION_ID>",
   "model": "<opus|sonnet|deepseek-v4-pro|…>",
@@ -485,14 +485,11 @@ reference lists the same ids. A value naming none does not hold under room;
 room` for such a WP, only in a feature with an approved alignment. Without room the
 existing rule is unchanged: a set `human_required` is never auto-advanced.
 
-### `goal.verification.protected_checks` and `review: requested`
+### `review: requested`
 
-- `goal.verification.protected_checks` (optional list of code-repo-relative paths):
-  the check files (tests, fixtures, the verification command's scripts) the builder
-  must not modify. The review-depth script reads it: a diff touching one sets the
-  `protected_checks` signal to `touched`, a WP without the list reads `absent`.
 - `review: requested` (optional WP frontmatter key): asks harden G3 to run one
-  reviewer on this WP whatever its severity and register. Absent is the normal case.
+  reviewer on this WP whatever its severity and register. Absent is the normal case;
+  any other value stops `goalforge-g3-needed.sh` with exit 2.
 
 ---
 
@@ -514,7 +511,6 @@ goal:
     strategy: deterministic | judge | human
     command: "<the exact reproducible command — command-only, no prose>"
     check: "<schema-5 string alias of command; under strategy: judge (any schema_version), the mapping {artifact, rubric, block_on}>"
-    protected_checks: [<code-repo-relative paths>]   # optional; check files the builder must not touch
     behaviors:                  # optional; the b1..bN oracle rows checklist
       - id: b1                  #   items reference in their `[b1,b2]` tags
         given: "<precondition>"

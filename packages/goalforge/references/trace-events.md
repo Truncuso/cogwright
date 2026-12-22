@@ -111,9 +111,9 @@ report, emitted once per C7 touchpoint. Producer:
 `execute` and `verify`. A stage exit with NO human touchpoint (`decompose`,
 `run`) carries no report obligation (wp-07 OQ3, user 2026-09-13).
 
-Five event types are added with `schema_version` 2 by goalforge-working-agreement
-wp-01 (its spec C2, C4, C5, C6): `alignment.approved`, `decision.recorded`,
-`come_back.raised`, `review.depth`, `review.depth_reset`. They are schema-only
+Three event types are added with `schema_version` 2 by goalforge-working-agreement
+wp-01 (its spec C2, C4, C6): `alignment.approved`, `decision.recorded`,
+`come_back.raised`. They are schema-only
 in that WP; their producers land in later WPs of the same feature.
 
 ### `wp.status_changed`
@@ -511,27 +511,6 @@ a run under an approved alignment returns to the human.
 | `summary` | string | yes | One-line description. |
 | `report_ref` | string | yes | Repo-relative path to the report or handoff. |
 
-### `review.depth`
-
-The gate B review depth chosen by `goalforge-review-depth.sh` (working-agreement
-spec C5), with the signals it was chosen from.
-
-| Field | Type | Required | Semantics |
-|---|---|---|---|
-| `wp` | string | yes | WP reviewed. |
-| `depth` | string (`light`\|`full`) | yes | Chosen depth. |
-| `signals` | object `{protected_checks, mutation, risk, revert}` | yes | `protected_checks`: `ok`\|`touched`\|`absent`; `mutation`: number (score) or string (e.g. `absent`); `risk`: string; `revert`: `armed`\|`tripped`. All four required, no others. |
-
-### `review.depth_reset`
-
-An attended reset of a tripped review-depth revert trigger (working-agreement
-spec C5): after it, `goalforge-review-depth.sh` chooses depth from signals again.
-
-| Field | Type | Required | Semantics |
-|---|---|---|---|
-| `reply` | string | yes | The human's verbatim reset reply. |
-| `session` | string | yes | Session id. |
-
 ## Legacy `.sdd-transitions.jsonl` derivation cross-check (task-04)
 
 The legacy ledger row shape (from `goalforge-transition.sh` `do_write`) is:
@@ -605,8 +584,8 @@ The machine-checkable contract. This is the **first** ` ```json ` block in the
 doc — the single schema home. Branches are flat: every `oneOf` branch is valid
 under any `schema_version`, and validators never select a branch set by it.
 A `schema_version` bump marks that a log may contain the types added with it
-(version 2: `alignment.approved`, `decision.recorded`, `come_back.raised`,
-`review.depth`, `review.depth_reset`); old rows are never rewritten, and a log
+(version 2: `alignment.approved`, `decision.recorded`, `come_back.raised`);
+old rows are never rewritten, and a log
 mixing version-1 and version-2 rows is legal (`goalforge-trace-derive` still
 stamps version 1).
 
@@ -646,9 +625,7 @@ stamps version 1).
         "stage.report",
         "alignment.approved",
         "decision.recorded",
-        "come_back.raised",
-        "review.depth",
-        "review.depth_reset"
+        "come_back.raised"
       ]
     },
     "schema_version": { "type": "integer", "minimum": 1 }
@@ -1131,37 +1108,6 @@ stamps version 1).
         "report_ref": { "type": "string" }
       },
       "required": ["type", "wp", "kind", "summary", "report_ref"],
-      "additionalProperties": false
-    },
-    {
-      "properties": {
-        "type": { "const": "review.depth" },
-        "seq": {}, "ts": {}, "schema_version": {},
-        "wp": { "type": "string" },
-        "depth": { "type": "string", "enum": ["light", "full"] },
-        "signals": {
-          "type": "object",
-          "required": ["protected_checks", "mutation", "risk", "revert"],
-          "additionalProperties": false,
-          "properties": {
-            "protected_checks": { "type": "string", "enum": ["ok", "touched", "absent"] },
-            "mutation": { "type": ["number", "string"] },
-            "risk": { "type": "string" },
-            "revert": { "type": "string", "enum": ["armed", "tripped"] }
-          }
-        }
-      },
-      "required": ["type", "wp", "depth", "signals"],
-      "additionalProperties": false
-    },
-    {
-      "properties": {
-        "type": { "const": "review.depth_reset" },
-        "seq": {}, "ts": {}, "schema_version": {},
-        "reply": { "type": "string" },
-        "session": { "type": "string" }
-      },
-      "required": ["type", "reply", "session"],
       "additionalProperties": false
     }
   ]

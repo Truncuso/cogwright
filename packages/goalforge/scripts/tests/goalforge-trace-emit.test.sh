@@ -82,7 +82,7 @@ else
     echo "$OUT5" | sed 's/^/        /'
 fi
 
-# ── working-agreement wp-01: five schema_version-2 types (b1-b4) ────────────
+# ── working-agreement wp-01: three schema_version-2 types (b1-b4) ────────────
 READ="$SD/../goalforge-trace-read"
 TRANSITION="$SD/../goalforge-transition.sh"
 FX="$SD/fixtures/trace-types"
@@ -94,8 +94,6 @@ B1_ROWS=(
   '{"type":"alignment.approved","feature":"feat-x","sha256":"'"$SHA64"'","alignment_version":1,"covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
   '{"type":"decision.recorded","wp":"wp-01-x","kind":"choice","what":"use flat branches","why":"simpler","reversible":true,"session":"fixture-session"}'
   '{"type":"come_back.raised","wp":"wp-01-x","kind":"stuck","summary":"two approaches failed","report_ref":"feat-x/wp-01-x/realign-2026-12-17.md"}'
-  '{"type":"review.depth","wp":"wp-01-x","depth":"light","signals":{"protected_checks":"ok","mutation":0.85,"risk":"low","revert":"armed"}}'
-  '{"type":"review.depth_reset","reply":"reset it","session":"fixture-session"}'
   '{"type":"wp.status_changed","wp":"wp-01-x","from":"spec","to":"hardened"}'
 )
 
@@ -103,15 +101,15 @@ B1_ROWS=(
 emit_rc() { "$EMIT" --feature-dir "$1" --event "$2" >/dev/null 2>&1; echo $?; }
 sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 
-# ── b1 allow: six rows land, every one stamped schema_version exactly 2 ─────
+# ── b1 allow: four rows land, every one stamped schema_version exactly 2 ─────
 FD6="$T/v2-allow"; mkdir -p "$FD6"
 rcs=""
 for row in "${B1_ROWS[@]}"; do rcs+="$(emit_rc "$FD6" "$row")"; done
 SV="$(python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print(len(r), sorted({x["schema_version"] for x in r}))' "$FD6/trace-events.jsonl" 2>&1)"
-if [[ "$rcs" == "000000" && "$SV" == "6 [2]" ]]; then
-    ok "b1 allow: 5 new types + wp.status_changed exit 0, all rows schema_version 2"
+if [[ "$rcs" == "0000" && "$SV" == "4 [2]" ]]; then
+    ok "b1 allow: 3 new types + wp.status_changed exit 0, all rows schema_version 2"
 else
-    bad "b1 allow: expected rcs 000000 and '6 [2]' (rcs=$rcs, rows/versions=$SV)"
+    bad "b1 allow: expected rcs 0000 and '4 [2]' (rcs=$rcs, rows/versions=$SV)"
 fi
 
 # ── b3 allow: wp null and wp string on decision.recorded and come_back.raised
@@ -133,9 +131,9 @@ done
 
 # ── b2 block: each malformed row exits 2 and leaves the log byte-identical ──
 FD8="$T/v2-block"; mkdir -p "$FD8"
-"$EMIT" --feature-dir "$FD8" --event "${B1_ROWS[5]}" >/dev/null 2>&1
+"$EMIT" --feature-dir "$FD8" --event "${B1_ROWS[3]}" >/dev/null 2>&1
 # Derived per type: drop the last field (missing required) and add "extra":1.
-mapfile -t B2_DERIVED < <(python3 - "${B1_ROWS[@]:0:5}" <<'PY'
+mapfile -t B2_DERIVED < <(python3 - "${B1_ROWS[@]:0:3}" <<'PY'
 import json, sys
 for raw in sys.argv[1:]:
     row = json.loads(raw)
@@ -147,13 +145,15 @@ PY
 B2_ROWS=(
   "${B2_DERIVED[@]}"
   '{"type":"come_back.raised","wp":"wp-01-x","kind":"unsure","summary":"s","report_ref":"r.md"}'
-  '{"type":"review.depth","wp":"wp-01-x","depth":"medium","signals":{"protected_checks":"ok","mutation":0.9,"risk":"low","revert":"armed"}}'
+  # removed types (wp-04), in the shape valid before their removal
+  '{"type":"review.depth","wp":"wp-01-x","depth":"light","signals":{"protected_checks":"ok","mutation":0.85,"risk":"low","revert":"armed"}}'
+  '{"type":"review.depth_reset","reply":"reset it","session":"fixture-session"}'
   '{"type":"decision.recorded","wp":"wp-01-x","kind":"other","what":"w","why":"y","reversible":true,"session":"fixture-session"}'
   '{"type":"alignment.approved","feature":"feat-x","sha256":"abc","alignment_version":1,"covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
   '{"type":"alignment.approved","feature":"feat-x","sha256":"'"$SHA64"'","alignment_version":"1","covers":["hardened->ready"],"reply":"yes","session":"fixture-session"}'
   '{"type":"decision.recorded","wp":5,"kind":"choice","what":"w","why":"y","reversible":true,"session":"fixture-session"}'
 )
-if [[ "${#B2_DERIVED[@]}" -ne 10 ]]; then bad "b2 block: expected 10 derived rows, got ${#B2_DERIVED[@]}"; fi
+if [[ "${#B2_DERIVED[@]}" -ne 6 ]]; then bad "b2 block: expected 6 derived rows, got ${#B2_DERIVED[@]}"; fi
 for row in "${B2_ROWS[@]}"; do
     before="$(sha_of "$FD8/trace-events.jsonl")"
     rc="$(emit_rc "$FD8" "$row")"
@@ -164,6 +164,13 @@ for row in "${B2_ROWS[@]}"; do
         bad "b2 block: $row (rc=$rc, log changed: $([[ "$before" == "$after" ]] && echo no || echo yes))"
     fi
 done
+
+# ── wp-04 b4: the removed type leaves nothing behind in the schema doc ───────
+if grep -q 'review\.depth' "$SD/../../references/trace-events.md"; then
+    bad "b4 removal: review.depth still occurs in references/trace-events.md"
+else
+    ok "b4 removal: review.depth occurs nowhere in references/trace-events.md"
+fi
 
 # ── b4 replay: archived version-1 rows validate and read, alone and mixed ───
 # validate_all <log> -> "OK <n>" when every row passes _validate(row, load_schema())
@@ -234,8 +241,8 @@ rcs=""
 for row in "${B1_ROWS[@]}"; do rcs+="$(emit_rc "$MF" "$row")"; done
 MIXV="$(python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print(sorted({x["schema_version"] for x in r}), r[-1]["seq"])' "$MF/trace-events.jsonl")"
 V="$(validate_all "$MF/trace-events.jsonl")"
-if [[ "$rcs" == "000000" && "$MIXV" == "[1, 2] 330" && "$V" == "OK 331" ]]; then
-    ok "b4 replay: mixed v1+v2 log (331 rows) validates, seq continues to 330"
+if [[ "$rcs" == "0000" && "$MIXV" == "[1, 2] 328" && "$V" == "OK 329" ]]; then
+    ok "b4 replay: mixed v1+v2 log (329 rows) validates, seq continues to 328"
 else
     bad "b4 replay: mixed log (rcs=$rcs, versions/last-seq=$MIXV, validate=$V)"
 fi

@@ -22,5 +22,3 @@
 {"seq":21,"ts":"2026-12-17T10:00:00Z","type":"alignment.approved","schema_version":2,"feature":"feat-x","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","alignment_version":1,"covers":["hardened->ready"],"reply":"yes","session":"80ec009c"}
 {"seq":22,"ts":"2026-12-17T10:00:00Z","type":"decision.recorded","schema_version":2,"wp":"wp-01-x","kind":"choice","what":"use flat branches","why":"simpler","reversible":true,"session":"80ec009c"}
 {"seq":23,"ts":"2026-12-17T10:00:00Z","type":"come_back.raised","schema_version":2,"wp":null,"kind":"stuck","summary":"two approaches failed","report_ref":"feat-x/wp-01-x/realign-2026-12-17.md"}
-{"seq":24,"ts":"2026-12-17T10:00:00Z","type":"review.depth","schema_version":2,"wp":"wp-01-x","depth":"light","signals":{"protected_checks":"ok","mutation":0.85,"risk":"low","revert":"armed"}}
-{"seq":25,"ts":"2026-12-17T10:00:00Z","type":"review.depth_reset","schema_version":2,"reply":"reset it","session":"80ec009c"}
