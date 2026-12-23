@@ -4,7 +4,7 @@
 # Usage:
 #   goalforge-transition.sh <path> <to> --reason "<text>" \
 #       [--from <s>] [--actor <id>] [--override] \
-#       [--mode human|auto|evidence] [--evidence <path>] \
+#       [--mode human|auto|evidence|room] [--evidence <path>] \
 #       [--agent <id>] [--decision-ref <ref>] [--commit <sha>] [--code-root <dir>]
 #   goalforge-transition.sh --self-test
 #
@@ -359,7 +359,7 @@ PY
 # ── The write: atomic status/stage_updated rewrite + ledger append ───────────
 do_write() {
     # args: overview to today ledger wp from reason actor override commit ts
-    #       session model provider agent mode decision_ref
+    #       session model provider agent mode decision_ref [room_ref ready_commit]
     python3 - "$@" <<'PY'
 import sys, json, os, re, tempfile
 (overview, to, today, ledger, wp, frm, reason,
@@ -400,6 +400,9 @@ row = {"ts": ts, "wp": wp, "from": frm, "to": to, "reason": reason,
        "actor": actor, "override": override == "true", "commit": commit,
        "mode": mode, "session": session, "model": model,
        "provider": provider, "agent": agent, "decision_ref": decision_ref}
+for key, val in zip(("room_ref", "ready_commit"), sys.argv[18:20]):
+    if val:
+        row[key] = val
 with open(ledger, "a", encoding="utf-8") as f:
     f.write(json.dumps(row, sort_keys=False) + "\n")
 PY
@@ -632,6 +635,23 @@ transition() {
         echo "ERROR: reverse transition $FROM -> $TO requires --reason" >&2; return 1
     fi
 
+    # ── Room gate (references/state-machine.md §Policy; spec C3) ─────────────
+    # --mode room is legal only on WP hardened -> ready at schema_version >= 6;
+    # goalforge_room.py decides the rest (approved alignment, room.covers, the
+    # exclusions) and prints room_ref on a pass. --override never lifts it.
+    # Outside the human-gate branch below, before any write. Refusal: exit 2.
+    local ROOM_REF=""
+    if [[ "$MODE" == "room" ]]; then
+        if [[ "$KIND" != "wp" || "$FROM" != "hardened" || "$TO" != "ready" ]]; then
+            echo "room refused: edge: $KIND $FROM -> $TO; --mode room moves only WP hardened -> ready" >&2; return 2
+        fi
+        if [[ "$(schema_strict6 "$OVERVIEW")" != 1 ]]; then
+            echo "room refused: schema: $(basename "$WP_DIR") is below schema_version 6" >&2; return 2
+        fi
+        ROOM_REF="$(python3 "$SCRIPT_DIR/goalforge_room.py" "$OVERVIEW" "$FEATURE_DIR")" || return 2
+        [[ "$ROOM_REF" == alignment.md@* ]] || { echo "room refused: room predicate gave no room_ref" >&2; return 2; }
+    fi
+
     # ── Human gate (references/state-machine.md §Policy) ─────────────────────
     # At schema_version >= 6 an edge whose row carries `human_gated: yes` (WP
     # hardened -> ready, feature spec -> ready), and WP spec -> ready, which the
@@ -644,7 +664,7 @@ transition() {
     if [[ "$KIND" == "wp" && "$TO" == "ready" && ( "$FROM" == "hardened" || "$FROM" == "spec" ) ]]; then
         HG_GATED=1; HG_AUTO=1
     fi
-    if [[ "$HG_GATED" == 1 && "$MODE" != "human" && "$(schema_strict6 "$OVERVIEW")" == 1 ]]; then
+    if [[ "$HG_GATED" == 1 && "$MODE" != "human" && "$MODE" != "room" && "$(schema_strict6 "$OVERVIEW")" == 1 ]]; then
         if [[ "$HG_AUTO" == 1 && "$MODE" == "auto" ]]; then
             PRED_FAIL="$(auto_predicate_failures "$OVERVIEW")" \
                 || { echo "ERROR: auto-advance predicate reader failed on $OVERVIEW; refused" >&2; return 1; }
@@ -759,6 +779,17 @@ transition() {
                 echo "ready refused: goal_approved_version missing or != recomputed hash (run goalforge-goal-hash.sh --record $WP_DIR)" >&2
                 return 1
             fi
+        fi
+    fi
+
+    # ── ready_commit (spec C2): every -> ready row records the code root's HEAD
+    # when --code-root names a git work tree; anything else refuses here.
+    local READY_COMMIT=""
+    if [[ "$TO" == "ready" && -n "$CODE_ROOT_ARG" ]]; then
+        [[ "$(git -C "$CODE_ROOT_ARG" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] \
+            && READY_COMMIT="$(git -C "$CODE_ROOT_ARG" rev-parse HEAD 2>/dev/null)" || READY_COMMIT=""
+        if [[ ! "$READY_COMMIT" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo "ERROR: ready refused: --code-root $CODE_ROOT_ARG is not a git work tree with a HEAD commit" >&2; return 2
         fi
     fi
 
@@ -1030,7 +1061,8 @@ PY
     TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"  # inside the lock: ts order == ledger order (L1-l8)
     do_write "$OVERVIEW" "$TO" "$TODAY" "$LEDGER" "$WP_NAME" "$FROM" \
              "$REASON" "$ACTOR" "$OVERRIDE" "$COMMIT" "$TS" \
-             "$SESSION" "$MODEL" "$PROVIDER" "$AGENT" "$MODE" "$DECISION_REF"
+             "$SESSION" "$MODEL" "$PROVIDER" "$AGENT" "$MODE" "$DECISION_REF" \
+             "$ROOM_REF" "$READY_COMMIT"
     flock -u 9
     exec 9>&-
 
@@ -1715,8 +1747,13 @@ if [[ "$SELFTEST" -eq 1 ]]; then
     exit $?
 fi
 
+case "$MODE" in
+    human|auto|evidence|room) ;;
+    *) echo "ERROR: unknown --mode $MODE (allowed: human, auto, evidence, room)" >&2; exit 2 ;;
+esac
+
 if [[ "${#POS[@]}" -lt 2 ]]; then
-    echo "ERROR: usage: goalforge-transition.sh <wp-path> <to> --reason \"<text>\" [--from <s>] [--actor <id>] [--override] [--mode human|auto|evidence] [--evidence <path>] [--agent <id>] [--decision-ref <ref>] [--commit <sha>] [--code-root <dir>]" >&2
+    echo "ERROR: usage: goalforge-transition.sh <wp-path> <to> --reason \"<text>\" [--from <s>] [--actor <id>] [--override] [--mode human|auto|evidence|room] [--evidence <path>] [--agent <id>] [--decision-ref <ref>] [--commit <sha>] [--code-root <dir>]" >&2
     exit 1
 fi
 

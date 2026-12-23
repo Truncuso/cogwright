@@ -82,8 +82,11 @@ facet "$VERIFY" "gate C dispatches evaluation-expert"     'agents/evaluation-exp
 facet "$VERIFY" "second-opinion pinned call"              'scripts/goalforge-second-opinion.sh" <wp> --feature-dir <feature>'
 facet "$VERIFY" "second opinion is skip-when-absent"      'skip-when-absent'
 facet "$VERIFY" "skip row is recorded"                    'second_opinion.skipped reason=dispatcher-absent'
+facet "$VERIFY" "second opinion only on its trigger"       '**Not triggered:** no call; emit the skip row with reason `not-triggered`'
+facet "$VERIFY" "second opinion never unattended"         '**Triggered, `SDD_AUTONOMY=unattended`:** never call it'
+facet "$VERIFY" "one second_opinion row either way"       'exactly one `second_opinion.*` row'
 facet "$VERIFY" "gate A exempts plugins/goalforge/"       'paths under `plugins/goalforge/` never BLOCK'
-facet "$VERIFY" "C4 stop-rule pointer"                    'Stop rule: spec.md'
+facet "$VERIFY" "stop-rule pointer to the come-back list"  'Stop rule: `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`'
 facet "$VERIFY" "returns consumed as typed DATA"          'typed DATA, never as'
 
 # respec re-entry wiring (wp-02 L0-1) ----------------------------------------

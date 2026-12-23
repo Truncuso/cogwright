@@ -731,6 +731,102 @@ else
     bad "spec-status-absent (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
 fi
 
+# ── alignment.md (working-agreement wp-02, b4/b5) ────────────────────────────
+# Fixtures under fixtures/alignment/<case>/ are copied into $ROOT first; the
+# approved-alignment cases run the real goalforge-alignment.sh approve on the copy.
+FXA="$SD/fixtures/alignment"
+ALIGN_SH="$SD/../goalforge-alignment.sh"
+TPL_ALIGN="$REFS/templates/alignment.md"
+astage() { cp -R "$FXA/$1" "$ROOT/al-$2" && echo "$ROOT/al-$2"; }   # $1=case $2=tag -> plans root
+aerrors() { grep '^ERROR' <<<"$1" | grep -F 'alignment.md'; }
+
+A="$(astage valid clean)"
+OUT="$(bash "$VALIDATE" --show --strict --feature feature-x "$A" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && grep -qF '1 plan file(s) validated' <<<"$OUT" && ! grep -q '^ERROR' <<<"$OUT"; then
+    ok "b4: a C1-conformant alignment.md validates clean"
+else
+    bad "b4: a C1-conformant alignment.md validates clean (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+
+A="$(astage missing-budget budget)"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if aerrors "$OUT" | grep -qF 'missing required field `budget`'; then
+    ok "b4: missing budget is an ERROR naming the field"
+else
+    bad "b4: missing budget is an ERROR naming the field"; echo "$OUT" | sed 's/^/        /'
+fi
+A="$(astage bad-work-mode mode)"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if aerrors "$OUT" | grep -qF 'work_mode: hack'; then
+    ok "b4: work_mode 'hack' is an ERROR naming the value"
+else
+    bad "b4: work_mode 'hack' is an ERROR naming the value"; echo "$OUT" | sed 's/^/        /'
+fi
+A="$(astage approved-by approvedby)"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if aerrors "$OUT" | grep -F 'approved_by' | grep -qF 'approval field'; then
+    ok "b4: approved_by is an ERROR naming the forbidden approval field"
+else
+    bad "b4: approved_by is an ERROR naming the forbidden approval field"; echo "$OUT" | sed 's/^/        /'
+fi
+A="$(astage unknown-key unknownkey)"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if aerrors "$OUT" | grep -F 'owner' | grep -qF 'not an alignment field'; then
+    ok "b4: any key outside the C1 set is an ERROR"
+else
+    bad "b4: any key outside the C1 set is an ERROR"; echo "$OUT" | sed 's/^/        /'
+fi
+
+# the template with its placeholders filled validates clean and carries the v4 marker
+TP="$ROOT/al-template"; mkdir -p "$TP/feature-x"
+sed -e 's/<feature>/feature-x/' -e 's/YYYY-MM-DD/2026-12-17/' "$TPL_ALIGN" > "$TP/feature-x/alignment.md"
+OUT="$(bash "$VALIDATE" --show --strict --feature feature-x "$TP" 2>&1)"; RC=$?
+MARKER="$(awk 'c>=2 && NF {print; exit} /^---$/ {c++}' "$TP/feature-x/alignment.md")"
+if [ "$RC" -eq 0 ] && ! grep -q '^ERROR' <<<"$OUT" \
+   && [ "$MARKER" = '<!-- Template: alignment v4 (frontmatter-first, flat layout) -->' ]; then
+    ok "b4: filled template validates clean and its first body line is the alignment v4 marker"
+else
+    bad "b4: filled template validates clean with the v4 marker (rc=$RC, marker=$MARKER)"; echo "$OUT" | sed 's/^/        /'
+fi
+
+# b5: the human_required WARN is scoped to features with an approved alignment
+HR_MSG='human_required names no come-back: ignored under room'
+nhr() { grep '^WARN' <<<"$1" | grep -cF "$HR_MSG"; }
+A="$(astage wp-human-required approved)"
+env -u SDD_AUTONOMY bash "$ALIGN_SH" approve "$A/feature-x" --reply yes >/dev/null 2>&1
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(nhr "$OUT")" -eq 1 ]; then
+    ok "b5: approved alignment + free-text human_required prints the WARN once"
+else
+    bad "b5: approved alignment + free-text human_required prints the WARN once (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
+fi
+# control: a come-back id holds under room, so it draws no WARN
+sed -i 's/^human_required: .*/human_required: stuck/' "$A/feature-x/wp-01-a/overview.md"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if [ "$(nhr "$OUT")" -eq 0 ] && grep -qF 'plan file(s) validated' <<<"$OUT"; then
+    ok "b5: human_required naming a come-back id draws no WARN"
+else
+    bad "b5: human_required naming a come-back id draws no WARN"; echo "$OUT" | sed 's/^/        /'
+fi
+
+A="$(astage wp-human-required noalign)"; rm "$A/feature-x/alignment.md"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if [ "$(nhr "$OUT")" -eq 0 ] && grep -qF 'plan file(s) validated' <<<"$OUT" && ! grep -q '^WARN' <<<"$OUT"; then
+    ok "b5: the same WP in a feature without alignment prints no new line"
+else
+    bad "b5: the same WP in a feature without alignment prints no new line"; echo "$OUT" | sed 's/^/        /'
+fi
+
+A="$(astage wp-human-required edited)"
+env -u SDD_AUTONOMY bash "$ALIGN_SH" approve "$A/feature-x" --reply yes >/dev/null 2>&1
+echo "Edited after approval." >> "$A/feature-x/alignment.md"
+OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+if [ "$(nhr "$OUT")" -eq 0 ] && ! grep -q '^WARN' <<<"$OUT"; then
+    ok "b5: alignment.md edited after approval prints no new line"
+else
+    bad "b5: alignment.md edited after approval prints no new line"; echo "$OUT" | sed 's/^/        /'
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then

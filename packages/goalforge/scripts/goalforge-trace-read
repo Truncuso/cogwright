@@ -42,7 +42,7 @@ LOG_NAME = "trace-events.jsonl"
 
 # schema_version → parse branch. A new schema version registers a new branch;
 # it never rewrites an emitted row (append-only substrate).
-KNOWN_SCHEMA_VERSIONS = (1,)
+KNOWN_SCHEMA_VERSIONS = (1, 2)
 
 
 class TraceReadError(Exception):
@@ -57,7 +57,16 @@ def _parse_v1(row: dict) -> dict:
     return row
 
 
-_PARSERS = {1: _parse_v1}
+def _parse_v2(row: dict) -> dict:
+    """schema_version == 2 parse branch: same envelope as v1 (the bump only
+    marks that the log may carry the five working-agreement types)."""
+    for field in ("seq", "type", "schema_version"):
+        if field not in row:
+            raise TraceReadError(f"v2 row missing envelope field '{field}'")
+    return row
+
+
+_PARSERS = {1: _parse_v1, 2: _parse_v2}
 
 
 def _branch(row: dict) -> dict:

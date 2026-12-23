@@ -17,7 +17,8 @@ skill" — do not retry that call. This command is its only entry.
    procedure in-session. Its sibling `chain.yaml` declares the step sequence;
    `goalforge-run` never reorders or extends it.
 2. Parse `$ARGUMENTS`: an optional feature or WP slug, and an optional
-   `--dry-run` literal. Empty slug → ask the user which feature to drive.
+   `--dry-run` literal.
+   Empty slug → ask the user which feature to drive (not a come-back).
 3. **`--dry-run`** — resolve and print the dispatch plan with no side effects
    (no files written, no subagents dispatched). The deterministic gate is:
    ```bash
@@ -37,7 +38,12 @@ skill" — do not retry that call. This command is its only entry.
 
 - `/spec`, `/plan`, `/implement`, `/verify` remain the stage-at-a-time entry
   points; prefer them when only one stage is wanted.
-- Human gates are never auto-advanced by this command: the gated transitions
-  stop and wait for explicit user approval.
+- Your approvals are `spec → ready` and each `hardened → ready` that the run may not
+  take itself; an approved `alignment.md` gives it room for the second kind. The run
+  waits for a missing approval (not a come-back).
+- Between approvals the run decides alone and records it. It returns only for the
+  seven come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
+- A failed verify gate sends the WP back to `executing` for one fix round. Verify calls
+  another provider only when verify's trigger holds, and never unattended.
 - `<PLANS_ROOT>` resolves per `${CLAUDE_PLUGIN_ROOT}/references/schema.md`
   §PLANS_ROOT resolution.

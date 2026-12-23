@@ -42,7 +42,30 @@ is illegal.
   `--override` does not lift the refusal. Schema 5 and unversioned WPs are
   exempt. `human_gated` does not change edge legality or `reason_required`. A
   WP whose frontmatter sets `human_required:` is never auto-advanced regardless
-  of signal (C7).
+  of signal (C7); under `--mode room` (below) a `human_required:` naming a
+  come-back id holds, and any other value does not.
+- **Room (WP `hardened→ready` only, `--mode room`).** At `schema_version >= 6`
+  `goalforge-transition.sh` passes `hardened→ready --mode room` without human
+  approval iff all hold: the feature's `alignment.md` sha256 equals the newest
+  `alignment.approved` row (written only by `goalforge-alignment.sh approve`);
+  its `room.covers` holds `hardened->ready`; on `register: production` (absent
+  reads as production) `severity` is `LOW` or `MEDIUM`; `task_type ≠ migration`;
+  and `human_required:` names no come-back id from `references/trace-events.md`
+  (named = the whole value or its leading token, split on `:` or whitespace,
+  equals an id case-insensitively; unreadable ids refuse any set value). Only
+  rows carrying `feature`, `covers`, `reply` and a 64-hex `sha256` count as
+  approvals. A non-string `task_type`, `severity`, `register` or
+  `human_required` is unreadable input. The ledger row carries `mode: room`
+  and `room_ref: alignment.md@<first 12 of the approved sha256>`. Any other
+  case exits 2 with stderr `room refused: <clause>` (`edge`, `schema`, `no
+  approved alignment`, `alignment.md changed since approval`, `room`,
+  `severity`, `task_type`, `human_required`), failing closed on unreadable
+  inputs; `--override` never lifts it. `--mode` itself must be one of
+  `human`, `auto`, `evidence`, `room` (exit 2 otherwise).
+- **ready_commit.** Every `-> ready` ledger row carries `ready_commit` (the
+  HEAD of `--code-root`) when `--code-root` names a git work tree; without
+  `--code-root` the key is absent, and a `--code-root` that is not a git work
+  tree refuses the move (exit 2) before the write.
 - **Signal-scoped auto-advance exception (WP `hardened→ready` and `spec→ready`).**
   The calling skill may advance a WP to `ready` WITHOUT human approval **iff**
   all hold: `severity` is `LOW` or `MEDIUM` (absent or any other value keeps

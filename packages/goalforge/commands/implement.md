@@ -1,5 +1,5 @@
 ---
-description: "Execute ONE work package via goalforge-execute: dispatch its checklist to one owning agent, run the WP verification command, land exactly one commit, and leave the WP at `implemented`. Quality sign-off is /verify. With no argument, picks the next ready WP whose dependencies are satisfied. NOT the whole chain — that is /goalforge-run; decomposing a spec is /plan."
+description: "Execute ONE work package via goalforge-execute: build its checklist in the session or through one dispatched owner when that pays, run the WP verification command, land exactly one commit, and leave the WP at `implemented`. Quality sign-off is /verify. With no argument, picks the next ready WP whose dependencies are satisfied. NOT the whole chain — that is /goalforge-run; decomposing a spec is /plan."
 ---
 
 # /implement
@@ -27,16 +27,16 @@ Run `goalforge-execute` on the named (or auto-selected) WP:
 
 1. Reads `<wp>/overview.md` — asserts `status: ready` (or resumes an
    `executing` WP); aborts on any other status.
-2. Dispatches the `## Checklist` to ONE owning agent at an explicitly resolved
-   model + effort, splitting into non-committing batches only under the C5
-   conditions (more than 8 owned files, or disjoint `{files:}` + `parallel: true`).
-3. Runs the WP's `goal.verification.command`, re-dispatching on failure within
-   the stop rule (goal met | 2 attempts | token ceiling | premise-blocked | same
-   gate twice).
+2. Builds the `## Checklist` in the session, or dispatches it to one owner at an
+   explicitly resolved model + effort when that pays. Batches that do not commit
+   are used only for more than 8 owned files, or disjoint `{files:}` + `parallel: true`.
+3. Runs the WP's `goal.verification.command` after each finished attempt, records
+   the result, and asks `goalforge-stuck.sh` after a failure whether to go on.
 4. Lands exactly ONE conventional commit and advances the WP to `implemented`.
 
 `/implement` never writes `status: verified` — gates A/B/C in `/verify` do.
-One WP at a time. If stuck, ask — don't guess.
+One WP at a time. Decide open points alone and record them. The only exceptions are the
+seven come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
 
 ## Rules
 

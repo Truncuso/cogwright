@@ -1,0 +1,25 @@
+---
+type: alignment
+alignment_version: 1
+feature: feature-x
+created: 2026-12-17
+work_mode: build
+room:
+  covers: [hardened->ready]
+metric: null
+delivery: [decided-alone, evidence-for-done]
+---
+
+<!-- Template: alignment v4 (frontmatter-first, flat layout) -->
+
+## Why
+
+Fixture record for goalforge-alignment tests.
+
+## What good looks like
+
+The approve script and the validator react to this file.
+
+## Notes
+
+None.

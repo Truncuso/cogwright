@@ -26,9 +26,16 @@ in-session — `${CLAUDE_PLUGIN_ROOT}/skills/capture/SKILL.md` and
 `goalforge-run` orchestrator (`${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md`) is
 the alternative when the whole chain should be driven end-to-end.
 
+On the attended path, capture and spec are one alignment session: no stop between
+them. The human is asked the alignment questions once, in the same conversation
+that captures the idea (`goalforge-spec` Step 2a). If the `interview` skill is
+absent, it asks the same questions with `AskUserQuestion`. If the `alignment`
+preset is unknown, it re-invokes the front door with `preset: spec-grill` in the
+same turn and says so in one line. No fallback advances status.
+
 **If no `<PLANS_ROOT>/<feature>/` folder exists yet for the described idea:**
 
-1. Run `goalforge-capture` — scaffolds `<feature>/overview.md` with frontmatter
+1. Run `goalforge-capture` (its intake grill is folded into the alignment session) — scaffolds `<feature>/overview.md` with frontmatter
    metadata, captures the raw idea, and creates the feature folder in the flat
    layout at `status: draft`.
 2. Run `goalforge-spec` — a design pass producing `<feature>/spec.md`: the goal
@@ -48,7 +55,9 @@ the alternative when the whole chain should be driven end-to-end.
   first spec; a `respec/<YYYY-MM-DD>-<slug>/` proposal for a revision) and
   presents it to the user.
 - **Wait for explicit user approval** before the feature status advances:
-  the ratification on `spec → ready` is the single spec-approval gate.
+  the ratification on `spec → ready` is the single spec-approval gate. The
+  reply approves the alignment first (`goalforge-alignment.sh approve`); a
+  refusal leaves the feature at `spec`.
 - If the user requests changes, loop `goalforge-spec` until they approve.
 - A WP leaves `/spec` at `status: spec` ONLY when both its **outcome** and its
   **verification method** are written. Unresolved unknowns keep it at `draft`.
