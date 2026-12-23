@@ -46,7 +46,7 @@ steps:
     workflow_script: run/workflows/<wp>.js   # compiled by scripts/goalforge-workflow-compile.py; launched via the Workflow tool
 
   - skill: goalforge/verify
-    purpose: "Gates A (deterministic + owned-files boundary), B (fresh-context diff review), C (goal judge + one foreign second opinion); implemented → verified"
+    purpose: "Gates A (deterministic + owned-files boundary), B (fresh-context diff review), C (goal judge, plus a second opinion when its trigger holds); implemented → verified"
     precondition:
       target: wp
       status: implemented

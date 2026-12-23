@@ -123,7 +123,7 @@ done
 # ── sequence table ─────────────────────────────────────────────────────────
 # Tokens, in seq order: R = hardened -> ready, W = walk-back to ready,
 # X = -> executing, I = -> implemented, S = approach-switch, C = come_back.raised
-# kind stuck, x = execute gate A fail, Ap = gate A pass, Af Bf Cf = verify gate
+# kind stuck, D = come_back.raised kind done, x = execute gate A fail, Ap = gate A pass, Af Bf Cf = verify gate
 # fails. Verdict: "-" = not stuck, else the cause the script names.
 # "new" = come_back rows (and reports) the first run adds.
 build() { # <feature-dir> <token>... -> writes the trace and a WP dir
@@ -140,6 +140,7 @@ build() { # <feature-dir> <token>... -> writes the trace and a WP dir
             I) body='"type":"wp.status_changed","from":"executing","to":"implemented"' ;;
             S) body='"type":"decision.recorded","kind":"approach-switch","what":"switch at '$seq'","why":"w","reversible":true,"session":"s"' ;;
             C) body='"type":"come_back.raised","kind":"stuck","summary":"s","report_ref":"feature-x/wp-01/findings.md"' ;;
+            D) body='"type":"come_back.raised","kind":"done","summary":"s","report_ref":"feature-x/wp-01/findings.md"' ;;
             x) body='"type":"gate.result","gate":"A","result":"fail","reason":"execute: red at '$seq'"' ;;
             Ap) body='"type":"gate.result","gate":"A","result":"pass","reason":"green"' ;;
             Af|Bf|Cf) body='"type":"gate.result","gate":"'${tok%f}'","result":"fail","reason":"finding at '$seq'"' ;;
@@ -210,8 +211,34 @@ answered, own switch, fail|R X x x x C S x S x|execute:switch|1
 unanswered stays stuck|R X x x x C|execute:3|0
 second switch does not hide the fail|R X x S x S|execute:switch|1
 spec to ready is a start|P X x x P X x|-|0
+a pass clears two execute fails|R X x x Ap x|-|0
+a pass clears a switch|R X x S Ap x|-|0
+a pass clears two execute fails, then a gate B round|R X x x Ap I Bf X x|-|0
+a pass clears a switch, then a gate B round|R X x S Ap I Bf X x|-|0
+a switch after another come-back is no answer|R X x x D S x|execute:switch|1
 CASES
-check "sequence table: 13 stuck cases, 15 controls ran" test "$STUCK_N/$CLEAR_N" == "13/15"
+check "sequence table: 14 stuck cases, 19 controls ran" test "$STUCK_N/$CLEAR_N" == "14/19"
+
+# ── no gate row for this WP: the caller used a wrong id, never "not stuck" ──
+refuses() { # <label> <feature-dir> : exit 2, the message names the WP, nothing written
+    local label="$1" fd="$2" err rc before after
+    before="$(find "$fd" -type f -exec sha256sum {} + | sort)"
+    err="$("$STUCK" "$fd/wp-01" 2>&1 >/dev/null)"; rc=$?
+    after="$(find "$fd" -type f -exec sha256sum {} + | sort)"
+    check "$label: exit 2" test "$rc" -eq 2
+    check "$label: the message names the WP" grep -qF 'wp-01' <<<"$err"
+    check "$label: nothing written" test "$before" == "$after"
+}
+build "$T/nolog/feature-x" x; rm "$T/nolog/feature-x/trace-events.jsonl"
+refuses "missing log" "$T/nolog/feature-x"
+build "$T/norow/feature-x" R X S
+refuses "no gate row for the WP" "$T/norow/feature-x"
+build "$T/otherwp/feature-x" R X x x x
+sed -i 's/"wp":"wp-01"/"wp":"01"/' "$T/otherwp/feature-x/trace-events.jsonl"
+refuses "fails recorded under another id" "$T/otherwp/feature-x"
+build "$T/hardenrow/feature-x" Ap R X
+sed -i 's/"gate":"A"/"gate":"G4"/' "$T/hardenrow/feature-x/trace-events.jsonl"
+refuses "only a harden gate row" "$T/hardenrow/feature-x"
 
 "$STUCK" 2>/dev/null
 check "no argument: exit 2" test $? -eq 2

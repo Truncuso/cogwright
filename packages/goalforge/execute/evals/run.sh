@@ -54,6 +54,7 @@ check "premise-check: unmet premise is a first-class BLOCKED return" "Premise ch
 check "one gate A row per finished attempt, reason starting execute:" "\"gate\":\"A\",\"result\":\"pass|fail\",\"reason\":\"execute: <text>\""
 check "a test-first red run and a worker's inner runs get no row" "own inner runs, get no row"
 check "goalforge-stuck.sh runs after every fail row" "scripts/goalforge-stuck.sh\" <wp>   # after every fail row"
+check "<wp-id> is defined as the WP directory name" "\`<wp-id>\` is the name of the WP directory"
 check "stuck rule exit 3 is the stuck come-back" "exit 3 means stop (come-back: \`stuck\`)"
 check "an approach switch is recorded before the next approach is built" "record an \`approach-switch\` with \`goalforge-decision.sh\` before you build the next"
 check "choices and assumptions are recorded, not asked" "record a \`choice\` or an \`assumption\` the same way"
@@ -78,16 +79,21 @@ check "advance to implemented, hand off to goalforge-verify" "hand off to \`goal
 check "verified is never written here — sole authority is goalforge-verify" "sole authority"
 check "batches never commit: verify gate A checks diff paths subset owned_files" "diff paths ⊆ owned_files"
 
-# Retired rules stay out of the skill (absence checks; each is proven able to
-# fail on a copy that carries the old text).
+# Retired rules stay out of the skill. carries() is the one check: it runs on the
+# skill, and on a sabotaged copy with the old text wrapped over two lines, where
+# it must find it. A check that reads line by line fails that second run.
+SAB="$(mktemp -d)"
+trap 'rm -rf "$SAB"' EXIT
+carries() { [[ "$(tr -s '[:space:]' ' ' <"$1")" == *"$2"* ]]; } # <file> <old text>
 absent() {
   local desc="$1" old="$2"
-  if grep -qF -- "$old" "$SKILL_MD"; then
+  { cat "$SKILL_MD"; printf '%s\n  %s\n' "${old%% *}" "${old#* }"; } >"$SAB/skill.md"
+  if carries "$SKILL_MD" "$old"; then
     echo "  FAIL [RETIRED]: $desc"; FAIL=$((FAIL+1))
-  elif { cat "$SKILL_MD"; printf '%s\n' "$old"; } | grep -qF -- "$old"; then
+  elif carries "$SAB/skill.md" "$old"; then
     echo "  PASS [RETIRED]: $desc"; PASS=$((PASS+1))
   else
-    echo "  FAIL [RETIRED]: $desc (check cannot fail)"; FAIL=$((FAIL+1))
+    echo "  FAIL [RETIRED]: $desc (the sabotaged copy passes)"; FAIL=$((FAIL+1))
   fi
 }
 absent "no attempts counter of its own" "attempts >= 2"

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "Verify a work package at `status: implemented`: gate A deterministic (lint, typecheck, verification.command, diff ⊆ owned_files), gate B one fresh-context review of the WP diff, gate C goal judge plus one second opinion. Advances `implemented → verified` — the sole authority for that edge. TRIGGER: /verify <wp-path>, or when the chain reaches the verify step."
+description: "Verify a work package at `status: implemented`: gate A deterministic (lint, typecheck, verification.command, diff ⊆ owned_files), gate B one fresh-context review of the WP diff, gate C goal judge, with a second opinion when its trigger holds. Advances `implemented → verified` — the sole authority for that edge. TRIGGER: /verify <wp-path>, or when the chain reaches the verify step."
 metadata:
   skill-kind: preference
   version: 3.2.0
@@ -74,34 +74,35 @@ ONE full review pass on the cumulative diff, in a **fresh context**, with a **mo
 different from the executor's** (role `wp-verify` in
 `${CLAUDE_PLUGIN_ROOT}/references/tier-map.md`; the brief states model and
 effort). Dispatch it as `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` with the expertise
-bundle for this WP from `${CLAUDE_PLUGIN_ROOT}/references/expertise-map.yaml`. It reads
-the diff, not the plan files: correctness, error handling, complexity delta, AI-slop
-anti-patterns, and the root-cause gate.
+bundle for this WP from `${CLAUDE_PLUGIN_ROOT}/references/expertise-map.yaml`.
+It reads the diff, not the plan files, for the Gate B concern classes of
+`${CLAUDE_PLUGIN_ROOT}/references/lens-ownership.md`.
 A CRITICAL or HIGH finding writes `result: fail`; MEDIUM and LOW go to the register only.
 
 ## Gate C — goal judge
 
 Judge the diff against the WP `goal:` object by dispatching
-`${CLAUDE_PLUGIN_ROOT}/agents/evaluation-expert.md`, which owns the binary
-rubric and the `file:line` evidence requirement — do not restate a rubric here.
+`${CLAUDE_PLUGIN_ROOT}/agents/evaluation-expert.md`, which owns the binary rubric.
 Any FAIL is a not-met verdict and writes `result: fail`.
 
-Then take ONE second opinion on that verdict:
+**Second opinion.** It is triggered when the WP is `register: production` with `severity: HIGH` or `CRITICAL`,
+or the verdict is borderline (the judge could not fully settle a behavior) or flipped (it differs from the
+previous round). A verify that reaches gate C writes exactly one `second_opinion.*` row, before the gate C row:
+- **Triggered, attended:** run the script without asking; it writes the row. `second_opinion` in `references/dispatch.yaml`
+  is the human's standing approval; `egress: none` in the feature's `spec.md` switches the call off.
+- **Triggered, `SDD_AUTONOMY=unattended`:** never call it; emit the skip row with reason `egress-withheld`.
+- **Not triggered:** no call; emit the skip row with reason `not-triggered`.
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-second-opinion.sh" <wp> --feature-dir <feature> --verdict <gate-C-verdict-file> --diff <wp-diff-file>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-second-opinion.sh" <wp> --feature-dir <feature> --verdict <gate-C-verdict-file> --diff <wp-diff-file>   # checks the judge, not the code
+"${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-trace-emit" --feature-dir <feature> \
+  --event '{"type":"second_opinion.skipped","wp":"<wp-id>","reason":"not-triggered|egress-withheld"}'   # no call
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stage-report.sh" verify <wp-id> --json <report.json> --feature-dir <feature>   # on judge/second-opinion disagreement
 ```
-
-Concern-class ownership across the Gate A/Gate B/Gate C split, and what a
-class does when its owning lens is skipped: `${CLAUDE_PLUGIN_ROOT}/references/lens-ownership.md`.
-
-`--verdict` (gate C verdict text) and `--diff` (the WP diff) are FILES; with neither present the
-script records `second_opinion.skipped reason=no-payload` and calls no provider. The call is
-**skip-when-absent**: while the script does not exist, record `second_opinion.skipped reason=dispatcher-absent`
-and continue. Otherwise record `second_opinion.ok` with the verdict quoted; a skip is legal, a silent omission is not.
-A reply without a verdict records `second_opinion.invalid` and counts as a skip.
+The call is **skip-when-absent**: without the script, emit `second_opinion.skipped reason=dispatcher-absent`.
+A `skipped` or `invalid` row does not change the judge's verdict.
 **When judge and second opinion disagree**, never break the tie yourself and write no gate C row yet: put both
 verdicts in `<wp>/findings.md`, stop, and let the human judge them (come-back: `done`).
+Then write the gate C row with the human's verdict and go on from there.
 
 ## Completion
 
@@ -117,9 +118,8 @@ verdicts in `<wp>/findings.md`, stop, and let the human judge them (come-back: `
      the file back to `executing`, and repeat the review once that WP is `verified` again.
      A blocker in the repeated review: stop (come-back: `stuck`).
    - **Clean:** set the feature `status: completed`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`,
-     name the file in `changed[]` of the stage report, and stop (come-back: `done`).
+     put `<feature>/done-report.md#Evidence for done` in `changed[]` of the stage report, and stop (come-back: `done`).
 
 ## Gotchas
 
 - **A gate that does not emit `gate.result` is not a gate**: nobody can count, replay or trust it.
-- **The second opinion checks the judge, not the code**: feed it the verdict and the diff.

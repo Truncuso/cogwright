@@ -63,6 +63,10 @@
     },
     {
       "from": "commands/goalforge-run.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "commands/goalforge-run.md",
       "path": "references/schema.md"
     },
     {
@@ -123,6 +127,10 @@
     },
     {
       "from": "commands/verify.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "commands/verify.md",
       "path": "references/schema.md"
     },
     {
@@ -167,6 +175,10 @@
     },
     {
       "from": "references/autonomy-policy.md",
+      "path": "references/dispatch.yaml"
+    },
+    {
+      "from": "references/autonomy-policy.md",
       "path": "references/state-machine.md"
     },
     {
@@ -176,6 +188,10 @@
     {
       "from": "references/come-backs.md",
       "path": "references/autonomy-policy.md"
+    },
+    {
+      "from": "references/come-backs.md",
+      "path": "references/dispatch.yaml"
     },
     {
       "from": "references/come-backs.md",
@@ -588,6 +604,10 @@
     {
       "from": "skills/verify/SKILL.md",
       "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/verify/SKILL.md",
+      "path": "references/dispatch.yaml"
     },
     {
       "from": "skills/verify/SKILL.md",

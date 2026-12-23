@@ -12,7 +12,7 @@ differ: `references/autonomy-policy.md`.
 
 | id | Return when |
 |---|---|
-| `boundary` | the next step is irreversible, publishes something (push, pull request, release), sends repository context out of the session, or spends more than the approved budget |
+| `boundary` | the next step is irreversible, publishes something (push, pull request, release), sends repository context out of the session without a standing approval, or spends more than the approved budget |
 | `goal-change` | the goal, its verification or the WP contract (`owned_files`, premises) must change, or the goal and the tests contradict each other |
 | `stuck` | the work failed again after a rethink, or a blocker stands after one repair |
 | `done` | the work is finished and a human must see or judge the evidence |
@@ -28,6 +28,20 @@ The machine source of the ids is the `kind` enum of `come_back.raised` in
 `references/trace-events.md`. The table above must list the same ids; there is no
 eighth. They are the only legal values for that field, for the reason of a park,
 and for a `human_required` that holds under room.
+
+### The one standing approval: the second opinion of verify gate C
+
+This call sends repository context to another provider. The `second_opinion` row in
+`references/dispatch.yaml` is the human's standing approval for it, so that a routine
+call does not interrupt the human each time.
+
+- An attended run makes a triggered call without asking. It is not a `boundary` stop.
+  The trigger is in `verify/SKILL.md`, gate C.
+- `egress: none` in the feature's `spec.md` frontmatter withdraws it for that feature;
+  `goalforge-second-opinion.sh` reads that and records the skip.
+- An unattended run never makes the call, because nobody is there to stop a transfer
+  that should not happen. It records the skip and continues; it does not come back.
+- The approval covers no other transfer.
 
 ## At any point of doubt
 
@@ -62,7 +76,7 @@ return to the human with an id; the row says what happens instead.
 | blocking verdict of an adjudicator on a question that evidence can settle | all stages | not a come-back: a finding to fix; the same verdict again -> `stuck` |
 | goal gate with `strategy: human` | execute | `done`; the human checks the evidence |
 | architectural bet: two or more hard-to-reverse options | all stages | `hard-to-reverse` |
-| irreversible operation, or egress that carries repository context | all stages | `boundary` |
+| irreversible operation, or egress that carries repository context | all stages | `boundary`; the second opinion of verify gate C has a standing approval, see above |
 | spec ratification (`spec -> ready`) | spec | not a come-back: the approval of the alignment session |
 | `hardened -> ready` that room does not cover | harden, run | not a come-back: the per-WP approval |
 | premise-blocked return, or a needed file outside `owned_files` | execute, verify | `goal-change`; the WP contract must change |
@@ -70,7 +84,7 @@ return to the human with an id; the row says what happens instead.
 | route verdict grows from `fast` to `standard` | harden | `goal-change` |
 | open question about a preference | all stages | `taste` |
 | vague question that fits none of the seven | all stages | not a come-back: decide and record kind `assumption` |
-| goal judge and second opinion disagree | verify | `done`; the human judges both verdicts |
+| goal judge and second opinion disagree | verify | `done`; the human judges both verdicts, and that verdict is the gate C result |
 | gate disabled after two failures (`gate.disabled`) | verify | `stuck` |
 | gate B with a CRITICAL or HIGH finding, or any gate C fail | verify | not a come-back: back to `executing` for one fix round; the same gate failing again -> `stuck` |
 | last-WP integration review finds a blocker | verify | not a come-back: a finding to fix, the feature stays `active`; a blocker in the repeated review -> `stuck` |
@@ -94,7 +108,9 @@ return to the human with an id; the row says what happens instead.
 `goalforge-stuck.sh` reads the WP's trace rows after one start: the last
 `hardened -> ready` or `spec -> ready` move, or the newest answer to a `stuck`
 come-back, whichever is later. A walk-back to `ready` is no start. The answer row starts
-the count and is not itself an approach switch.
+the count and is not itself an approach switch. The script cannot tell which stage raised
+a `stuck`, so it reads the first `approach-switch` row after an unanswered one as the answer:
+record the human's answer before you record a switch of your own.
 
 - **Execute** is stuck when a finished attempt fails after an approach switch, or
   when three finished attempts fail without a recorded switch. A passing gate A
@@ -104,7 +120,8 @@ the count and is not itself an approach switch.
 
 Run it after every failed attempt and every failed gate and follow its exit code;
 do not count yourself. Exit 0: continue. Exit 3: come back with `stuck`. Exit 2:
-script error, repair the cause once and rerun. On exit 3 it has written the report
+script error, or no gate row under this `<wp-id>`, which is the WP directory name;
+repair the cause once and rerun. On exit 3 it has written the report
 `<wp>/realign-<date>.md`, emitted the `come_back.raised` row and printed the path.
 
 ## How to come back
@@ -126,9 +143,27 @@ script error, repair the cause once and rerun. On exit 3 it has written the repo
    `wp` is `null` (no quotes) for a feature-level come-back. `report_ref` is
    relative to the plans root.
 3. **Leave `status:` as it is.** A come-back never advances a status.
-4. **Ask or park.** Attended: render the stage report with `goalforge-stage-report.sh`,
-   the report file as `ref`, and wait for the answer. Unattended: follow the park
-   protocol in `references/autonomy-policy.md`.
+4. **Ask or park.** Unattended: follow the park protocol in
+   `references/autonomy-policy.md`. Attended: render the stage report and wait for the
+   answer.
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stage-report.sh" <stage> <wp-id> --json <report.json> --feature-dir <PLANS_ROOT>/<feature>
+   ```
+
+   `<report.json>`:
+
+   ```json
+   {"changed": [],
+    "issues": [{"text": "<what happened>", "ref": "<feature>/<wp-id>/findings.md#<heading>", "owner": "human"}],
+    "next_gate": {"ask": "<the one answer you need>", "ref": "<feature>/<wp-id>/findings.md#<heading>"}}
+   ```
+
+   - `ref` points into the report of step 1 as `<path>:<line>` or `<path>#<heading>`;
+     a bare file is refused.
+   - `<stage>` is `capture`, `spec`, `harden`, `execute` or `verify`. A come-back that
+     `goalforge-run` raises uses the stage it was in or was about to enter.
+   - For a feature-level come-back, `<wp-id>` is the feature name.
 5. **Take the answer.** After a `stuck`, first record the human's answer with
    `goalforge-decision.sh`, kind `approach-switch`, whatever the answer is, with the
    reply quoted in `--why`. That row starts a new count. Only a human's answer

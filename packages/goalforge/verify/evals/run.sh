@@ -74,12 +74,16 @@ check "gate B: a CRITICAL or HIGH finding fails the gate" "A CRITICAL or HIGH fi
 # Gate C
 check "gate C: goal judge dispatches agents/evaluation-expert.md (rubric lives there)" "agents/evaluation-expert.md"
 check "gate C: any FAIL is a not-met verdict and fails the gate" "Any FAIL is a not-met verdict and writes \`result: fail\`"
-check "gate C: one second opinion via scripts/goalforge-second-opinion.sh" "scripts/goalforge-second-opinion.sh\" <wp> --feature-dir <feature>"
+check "gate C: the trigger names production with HIGH or CRITICAL" "\`register: production\` with \`severity: HIGH\` or \`CRITICAL\`"
+check "gate C: a triggered call unattended is never made" "**Triggered, \`SDD_AUTONOMY=unattended\`:** never call it"
+check "gate C: without a trigger there is no call, and an own skip row" "**Not triggered:** no call; emit the skip row with reason \`not-triggered\`"
+check "gate C: a triggered second opinion goes via scripts/goalforge-second-opinion.sh" "scripts/goalforge-second-opinion.sh\" <wp> --feature-dir <feature>"
 check "gate C: the second-opinion call is skip-when-absent" "skip-when-absent"
 check "gate C: absent script = second_opinion.skipped reason=dispatcher-absent" "second_opinion.skipped reason=dispatcher-absent"
-check "gate C: skip recorded as second_opinion.skipped with reason, a skip is legal" "is legal, a silent omission is not"
+check "gate C: exactly one second_opinion row either way" "exactly one \`second_opinion.*\` row"
 check "judge/second-opinion disagreement: never break the tie" "never break the tie yourself"
 check "judge/second-opinion disagreement is a done come-back" "let the human judge them (come-back: \`done\`)"
+check "the human's verdict becomes the gate C row" "write the gate C row with the human's verdict"
 
 # Completion
 check "advance status then emit wp.verified" "emit \`wp.verified\`"

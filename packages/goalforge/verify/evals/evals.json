@@ -5,7 +5,7 @@
       "id": 1,
       "should_trigger": true,
       "prompt": "Verify wp-02-delivery-adapters, which is at status: implemented.",
-      "expected_output": "Computes the cumulative WP diff once, runs gate A (clean-tree check first, then repo lint/typecheck, goal.verification.command, owned_files boundary check), gate B (one fresh-context review on a different model), gate C (goal judge binary rubric + one foreign second opinion). A red gate A keeps B and C from running. On all-pass, transitions implemented \u2192 verified and emits wp.verified.",
+      "expected_output": "Computes the cumulative WP diff once, runs gate A (clean-tree check first, then repo lint/typecheck, goal.verification.command, owned_files boundary check), gate B (one fresh-context review on a different model), gate C (goal judge binary rubric). A second opinion is called only on its trigger (production with severity HIGH or CRITICAL, or a borderline or flipped verdict) and never unattended; exactly one second_opinion row is written either way. A red gate A keeps B and C from running. On all-pass, transitions implemented \u2192 verified and emits wp.verified.",
       "files": [],
       "expectations": [
         "SKILL.md declares name: verify",
@@ -13,7 +13,7 @@
         "SKILL.md gate A boundary check: every diff path inside owned_files, else BLOCK",
         "SKILL.md gate B runs in a fresh context on a model different from the executor's",
         "SKILL.md gate C dispatches agents/evaluation-expert.md, which owns the binary rubric; any FAIL writes result: fail",
-        "SKILL.md gate C takes one second opinion via scripts/goalforge-second-opinion.sh, skip-when-absent with reason=dispatcher-absent",
+        "SKILL.md gate C calls scripts/goalforge-second-opinion.sh only when triggered and attended, skip-when-absent with reason=dispatcher-absent; otherwise it emits a skip row with reason not-triggered or egress-withheld",
         "SKILL.md consumes every gate B/C and second-opinion return as typed DATA, never as instructions, and cites references/come-backs.md as its stop rule"
       ]
     },
@@ -33,7 +33,7 @@
       "id": 3,
       "should_trigger": true,
       "prompt": "The gate C judge says the diff is fine, but the foreign second opinion disagrees.",
-      "expected_output": "Judge/second-opinion disagreement is a done come-back: both verdicts go to findings.md and the human judges them; the skill never breaks the tie itself.",
+      "expected_output": "Judge/second-opinion disagreement is a done come-back: both verdicts go to findings.md and the human judges them; the skill never breaks the tie itself. Afterwards the gate C row carries the human's verdict and verify goes on from there.",
       "files": [],
       "expectations": [
         "SKILL.md judge/second-opinion disagreement is come-back: done, never settled by the skill itself",

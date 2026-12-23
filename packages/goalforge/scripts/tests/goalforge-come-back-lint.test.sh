@@ -9,15 +9,17 @@
 #   cites     each file in CITE_FILES names references/come-backs.md
 #   phrase    "in doubt, PARK" is gone
 #   stops     every stop line in STOP_FILES carries its marker
-#   clauses   execute and verify state the rules they must follow
+#   clauses   the skills, commands and references state the rules they must follow
+#   forms     the documented trace row and stage report are accepted by the scripts
 #
 # What counts as a stop line (function check_stops). Left out first: the YAML
 # frontmatter (hook keys such as "Stop:"), fenced code (commands and their
 # comments), headings, inline code spans, and the names "stop rule", "stop
 # mapping" and "park protocol". A remaining line is a stop when it holds a form of
-# park, stop, halt, wait, pause or escalate, or the words "to the human", "ask the
-# human" or "ask for the (...) approval". It must then carry, on the same line, the
-# marker come-back: <id> with the id in backticks and in the enum, or the words
+# park, stop, halt, wait, pause, escalate or sign off, or the words "to the human",
+# "ask the human", "check with the human" (each also with "user"), "ask for the (...)
+# approval" or AskUserQuestion (that one also in backticks). It must then carry, on
+# the same line, the marker come-back: <id> with the id in backticks and in the enum, or the words
 # "not a come-back". come-backs.md defines the stops and is checked by "mapping".
 #
 # To cover another file, add it to CITE_FILES and STOP_FILES.
@@ -35,9 +37,11 @@ VERIFY="$PKG/verify/SKILL.md"
 BRIEF="$PKG/execute/references/brief.md"
 CHAIN="$PKG/run/chain.yaml"
 IMPL="$PKG/commands/implement.md"
+VCMD="$PKG/commands/verify.md"
+RCMD="$PKG/commands/goalforge-run.md"
 
-CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY")
-STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL")
+CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$VCMD" "$RCMD")
+STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL" "$VCMD" "$RCMD")
 PHRASE_FILES=("$CB" "$CHAIN" "${STOP_FILES[@]}")
 
 PASS=0; FAIL=0
@@ -186,7 +190,8 @@ lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 ids = "|".join(open(sys.argv[2], encoding="utf-8").read().split())
 STOP = re.compile(
     r"\b(park(s|ed|ing)?|stop(s|ped|ping)?|halt(s|ed|ing)?|wait(s|ed|ing)?|paus(e|es|ed|ing)"
-    r"|escalat(e|es|ed|ing)|to the human|asks? the human|asks? for the (\S+ )?approval)\b", re.I)
+    r"|escalat(e|es|ed|ing)|sign(s|ing)?[- ]off|to the (human|user)|ask(s|ed|ing)? the (human|user)"
+    r"|check(s|ed|ing)? with the (human|user)|ask(s|ed|ing)? for the (\S+ )?approval|AskUserQuestion)\b", re.I)
 NAMES = re.compile(r"\b(stop rule|stop mapping|park protocol)\b", re.I)
 MARK = re.compile(r"come-back: `(%s)`|not a come-back" % ids)
 rc, fenced, front = 0, False, bool(lines) and lines[0] == "---"
@@ -199,7 +204,7 @@ for n, line in enumerate(lines, 1):
         continue
     if fenced or line.startswith("#"):
         continue
-    prose = NAMES.sub("", re.sub(r"`[^`]*`", "", line))
+    prose = NAMES.sub("", re.sub(r"`(?!AskUserQuestion`)[^`]*`", "", line))
     if STOP.search(prose) and not MARK.search(line):
         print("line %d: %s" % (n, line.strip()))
         rc = 1
@@ -220,6 +225,15 @@ an id outside the enum|Stop here (come-back: `unsure`).
 an unmarked escalation|Escalate a repeated failure.
 an unmarked wait|Then wait for the reply.
 an unmarked hand-over|Bring the finding to the human.
+an unmarked 'ask the user'|Ask the user which layout is right.
+an unmarked 'asks the user'|The driver asks the user about it.
+an unmarked AskUserQuestion|Put the options in AskUserQuestion.
+an unmarked AskUserQuestion in backticks|Put the options in `AskUserQuestion`.
+an unmarked 'sign-off'|Get a sign-off first.
+an unmarked 'sign off'|The reader must sign off the plan.
+an unmarked 'check with the human'|Check with the human before the edit.
+an unmarked 'check with the user'|Check with the user before the edit.
+an unmarked 'to the user'|Report the choice to the user.
 BAD
 printf -- '---\nname: x\nhooks:\n  Stop:\n    - run\n---\n\n## Stop rule\n\nRun `park.sh`.\n```bash\nrun x   # stop here\n```\nStop (come-back: `stuck`).\n' > "$T/nostop.md"
 good "hook keys, headings, code and its comments are no stops" check_stops "$T/nostop.md"
@@ -233,7 +247,7 @@ while IFS='|' read -r file needle id; do
     red "$file: '$needle' with another id" "$f" "$T/stopid.md" check_stop_id "$T/stopid.md" "$needle" "$id"
 done <<'IDS'
 run/SKILL.md|blocking dependency|stuck
-run/SKILL.md|Still no match|stuck
+run/SKILL.md|the script refuses|stuck
 run/SKILL.md|A push, a pull request|boundary
 execute/SKILL.md|SDD_WP_TOKEN_CEILING|boundary
 execute/SKILL.md|A file outside|goal-change
@@ -247,6 +261,8 @@ verify/SKILL.md|Budget exit 4|stuck
 verify/SKILL.md|let the human judge|done
 verify/SKILL.md|A blocker in the repeated review|stuck
 verify/SKILL.md|of the stage report, and stop|done
+commands/verify.md|you judge both verdicts|done
+commands/verify.md|the same gate fails again|stuck
 IDS
 
 # ── clauses ─────────────────────────────────────────────────────────────────
@@ -307,6 +323,9 @@ clause "$VERIFY" "gate B is one full review" 'ONE full review pass on the cumula
 clause "$VERIFY" "integration review, attended or not" 'attended or not'
 clause "$VERIFY" "the done report only when clean" '**Clean:** set the feature `status: completed`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`'
 gone "$VERIFY" 'attempts >= 2'
+clause "$VERIFY" "a blocking integration finding keeps the feature active" 'the feature stays `active`'
+clause "$VERIFY" "exit codes of the gate budget" '# 0 run, 4 disabled, 2 error'
+clause "$VERIFY" "exit codes of the stuck rule" '# 0 fix round, 3 come back, 2 error'
 clause "$CB" "finding register columns" '| n | severity | confidence | where | finding | route | status | resolved_by |'
 
 # the clean-tree step comes first in gate A, before the verification command
@@ -319,6 +338,90 @@ check_tree_first() {
 good "verify/SKILL.md: clean tree is step 1 of gate A" check_tree_first "$VERIFY"
 awk -v t="$TREE" 'index($0, t) {held = $0; next} /^## Gate B/ && held {print held} {print}' "$VERIFY" > "$T/late.md"
 red "the clean-tree step after the verification command" "$VERIFY" "$T/late.md" check_tree_first "$T/late.md"
+
+echo "[ second opinion clauses ]"
+clause "$VERIFY" "trigger: production with HIGH or CRITICAL" 'the WP is `register: production` with `severity: HIGH` or `CRITICAL`'
+clause "$VERIFY" "trigger: borderline or flipped" 'or the verdict is borderline (the judge could not fully settle a behavior) or flipped (it differs from the previous round)'
+clause "$VERIFY" "one row either way" 'writes exactly one `second_opinion.*` row'
+clause "$VERIFY" "attended: call without asking" '**Triggered, attended:** run the script without asking'
+clause "$VERIFY" "attended: the dispatch.yaml row is the approval" "\`second_opinion\` in \`references/dispatch.yaml\` is the human's standing approval"
+clause "$VERIFY" "egress: none switches it off" '`egress: none` in the feature'"'"'s `spec.md` switches the call off'
+clause "$VERIFY" "unattended: never call" '**Triggered, `SDD_AUTONOMY=unattended`:** never call it'
+clause "$VERIFY" "unattended: reason" 'reason `egress-withheld`'
+clause "$VERIFY" "not triggered: no call, own row" '**Not triggered:** no call; emit the skip row with reason `not-triggered`'
+clause "$VERIFY" "the human's verdict becomes the gate C row" "write the gate C row with the human's verdict and go on from there"
+clause "$CB" "standing approval for the triggered attended call" 'An attended run makes a triggered call without asking'
+clause "$CB" "the standing approval does not hold unattended" 'An unattended run never makes the call'
+clause "$CB" "egress: none withdraws the standing approval" '`egress: none` in the feature'"'"'s `spec.md` frontmatter withdraws it'
+clause "$POLICY" "attended: call without asking" 'make the call without asking'
+clause "$POLICY" "unattended: never call, skip and go on" 'never call; record it as skipped and continue'
+clause "$POLICY" "unattended: a withheld second opinion is no stop" 'The second opinion is never a reason to come back here'
+
+echo "[ autonomy limits, counts, decision command ]"
+clause "$POLICY" "unattended limit: nothing is pushed or published" 'nothing is pushed or published'
+clause "$POLICY" "unattended limit: no repository context leaves" 'no repository context leaves the session'
+clause "$CB" "count: a fail after a switch" 'when a finished attempt fails after an approach switch'
+clause "$CB" "count: three fails without a switch" 'when three finished attempts fail without a recorded switch'
+clause "$CB" "count: the same gate twice" 'when the same gate (A, B or C) has failed twice'
+clause "$CB" "decision record command" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-decision.sh" record --feature-dir <PLANS_ROOT>/<feature> \ --wp <wp-id> --kind choice|assumption|approach-switch|scope --what "<text>" --why "<text>" --reversible yes|no'
+clause "$CB" "the answer is recorded before an own switch" "record the human's answer before you record a switch of your own"
+clause "$EXEC" "<wp-id> is the directory name" '`<wp-id>` is the name of the WP directory'
+clause "$VERIFY" "<wp-id> is the directory name" '`<wp-id>` = WP directory name'
+
+echo "[ run routing clauses ]"
+clause "$RUN" "a refused repair is the failed attempt" 'a refusal is the failed attempt'
+clause "$RUN" "the status is never hand-edited" 'Never hand-edit `status:`'
+
+echo "[ command clauses ]"
+clause "$VCMD" "trigger of the second opinion" 'production with severity HIGH or CRITICAL, or the goal judge'"'"'s verdict is borderline or flipped'
+clause "$VCMD" "never unattended" 'never unattended'
+clause "$VCMD" "a failed gate goes back for one fix round" 'back to `executing` for one fix round'
+clause "$VCMD" "the stuck script decides" '`goalforge-stuck.sh` decides'
+clause "$RCMD" "a failed gate goes back for one fix round" 'back to `executing` for one fix round'
+clause "$RCMD" "the second opinion is conditional" 'only when verify'"'"'s trigger holds, and never unattended'
+clause "$RCMD" "approvals are not come-backs" 'waits for a missing approval (not a come-back)'
+clause "$RCMD" "room" 'an approved `alignment.md` gives it room'
+for f in "$VCMD" "$RCMD"; do clause "$f" "seven come-backs" 'seven come-backs'; done
+gone "$VCMD" 'plus one foreign second opinion'
+gone "$VCMD" 'goalforge-verify REFUSED'
+gone "$RCMD" 'wait for explicit user approval'
+
+# ── documented forms ────────────────────────────────────────────────────────
+# The text shows a trace row and a stage report. Both run as written, with only
+# the alternatives (a|b) resolved, in a throwaway feature dir.
+echo "[ documented forms ]"
+FORM="$T/form/feature-x"; mkdir -p "$FORM"
+skip_form() { grep -oE -- "'\{\"type\":\"second_opinion.skipped\"[^']*\}'" "$1" | head -1 | tr -d "'"; }
+check_skip_form() { # <verify/SKILL.md> : each documented reason lands as one row
+    local form reason before after; form="$(skip_form "$1")"
+    [[ -n "$form" ]] || { echo "no second_opinion.skipped form"; return 1; }
+    for reason in not-triggered egress-withheld; do
+        [[ "$form" == *"$reason"* ]] || { echo "form lacks $reason"; return 1; }
+        before="$(cat "$FORM/trace-events.jsonl" 2>/dev/null | wc -l)"
+        python3 "$PKG/scripts/goalforge-trace-emit" --feature-dir "$FORM" \
+            --event "${form/not-triggered|egress-withheld/$reason}" || return 1
+        after="$(wc -l < "$FORM/trace-events.jsonl")"
+        [[ $((after - before)) -eq 1 ]] || { echo "$reason: $((after - before)) rows"; return 1; }
+        tail -1 "$FORM/trace-events.jsonl" | grep -qF "\"$reason\"" || return 1
+    done
+}
+good "verify/SKILL.md: the skip row is accepted, one row per reason" check_skip_form "$VERIFY"
+sed 's/"second_opinion.skipped","wp"/"second_opinion.skipped","wp_id"/' "$VERIFY" > "$T/skipform.md"
+red "a skip row with an unknown field" "$VERIFY" "$T/skipform.md" check_skip_form "$T/skipform.md"
+
+report_form() { section "$1" "How to come back" | awk '/^ *```json/{f=1; next} /^ *```/{f=0} f'; }
+check_report_form() { # <come-backs.md> <stage>
+    report_form "$1" > "$T/report.json"; [[ -s "$T/report.json" ]] || { echo "no report form"; return 1; }
+    bash "$PKG/scripts/goalforge-stage-report.sh" "$2" wp-01 --json "$T/report.json" --feature-dir "$FORM"
+}
+for s in capture spec harden execute verify; do
+    good "come-backs.md: the stage report form is accepted for $s" check_report_form "$CB" "$s"
+done
+sed 's/findings\.md#<heading>/findings.md/g' "$CB" > "$T/bareref.md"
+red "a bare file as ref" "$CB" "$T/bareref.md" check_report_form "$T/bareref.md" verify
+if check_report_form "$CB" run >/dev/null 2>&1; then bad "stage 'run' is refused"; else ok "stage 'run' is refused"; fi
+clause "$CB" "ref needs a line or a heading" 'a bare file is refused'
+clause "$CB" "a come-back raised by run uses the stage it was in" 'uses the stage it was in or was about to enter'
 
 echo
 echo "goalforge-come-back-lint.test.sh: $PASS passed, $FAIL failed"

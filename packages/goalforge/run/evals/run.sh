@@ -136,6 +136,10 @@ check_contract "SKILL.md name declared" "name: run"
 check_contract "routing table: draft feature enters spec" "| \`draft\` | feature | spec |"
 check_contract "routing table: spec WP enters harden" "| \`spec\` | WP | harden |"
 check_contract "routing table: implemented WP enters verify" "| \`implemented\` | WP | verify |"
+check_contract "routing table: ready feature without WPs enters decompose" "| \`ready\`, no WPs | feature | decompose | \`goalforge-decompose\` | auto |"
+check_contract "routing table: a feature with WPs goes to its next runnable WP" "| \`ready\` / \`active\` / \`executing\`, with WPs | feature | the row of its next runnable WP |"
+check_contract "routing table: all WPs verified, feature open: integration review" "| \`ready\` / \`active\` / \`executing\`, all WPs \`verified\` | feature | integration review | \`goalforge-verify\` |"
+check_contract "routing table: completed or archived feature is complete" "| \`completed\` / \`archived\` | feature | — | — | complete |"
 check_contract "hardened → ready gate documented as human" "human at \`hardened → ready\`"
 
 # STATIC-CONTRACT: human gates are approvals; every other return is a come-back
@@ -143,7 +147,42 @@ check_contract "come-back list cited" "references/come-backs.md"
 check_contract "room is tried before the per-WP approval" "try \`--mode room\` first"
 check_contract "an uncovered WP gate parks unattended, not a come-back" "unattended, park at \`hardened\` (not a come-back)"
 check_contract "dependency deadlock is a stuck come-back" "blocking dependency (come-back: \`stuck\`)"
+check_contract "status repair: a refusal is the failed attempt" "a refusal is the failed attempt"
+check_contract "status repair: never by hand" "Never hand-edit \`status:\`"
 check_contract "a push is a boundary come-back" "looks like the next step:** stop (come-back: \`boundary\`)"
+
+# ROUTING: every feature status of the schema enum has a row in the table.
+SCHEMA="$SKILL_DIR/../references/schema.md"
+FEATURE_STATUSES="$(sed -n 's/^status: \(draft|spec|ready|active[a-z|]*\)$/\1/p' "$SCHEMA" | head -1 | tr '|' ' ')"
+missing_rows() { # <SKILL.md> -> the feature statuses without a row
+  local st
+  for st in $FEATURE_STATUSES; do
+    grep -E '^ *\|[^|]*\| feature \|' "$1" | cut -d'|' -f2 | grep -qF "\`$st\`" || printf '%s ' "$st"
+  done
+}
+NO_ACTIVE="$(mktemp)"
+sed '/| feature |/s/`active`//' "$SKILL_MD" >"$NO_ACTIVE"
+if [ -n "$FEATURE_STATUSES" ] && [ -z "$(missing_rows "$SKILL_MD")" ] && [ "$(missing_rows "$NO_ACTIVE")" = "active " ]; then
+  echo "  PASS [ROUTING]: every feature status has a row ($FEATURE_STATUSES)"; PASS=$((PASS+1))
+else
+  echo "  FAIL [ROUTING]: feature statuses without a row: $(missing_rows "$SKILL_MD")"; FAIL=$((FAIL+1))
+fi
+rm -f "$NO_ACTIVE"
+
+# STATUS-REPAIR: the text says goalforge-transition.sh refuses to leave a status
+# it does not know. Shown on a throwaway WP; the file stays as it was.
+REPAIR="$(mktemp -d)"
+mkdir -p "$REPAIR/feature-x/wp-01"
+printf -- '---\nname: wp-01\nplan: feature-x\nstatus: half-done\nschema_version: 5\n---\n' >"$REPAIR/feature-x/wp-01/overview.md"
+REPAIR_RC=0
+bash "$SKILL_DIR/../scripts/goalforge-transition.sh" "$REPAIR/feature-x/wp-01" executing \
+  --reason "status repair" >/dev/null 2>&1 || REPAIR_RC=$?
+if [ "$REPAIR_RC" -ne 0 ] && grep -qx 'status: half-done' "$REPAIR/feature-x/wp-01/overview.md"; then
+  echo "  PASS [STATUS-REPAIR]: an unknown status is refused, as the text says"; PASS=$((PASS+1))
+else
+  echo "  FAIL [STATUS-REPAIR]: expected a refusal (rc=$REPAIR_RC)"; FAIL=$((FAIL+1))
+fi
+rm -rf "$REPAIR"
 
 # ROUTE-ENUM (wp-01-slim-core): the slim run/SKILL.md dropped route-based
 # branching — chain.yaml is now one linear list and the routing table keys

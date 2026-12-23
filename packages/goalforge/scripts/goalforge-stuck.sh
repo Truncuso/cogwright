@@ -7,6 +7,9 @@
 #     (a walk-back to ready from a later status is no start);
 #   - the newest answer to a stuck come-back: the first approach-switch row
 #     after a come_back.raised kind stuck. The answer does not count as a switch.
+#     The row does not say which stage raised the come-back, so that first switch
+#     is read as the answer even when the agent meant one of its own: callers
+#     record the human's answer before they record a switch.
 # Execute fails: gate.result gate A result fail with a reason starting
 #   "execute:". Any gate A pass clears the earlier ones and earlier switches.
 #   Stuck when a fail follows an approach-switch, or at three fails without one.
@@ -14,7 +17,7 @@
 #   neither a pass nor a switch clears them.
 #
 # Usage: goalforge-stuck.sh <wp-dir>     (feature dir = parent of <wp-dir>;
-#        <wp-dir>/overview.md must exist)
+#        <wp-dir>/overview.md must exist; rows are matched on wp = its directory name)
 # Callers serialise runs per WP: the raised check and the emit are not atomic.
 #
 # Exit 0: not stuck; nothing written.
@@ -28,7 +31,10 @@
 #         fail-seq = the newest fail that makes the WP stuck, so earlier refs
 #         stay valid. Idempotent: a stuck come_back.raised row newer than that
 #         fail suppresses both the report and a second row.
-# Exit 2: usage or internal error, or goalforge-trace-emit rejected the row.
+# Exit 2: usage or internal error, or goalforge-trace-emit rejected the row; also
+#         when the log is missing or holds no gate A, B or C row for this WP. The
+#         caller runs this after writing a fail row, so no row means that the row
+#         was written under another wp id, and "not stuck" would be a guess.
 set -uo pipefail
 
 SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +51,11 @@ WP="$(basename "$WP_DIR")"
 FEATURE="$(basename "$FEATURE_DIR")"
 LOG="$FEATURE_DIR/trace-events.jsonl"
 
-[[ -f "$LOG" ]] || exit 0
+no_rows() {
+    echo "goalforge-stuck: $1 for WP '$WP' ($LOG); the wp field of a gate.result row is the WP directory name" >&2
+    exit 2
+}
+[[ -f "$LOG" ]] || no_rows "no trace log"
 
 ROWS="$("$READ" --best-effort "$LOG")" || { echo "goalforge-stuck: cannot read $LOG" >&2; exit 2; }
 
@@ -84,6 +94,7 @@ STATE="$(printf '%s\n' "$ROWS" | jq -s --arg wp "$WP" '
     | ($stuck | map(.fails[]) | sort_by(.seq)) as $fails
     | ($fails | last | .seq // null) as $trigger
     | {
+        gate_rows: ($r | map(select(.type == "gate.result" and (.gate | IN("A", "B", "C")))) | length),
         causes: ($stuck | map(.cause) | join(",")),
         text: ($stuck | map(.text) | join("; ")),
         tried: (($sw | map("- approach switch: " + .what)) + ($stuck | map("- \(.text)"))),
@@ -95,6 +106,8 @@ STATE="$(printf '%s\n' "$ROWS" | jq -s --arg wp "$WP" '
         tokens: ($r | map(select(.type == "dispatch.completed") | .tokens)
                     | if length == 0 then null else add end)
       }')" || { echo "goalforge-stuck: cannot parse trace rows" >&2; exit 2; }
+
+[[ "$(jq -r '.gate_rows' <<<"$STATE")" -gt 0 ]] || no_rows "no gate A, B or C row"
 
 CAUSES="$(jq -r '.causes' <<<"$STATE")"
 [[ -n "$CAUSES" ]] || exit 0

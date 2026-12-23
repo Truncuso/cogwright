@@ -27,12 +27,18 @@ Sibling `chain.yaml` declares the step sequence; never reorder or extend it here
    | *(none yet)* | feature | capture | `goalforge-capture` | — |
    | `draft` | feature | spec | `goalforge-spec` | human |
    | `spec` | feature | spec (ratify) | `goalforge-spec` | human at `spec → ready` |
-   | `ready` | feature | decompose | `goalforge-decompose` | auto |
+   | `ready`, no WPs | feature | decompose | `goalforge-decompose` | auto |
+   | `ready` / `active` / `executing`, with WPs | feature | the row of its next runnable WP | — | — |
+   | `ready` / `active` / `executing`, all WPs `verified` | feature | integration review | `goalforge-verify` | auto |
+   | `completed` / `archived` | feature | — | — | complete |
    | `spec` | WP | harden | `goalforge-harden` | human at `hardened → ready` |
    | `hardened` | WP | harden (re-entry) | `goalforge-harden` | human at `hardened → ready` |
    | `ready` / `executing` | WP | execute (resume) | `goalforge-execute` | auto |
    | `implemented` | WP | verify | `goalforge-verify` | auto |
    | `verified` / `abandoned` / `archived` | WP | — | — | complete |
+
+   A WP is runnable when it is not complete and every WP in its `depends_on` is complete.
+   The integration review is step 2 of §Completion in `goalforge-verify`; it alone sets `completed`.
 
 3. Run that step by reading `${CLAUDE_PLUGIN_ROOT}/skills/<child>/SKILL.md` and
    following it in-session.
@@ -58,8 +64,11 @@ unattended runs, and room: `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`
   approval; unattended, park at `hardened` (not a come-back).
 - **Dependency deadlock:** no WP can run because each open one has an unmet `depends_on`.
   Stop and report the blocking dependency (come-back: `stuck`).
-- **Status matches no step:** repair it once through `goalforge-transition.sh` from the last
-  row of the transition ledger (`${CLAUDE_PLUGIN_ROOT}/references/schema.md`). Still no match: stop (come-back: `stuck`).
+- **Status matches no step:** try one repair: run `goalforge-transition.sh` with a `--reason` and, as the
+  target, the last status in the transition ledger (`${CLAUDE_PLUGIN_ROOT}/references/schema.md` names the file).
+  The script does not move anything out of a status it does not know; such a refusal is the failed attempt.
+  When the script refuses, or the status still matches no step: stop (come-back: `stuck`).
+  Never hand-edit `status:`, even when the right value looks obvious; the ledger would no longer match.
 - **A push, a pull request or a release looks like the next step:** stop (come-back: `boundary`).
 
 ## Bounds

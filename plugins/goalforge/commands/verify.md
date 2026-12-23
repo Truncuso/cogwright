@@ -1,5 +1,5 @@
 ---
-description: "Verify a work package via goalforge-verify — gate A deterministic (lint, typecheck, verification command, diff within owned files), gate B one fresh-context review of the WP diff, gate C goal judge plus one foreign second opinion, then advances the WP from implemented to verified. Fourth step of the goalforge chain."
+description: "Verify a work package via goalforge-verify — gate A deterministic (lint, typecheck, verification command, diff within owned files), gate B one fresh-context review of the WP diff, gate C goal judge, with a second opinion when its trigger holds, then advances the WP from implemented to verified. Fourth step of the goalforge chain."
 ---
 
 # /verify
@@ -29,17 +29,23 @@ Run `goalforge-verify` on the named WP:
 2. Runs the three gates over the WP's cumulative diff — A deterministic (lint,
    type-check, `goal.verification.command`, every diff path inside
    `owned_files:`), B one review in a fresh context on a model other than the
-   executor's, C the goal judge plus one foreign second opinion. Each gate
-   emits a `gate.result` row; judge/second-opinion disagreement goes to you.
-3. On PASS: advances WP `status:` to `verified` and emits `wp.verified`. If this
-   was the last WP, runs the whole-feature integration review first.
-4. On FAIL: records the blocking findings in `<wp>/findings.md` and outputs a
-   `goalforge-verify REFUSED` report; does not advance status.
+   executor's, C the goal judge. Each gate emits a `gate.result` row.
+3. Gate C takes a second opinion from another provider when the WP is
+   production with severity HIGH or CRITICAL, or the goal judge's verdict is
+   borderline or flipped; never unattended. If the two disagree,
+   you judge both verdicts (come-back: `done`).
+4. On PASS: advances WP `status:` to `verified` and emits `wp.verified`. After
+   the last WP it runs the whole-feature integration review.
+5. On FAIL: records the findings in `<wp>/findings.md`, and `goalforge-stuck.sh`
+   decides. A first failure sends the WP back to `executing` for one fix round.
+   When the same gate fails again, the case returns to you (come-back: `stuck`).
 
 ## Rules
 
 - No success claim without evidence. A WP reaches `status: verified` only
   through this command, on PASS.
+- It decides open points alone and records them. The only exceptions are the
+  seven come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
 - Feature layout is flat: `<PLANS_ROOT>/<feature>/<wp>/`, resolved per
   `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §PLANS_ROOT resolution.
-- Next (on PASS): commit and review the WP's diff.
+- Next (on PASS): the next WP through `/implement`; the WP commit already exists.
