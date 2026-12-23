@@ -44,7 +44,7 @@
       "id": 4,
       "should_trigger": true,
       "prompt": "wp-02 is the last WP in the feature and just passed all three gates.",
-      "expected_output": "If every sibling wp-*/overview.md is now verified, run one integration review over the whole-feature diff with the repo build/tests green, attended or not. A blocking finding holds the feature at active and is fixed; a blocker in the repeated review is a stuck come-back. Clean: set the feature to status: completed, run goalforge-done-report.sh and return with come-back: done.",
+      "expected_output": "If every WP of the feature is complete (verified, abandoned or archived) and at least one is verified, run one integration review over the whole-feature diff with the repo build/tests green, attended or not. A blocking finding holds the feature at active and is fixed; a blocker in the repeated review is a stuck come-back. Clean: set the feature to status: completed, run goalforge-done-report.sh and return with come-back: done.",
       "files": [],
       "expectations": [
         "SKILL.md last-WP check runs one integration review over the whole-feature diff",

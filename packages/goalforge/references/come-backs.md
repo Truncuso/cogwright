@@ -37,10 +37,16 @@ call does not interrupt the human each time.
 
 - An attended run makes a triggered call without asking. It is not a `boundary` stop.
   The trigger is in `verify/SKILL.md`, gate C.
-- `egress: none` in the feature's `spec.md` frontmatter withdraws it for that feature;
-  `goalforge-second-opinion.sh` reads that and records the skip.
+- The approval holds only where the rules of the repository and of the user allow the
+  provider that the row names. The row ships with this package, so it cannot know the
+  rules of the repository it runs in. Where they do not allow it, make no call, record
+  the skip with reason `egress-withheld` and continue.
+- `egress: none` in the feature's `spec.md` frontmatter withdraws it for that feature; in
+  the `second_opinion` row itself, for every feature. `goalforge-second-opinion.sh` reads
+  both and records the skip.
 - An unattended run never makes the call, because nobody is there to stop a transfer
   that should not happen. It records the skip and continues; it does not come back.
+  With `SDD_AUTONOMY=unattended` the script itself refuses the call.
 - The approval covers no other transfer.
 
 ## At any point of doubt

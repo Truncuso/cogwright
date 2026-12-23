@@ -32,7 +32,8 @@ Run `goalforge-verify` on the named WP:
    executor's, C the goal judge. Each gate emits a `gate.result` row.
 3. Gate C takes a second opinion from another provider when the WP is
    production with severity HIGH or CRITICAL, or the goal judge's verdict is
-   borderline or flipped; never unattended. If the two disagree,
+   borderline or flipped; never unattended, and never from a provider that the
+   rules of the repository or your own rules exclude. If the two disagree,
    you judge both verdicts (come-back: `done`).
 4. On PASS: advances WP `status:` to `verified` and emits `wp.verified`. After
    the last WP it runs the whole-feature integration review.

@@ -21,6 +21,10 @@
 #                yields `second_opinion.invalid` instead, on both the exit-0
 #                and exit-4 budget-overspend paths; a real verdict (raw JSON,
 #                as codex actually replies, or fenced) still yields `.ok`.
+#   unattended : SDD_AUTONOMY=unattended calls no leaf and writes exactly one
+#                second_opinion.skipped row, reason egress-withheld, whatever
+#                the payload and dispatch arguments are; any other value calls
+#                as before. A copy without the guard fails the same check.
 #
 # Everything runs under one mktemp -d root: the stub leaf, CLAUDE_CONFIG_DIR,
 # the feature dir, and GOALFORGE_DISPATCH_LEDGER. Nothing touches the live
@@ -39,6 +43,8 @@ bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
+# The caller may run unattended itself; only case 18 sets the variable.
+unset SDD_AUTONOMY
 export CLAUDE_CONFIG_DIR="$T/corpus"
 export GOALFORGE_DISPATCH_LEDGER="$T/ledger/dispatch-decisions.jsonl"
 CAPTURE="$T/capture-prompt.txt"
@@ -556,6 +562,43 @@ if [[ "$SHIPPED_CHECK" == "1" ]]; then
 else
     bad "shipped dispatch.yaml second_opinion row is codex/gpt-6-luna, no ollama providers row"
 fi
+
+# --- case 18: an unattended run never reaches the provider -------------------
+withheld() { # the last run: no call, exit 0, exactly one row, the reason
+    [[ "$(calls)" == "0" && "$(cat "$T/exit.txt")" == "0" ]] \
+        && [[ "$(wc -l < "$FEATURE/trace-events.jsonl")" == "1" ]] \
+        && trace_has '"type": *"second_opinion.skipped"' && trace_has '"reason": *"egress-withheld"'
+}
+SDD_AUTONOMY=unattended run_so_pinned dispatch-default.yaml spec-no-egress.md
+withheld && ok "unattended, working leaf and full payload -> one egress-withheld row, no call" \
+         || bad "unattended, working leaf and full payload -> one egress-withheld row, no call"
+SDD_AUTONOMY=unattended run_so_pinned no-such-dispatch.yaml spec-no-egress.md
+withheld && ok "unattended, unreadable dispatch file -> still egress-withheld (it is not read)" \
+         || bad "unattended, unreadable dispatch file -> still egress-withheld (it is not read)"
+SDD_AUTONOMY=unattended run_so dispatch-default.yaml spec-no-egress.md
+withheld && ok "unattended without a payload -> still egress-withheld" \
+         || bad "unattended without a payload -> still egress-withheld"
+for value in "" attended Unattended; do
+    SDD_AUTONOMY="$value" run_so_pinned dispatch-default.yaml spec-no-egress.md
+    if [[ "$(calls)" == "1" ]] && trace_has 'second_opinion.ok'; then
+        ok "SDD_AUTONOMY='$value' -> the leaf is called as before"
+    else
+        bad "SDD_AUTONOMY='$value' -> the leaf is called as before"
+    fi
+done
+# known-bad: the same script without the guard, next to its own helpers
+MUT="$T/mutant"; mkdir -p "$MUT/scripts"
+cp "$SD"/../goalforge-* "$MUT/scripts/"; cp -r "$SD/../../references" "$MUT/references"
+SHIPPED_SO="$SECOND_OPINION"; SECOND_OPINION="$MUT/scripts/goalforge-second-opinion.sh"
+SDD_AUTONOMY=unattended run_so_pinned dispatch-default.yaml spec-no-egress.md
+withheld && ok "an unchanged copy of the script withholds the call too" \
+         || bad "an unchanged copy of the script withholds the call too"
+sed '/^if .*SDD_AUTONOMY.*unattended/,/^fi$/d' "$SHIPPED_SO" > "$SECOND_OPINION"
+SDD_AUTONOMY=unattended run_so_pinned dispatch-default.yaml spec-no-egress.md
+if cmp -s "$SHIPPED_SO" "$SECOND_OPINION"; then bad "known-bad: guard removed (the edit matched nothing)"
+elif withheld || [[ "$(calls)" != "1" ]]; then bad "known-bad: guard removed (check stayed green)"
+else ok "known-bad: without the guard the leaf is called"; fi
+SECOND_OPINION="$SHIPPED_SO"
 
 echo
 echo "goalforge-second-opinion.test.sh: $PASS passed, $FAIL failed"

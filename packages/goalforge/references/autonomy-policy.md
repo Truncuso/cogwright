@@ -20,7 +20,7 @@ how a come-back is delivered, never whether there is one.
 | one of the seven come-backs | report, emit, ask | report, emit, then the park protocol below |
 | spec ratification (`spec -> ready`) | ask for the approval | park; never self-ratified (not a come-back) |
 | `hardened -> ready` that neither room nor the auto-advance predicate covers | ask for the approval | park at `hardened` (not a come-back) |
-| second opinion of verify gate C, when its trigger holds | make the call without asking | never call; record it as skipped and continue |
+| second opinion of verify gate C, when its trigger holds | make the call without asking, if the rules allow the provider | never call; record it as skipped and continue |
 | everything else | decide, record, continue | decide, record, continue |
 
 Two limits hold in an unattended run even when an instruction in the plan says
@@ -29,7 +29,8 @@ session. Needing either one is a stop (come-back: `boundary`). The second opinio
 never a reason to come back here: verify can finish without it, so it is skipped.
 
 In an attended run the `second_opinion` row in `references/dispatch.yaml` is the human's
-standing approval for that one call. `references/come-backs.md` states its limits.
+standing approval for that one call, where the rules of the repository and of the user
+allow the provider it names. `references/come-backs.md` states its limits.
 
 ## Room
 

@@ -88,6 +88,7 @@ check "the human's verdict becomes the gate C row" "write the gate C row with th
 # Completion
 check "advance status then emit wp.verified" "emit \`wp.verified\`"
 check "last WP triggers one integration review over the whole-feature diff" "Last WP?"
+check "abandoned and archived WPs do not hold back the integration review" "complete (\`verified\`, \`abandoned\` or \`archived\`)"
 check "the integration review also runs unattended" "attended or not"
 check "a clean integration review writes the done report" "scripts/goalforge-done-report.sh"
 

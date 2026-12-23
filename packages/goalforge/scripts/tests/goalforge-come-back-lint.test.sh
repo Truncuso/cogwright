@@ -39,6 +39,7 @@ CHAIN="$PKG/run/chain.yaml"
 IMPL="$PKG/commands/implement.md"
 VCMD="$PKG/commands/verify.md"
 RCMD="$PKG/commands/goalforge-run.md"
+RESOLUTION="$PKG/execute/references/dispatch-resolution.md"
 
 CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$VCMD" "$RCMD")
 STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL" "$VCMD" "$RCMD")
@@ -276,6 +277,12 @@ clause() { # <file> <label> <literal>
     joined "$1" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace(sys.argv[1], ""))' "$3" > "$T/clause.md"
     if check_clause "$1" "$3"; then red "$n without: $2" "$1" "$T/clause.md" check_clause "$T/clause.md" "$3"; fi
 }
+flip() { # <file> <label> <whole sentence or row> <old> <new> : pinned, and red once <old> reads <new>
+    local n; n="$(name_of "$1")"
+    clause "$1" "$2" "$3"
+    joined "$1" | python3 -c 'import sys; s, a, b = sys.argv[1:]; sys.stdout.write(sys.stdin.read().replace(s, s.replace(a, b)))' "$3" "$4" "$5" > "$T/flip.md"
+    red "$n inverted: $2" "$1" "$T/flip.md" check_clause "$T/flip.md" "$3"
+}
 gone() { # <file> <retired literal>
     local n; n="$(name_of "$1")"
     good "$n: '$2' is gone" check_gone "$1" "$2"
@@ -344,7 +351,6 @@ clause "$VERIFY" "trigger: production with HIGH or CRITICAL" 'the WP is `registe
 clause "$VERIFY" "trigger: borderline or flipped" 'or the verdict is borderline (the judge could not fully settle a behavior) or flipped (it differs from the previous round)'
 clause "$VERIFY" "one row either way" 'writes exactly one `second_opinion.*` row'
 clause "$VERIFY" "attended: call without asking" '**Triggered, attended:** run the script without asking'
-clause "$VERIFY" "attended: the dispatch.yaml row is the approval" "\`second_opinion\` in \`references/dispatch.yaml\` is the human's standing approval"
 clause "$VERIFY" "egress: none switches it off" '`egress: none` in the feature'"'"'s `spec.md` switches the call off'
 clause "$VERIFY" "unattended: never call" '**Triggered, `SDD_AUTONOMY=unattended`:** never call it'
 clause "$VERIFY" "unattended: reason" 'reason `egress-withheld`'
@@ -356,6 +362,89 @@ clause "$CB" "egress: none withdraws the standing approval" '`egress: none` in t
 clause "$POLICY" "attended: call without asking" 'make the call without asking'
 clause "$POLICY" "unattended: never call, skip and go on" 'never call; record it as skipped and continue'
 clause "$POLICY" "unattended: a withheld second opinion is no stop" 'The second opinion is never a reason to come back here'
+
+# Whole sentences and rows: each one also runs with its rule turned around.
+echo "[ inverted rules ]"
+flip "$CB" 'boundary row' \
+    '| `boundary` | the next step is irreversible, publishes something (push, pull request, release), sends repository context out of the session without a standing approval, or spends more than the approved budget |' \
+    ' without a standing approval' ''
+flip "$CB" 'the attended call is no boundary stop' \
+    'An attended run makes a triggered call without asking. It is not a `boundary` stop.' \
+    'It is not a' 'It is a'
+flip "$CB" 'unattended: record the skip, do not come back' \
+    'It records the skip and continues; it does not come back.' \
+    'records the skip and continues; it does not come back' 'records nothing and comes back'
+flip "$CB" 'the approval covers one transfer' \
+    'The approval covers no other transfer.' \
+    'no other' 'every other'
+flip "$CB" 'mapping row of an irreversible operation or egress' \
+    '| irreversible operation, or egress that carries repository context | all stages | `boundary`; the second opinion of verify gate C has a standing approval, see above |' \
+    'has a standing' 'has no standing'
+flip "$CB" 'mapping row of a disagreement' \
+    '| goal judge and second opinion disagree | verify | `done`; the human judges both verdicts, and that verdict is the gate C result |' \
+    'that verdict is the gate C result' 'the judge'"'"'s verdict stands'
+flip "$CB" 'the approval needs an allowed provider' \
+    'The approval holds only where the rules of the repository and of the user allow the provider that the row names.' \
+    'only where' 'even where the rules do not say that'
+flip "$CB" 'a provider that is not allowed gets no call' \
+    'Where they do not allow it, make no call, record the skip with reason `egress-withheld` and continue.' \
+    'make no call' 'make the call'
+flip "$POLICY" 'second opinion row, attended and unattended' \
+    '| second opinion of verify gate C, when its trigger holds | make the call without asking, if the rules allow the provider | never call; record it as skipped and continue |' \
+    'make the call without asking, if the rules allow the provider | never call; record it as skipped and continue' 'never call; record it as skipped and continue | make the call without asking, if the rules allow the provider'
+flip "$POLICY" 'no plan lifts the two unattended limits' \
+    'Two limits hold in an unattended run even when an instruction in the plan says otherwise: nothing is pushed or published, and no repository context leaves the session.' \
+    'even when' 'unless'
+flip "$POLICY" 'the approval is for one call' \
+    'In an attended run the `second_opinion` row in `references/dispatch.yaml` is the human'"'"'s standing approval for that one call, where the rules of the repository and of the user allow the provider it names.' \
+    'that one call' 'every transfer'
+flip "$VERIFY" 'one second_opinion row, before the gate C row' \
+    'A verify that reaches gate C writes exactly one `second_opinion.*` row, before the gate C row:' \
+    'before' 'after'
+flip "$VERIFY" 'a skipped or invalid row leaves the verdict' \
+    'A `skipped` or `invalid` row does not change the judge'"'"'s verdict.' \
+    'does not change the judge'"'"'s verdict' 'makes the verdict not met'
+flip "$VERIFY" 'no gate C row before the human decides' \
+    '**When judge and second opinion disagree**, never break the tie yourself and write no gate C row yet:' \
+    'write no gate C row yet' 'write the judge'"'"'s gate C row first'
+flip "$VERIFY" 'the approval needs an allowed provider' \
+    'The `second_opinion` row in `references/dispatch.yaml` is the human'"'"'s standing approval, but only where the rules of the repository and of the user allow the provider it names;' \
+    'but only where' 'even if not'
+flip "$VERIFY" 'no call unattended or to a provider that is not allowed' \
+    '**Triggered, `SDD_AUTONOMY=unattended`:** never call it. The same holds for a provider that those rules do not allow. Do not run the script; emit the skip row with reason `egress-withheld`.' \
+    'The same holds' 'This does not hold'
+flip "$VERIFY" 'the integration review is due with abandoned WPs' \
+    'When every WP of the feature is complete (`verified`, `abandoned` or `archived`) and at least one is `verified`, run one integration review over the whole-feature diff' \
+    '(`verified`, `abandoned` or `archived`)' '(`verified`)'
+flip "$VCMD" 'trigger and limits of the second opinion' \
+    'Gate C takes a second opinion from another provider when the WP is production with severity HIGH or CRITICAL, or the goal judge'"'"'s verdict is borderline or flipped; never unattended, and never from a provider that the rules of the repository or your own rules exclude.' \
+    'when the WP is production with severity HIGH or CRITICAL, or the goal judge'"'"'s verdict is borderline or flipped' 'for every WP'
+flip "$RUN" 'a WP is runnable only after its dependencies' \
+    'It is runnable when it is not complete and every WP in its `depends_on` is complete.' \
+    'and every WP in its `depends_on` is complete' 'whatever its `depends_on` says'
+flip "$RUN" 'which WPs are complete' \
+    'A WP is complete when it is `verified`, `abandoned` or `archived`.' \
+    ', `abandoned` or `archived`' ''
+flip "$RUN" 'when the integration review is due' \
+    'The integration review is due when every WP is complete and at least one is `verified`.' \
+    'and at least one is' 'and every one is'
+flip "$RUN" 'the repair target is the own last ledger row' \
+    'the `to` status of the last row of this WP or feature in the transition ledger' \
+    'of the last row of this WP or feature' 'of the last row'
+flip "$EXEC" 'a row needs the WP directory name' \
+    'the row must carry it, otherwise `goalforge-stuck.sh` cannot count the row' \
+    'must carry it, otherwise' 'may carry any id;'
+flip "$RESOLUTION" 'the second opinion is no step of the workflow' \
+    'The second opinion belongs to verify gate C (`verify/SKILL.md`): it is taken only when its trigger holds, and never unattended.' \
+    'only when its trigger holds, and never unattended' 'after every run'
+flip "$EVENTS" 'reason not-triggered' \
+    '| `not-triggered` | no call was due |' \
+    'no call was due' 'the call failed'
+flip "$EVENTS" 'reason egress-withheld' \
+    '| `egress-withheld` | the call was due but not allowed: the run is unattended, or the rules of the repository or of the user do not allow the provider |' \
+    'but not allowed' 'and was made'
+gone "$RUN" 'all WPs `verified`'
+gone "$VERIFY" 'If every sibling'
 
 echo "[ autonomy limits, counts, decision command ]"
 clause "$POLICY" "unattended limit: nothing is pushed or published" 'nothing is pushed or published'

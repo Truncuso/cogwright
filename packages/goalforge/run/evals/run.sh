@@ -138,7 +138,7 @@ check_contract "routing table: spec WP enters harden" "| \`spec\` | WP | harden 
 check_contract "routing table: implemented WP enters verify" "| \`implemented\` | WP | verify |"
 check_contract "routing table: ready feature without WPs enters decompose" "| \`ready\`, no WPs | feature | decompose | \`goalforge-decompose\` | auto |"
 check_contract "routing table: a feature with WPs goes to its next runnable WP" "| \`ready\` / \`active\` / \`executing\`, with WPs | feature | the row of its next runnable WP |"
-check_contract "routing table: all WPs verified, feature open: integration review" "| \`ready\` / \`active\` / \`executing\`, all WPs \`verified\` | feature | integration review | \`goalforge-verify\` |"
+check_contract "routing table: every WP complete, one verified: integration review" "| \`ready\` / \`active\` / \`executing\`, every WP complete and at least one \`verified\` | feature | integration review | \`goalforge-verify\` |"
 check_contract "routing table: completed or archived feature is complete" "| \`completed\` / \`archived\` | feature | — | — | complete |"
 check_contract "hardened → ready gate documented as human" "human at \`hardened → ready\`"
 

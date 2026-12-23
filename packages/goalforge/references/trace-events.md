@@ -336,9 +336,16 @@ Plus attribution fields.
 
 ### `second_opinion.skipped`
 
-Gate C's second-opinion slot was legally skipped — no `agent-dispatch`/ollama
-`headless_dispatch` available. Legal in wp-01 (no shipping-gate blast radius
-from a skip); consumers must not treat a skip as a failure.
+Gate C's second-opinion slot was legally skipped: no call was made, or the call
+failed. Consumers must not treat a skip as a failure. Two
+reasons say that verify did not want or did not allow the call:
+
+| `reason` | Meaning |
+|---|---|
+| `not-triggered` | no call was due |
+| `egress-withheld` | the call was due but not allowed: the run is unattended, or the rules of the repository or of the user do not allow the provider |
+
+The other reasons come from `goalforge-second-opinion.sh`; its header lists them.
 
 | Field | Type | Required | Semantics |
 |---|---|---|---|

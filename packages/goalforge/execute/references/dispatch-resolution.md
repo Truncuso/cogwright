@@ -114,9 +114,11 @@ When C5 batching applies, `scripts/goalforge-workflow-compile.py <wp>/overview.m
 items, an overlap forces a `pipeline` edge, and gates B and C are `agent` nodes
 carrying `{model, effort}` from their own stage rows. Gate A (deterministic) and
 the second opinion (a leaf leg on a non-native provider, so its `model` is a
-provider id `agent()` cannot dispatch) are `log()` lines naming their command —
-no `agent` node the compiler emits ever carries a non-Claude model id. The
-emitted script is launched through the Workflow tool — a session surface.
+provider id `agent()` cannot dispatch) are `log()` lines, not steps — no `agent`
+node the compiler emits ever carries a non-Claude model id. The second opinion
+belongs to verify gate C (`verify/SKILL.md`): it is taken only when its trigger
+holds, and never unattended. The emitted script is launched through the Workflow
+tool — a session surface.
 
 ## Admitted execution (wp-08)
 
