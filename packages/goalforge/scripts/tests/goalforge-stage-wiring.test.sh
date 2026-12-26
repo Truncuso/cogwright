@@ -97,6 +97,8 @@ facet "$VERIFY" "returns consumed as typed DATA"          'typed DATA, never as'
 RUN="$PKG/run/SKILL.md"
 RESPEC="$PKG/references/respec.md"
 
+# Read a function's whole output before grep -q sees it: grep -q ends early, and
+# under pipefail the broken pipe of the writer would turn a match into a failure.
 section() { # <file> <H2 title> -> the section body, heading to next H2
     awk -v h="## $2" '/^## /{ inside = ($0 == h); next } inside' "$1"
 }
@@ -107,14 +109,14 @@ section() { # <file> <H2 title> -> the section body, heading to next H2
 section_facet() {
     local file="$1" title="$2" label="$3" needle="$4" copy
     copy="$FIX_TMP_ROOT/section--$(printf '%s' "$label" | tr -c 'a-zA-Z0-9' '-').md"
-    if section "$file" "$title" | grep -qF -- "$needle"; then
+    if grep -qF -- "$needle" <<<"$(section "$file" "$title")"; then
         ok "§$title: $label"
     else
         bad "§$title: $label — section lacks [$needle]"
         return
     fi
     grep -vF -- "$needle" "$file" > "$copy"
-    if section "$copy" "$title" | grep -qF -- "$needle"; then
+    if grep -qF -- "$needle" <<<"$(section "$copy" "$title")"; then
         bad "§$title: $label — known-bad copy still matches (check cannot fail)"
     else
         ok "§$title: $label — known-bad copy fails the same grep"
@@ -153,7 +155,7 @@ section_facet "$RESPEC" Re-entry "in-flight WP walks back first" \
 # Scope control: the same needle outside §Re-entry must not satisfy the check.
 MOVED="$FIX_TMP_ROOT/respec-moved.md"
 sed 's/^## Re-entry$/## Re-entry moved/' "$RESPEC" > "$MOVED"
-if section "$MOVED" Re-entry | grep -qF -- 'G1 is skipped on re-entry'; then
+if grep -qF -- 'G1 is skipped on re-entry' <<<"$(section "$MOVED" Re-entry)"; then
     bad "§Re-entry scope control: a renamed section still satisfies the section grep"
 else
     ok "§Re-entry scope control: needles outside the section do not count"

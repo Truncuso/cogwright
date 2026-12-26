@@ -68,8 +68,12 @@ feature overview and consume its JSON as typed DATA:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-route.sh" <PLANS_ROOT>/<feature>/overview.md
 ```
 
-A verdict that moved from `fast` to `standard` (or a `borderline`) blocks both
-of these doors: stop and report the new verdict (come-back: `goal-change`).
+Only a verdict that moved from `fast` to `standard` blocks both of these doors:
+stop and report the new verdict (come-back: `goal-change`). `spec.md` in the feature
+directory shows which route the feature is on:
+
+- **With a `spec.md`** the feature is already on the standard route. A `standard` or `borderline` verdict is no move and blocks nothing.
+- **Without a `spec.md`** the feature is on the fast route. A `standard` verdict is a move, and so is a `borderline` one.
 
 ## Probe the stop rule without writing (cut-C8)
 

@@ -103,7 +103,7 @@ trap 'rm -f "$RULE_COPY"' EXIT
 rule() { # <desc> <whole sentence> <old> <new>
   local bad_text="${2/"$3"/"$4"}"
   joined "$SKILL_MD" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace(sys.argv[1], sys.argv[2]))' "$2" "$bad_text" > "$RULE_COPY"
-  if ! joined "$SKILL_MD" | grep -qF -- "$2"; then
+  if ! grep -qF -- "$2" <<<"$(joined "$SKILL_MD")"; then
     echo "  FAIL [RULE]: $1"; echo "        expected to find: $2"; FAIL=$((FAIL+1))
   elif [ "$2" = "$bad_text" ] || grep -qF -- "$2" "$RULE_COPY"; then
     echo "  FAIL [RULE]: $1 — the inverted copy stays green"; FAIL=$((FAIL+1))

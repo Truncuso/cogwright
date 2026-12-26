@@ -206,16 +206,22 @@ When G3 is due, ask `goalforge-harden-stop.sh <wp-dir> --check` before the plain
 
 `--reset` is only for a human who asks for another review round.
 
-**The baseline** is the version that the human last approved: the first commit that holds the WP's last `hardened -> ready` ledger row with mode `human`. That row must be later than the WP's last `harden.round` row. Compare the two `ts` values. `<ledger>` is the file name of the transition ledger (`references/schema.md` § Transition ledger).
+**The baseline** is the version that the human last approved: the first commit that holds the WP's last `hardened -> ready` ledger row with mode `human`. That row must be later than the WP's last `harden.round` row. Compare the two `ts` values. Commit an approval before any other edit of the WP; otherwise the baseline already holds that edit and the diff does not show it. `<ledger>` is the file name of the transition ledger (`references/schema.md` § Transition ledger).
 
 ```bash
 row="$(jq -Rr 'select(fromjson? | .wp == "<wp-id>" and .from == "hardened" and .to == "ready" and .mode == "human")' "<PLANS_ROOT>/<feature>/<ledger>" | tail -n 1)"
 baseline="$(git -C "<PLANS_ROOT>" log --reverse --format=%H -S "$row" -- "<feature>/<ledger>" | head -n 1)"
+git -C "<PLANS_ROOT>" show "$baseline:./<feature>/<wp-id>/overview.md" | grep '^status:' | head -n 1   # must be ready or executing
 git -C "<PLANS_ROOT>" diff "$baseline" -- "<feature>/<wp-id>/overview.md"
 ```
 
 **The change is ruling-only** when every change in that diff to the `goal` block, `owned_files`, `depends_on`, `contract_slice`, `severity`, `register` or `task_type` carries out a ruling that is recorded with `answered_by: human` and a quoted reply. Changes to status, dates, the goal hash, ticks, the checklist, notes and the changelog do not count.
-It is not ruling-only when `row` or `baseline` is empty, when the row is not later than the last round, or when one counted change has no such ruling.
+It is not ruling-only when one of these holds:
+
+- `row` or `baseline` is empty, or the row is not later than the last round.
+- `overview.md` in the baseline commit is not at status `ready` or `executing`: the approval was committed together with a later edit.
+- The diff has no counted change.
+- One counted change has no such ruling.
 
 Record the skip with both commands. The decision names the ruling and the baseline commit:
 

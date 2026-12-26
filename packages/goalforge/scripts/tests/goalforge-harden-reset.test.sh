@@ -1048,9 +1048,10 @@ b14_reset() { # <SKILL.md>: every --reset command cites the park it answers
     local lines; lines="$(grep -F -- '--reset --reason' "$1")"
     [ -n "$lines" ] && ! printf '%s\n' "$lines" | grep -qvF 'park-seq='
 }
-b14_report() { # <SKILL.md>: the G3 stage report belongs to a NEW park only
+b14_report() { # <SKILL.md>: a stage report belongs to a NEW park, or to door 3 of the ready gate
     local lines; lines="$(grep -F 'goalforge-stage-report.sh" harden' "$1")"
-    [ -n "$lines" ] && ! printf '%s\n' "$lines" | grep -qvF 'PARK —' \
+    printf '%s\n' "$lines" | grep -qF 'PARK —' \
+        && ! printf '%s\n' "$lines" | grep -qvF -e 'PARK —' -e '# door 3 only' \
         && ! printf '%s\n' "$lines" | grep -qi 'every exit 3'
 }
 b14_pair() { # <label> <fn> <sed script that removes or breaks the sentence>
@@ -1072,6 +1073,7 @@ else
 fi
 b14_pair "the stage-report call belongs to a NEW park (PARK — output), not every exit 3" b14_report '/goalforge-stage-report.sh" harden/d'
 b14_pair "the stage-report call on every exit 3" b14_report '/goalforge-stage-report.sh" harden/s/# on a NEW park.*/# on every exit 3/'
+b14_pair "the gate's stage-report call names door 3" b14_report '/goalforge-stage-report.sh" harden/s/# door 3 only.*//'
 
 echo ""
 echo "goalforge-harden-reset.test.sh: $PASS passed, $FAIL failed"
