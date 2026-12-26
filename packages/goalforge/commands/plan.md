@@ -1,5 +1,5 @@
 ---
-description: "Decompose the current feature's spec.md into work packages via goalforge-decompose, then harden WPs to ready via goalforge-harden. Human-gated hardened→ready transition. WAIT for user confirmation before any implementation."
+description: "Decompose the current feature's spec.md into work packages via goalforge-decompose, then harden WPs to ready via goalforge-harden. Asks for your approval of a WP only where neither room nor the auto-advance predicate covers it. Writes no code."
 ---
 
 # /plan
@@ -27,12 +27,19 @@ chain should be driven end-to-end.
    (`${CLAUDE_PLUGIN_ROOT}/skills/redecompose/SKILL.md`) handles restructures.
 2. **`goalforge-harden`** — offered after decomposition. Drives open questions
    to zero (a question may stay open only as a recorded `[risk-accepted]`
-   risk), appending findings to each WP. Advances WPs from `spec → hardened`.
+   risk), appending findings to each WP. Advances WPs from `spec → hardened`, then
+   takes the `hardened → ready` gate.
 
-**Present the decomposed plan and WAIT for explicit user confirmation** before
-advancing any WP to `ready` — except the signal-scoped class (severity ≤ MEDIUM,
-non-migration, no `human_required:`), which `goalforge-harden` auto-advances with
-a `--mode auto` ledger record.
+Show the decomposed plan and go on to harden. At `hardened → ready`, harden tries three doors
+in this order (conditions: `${CLAUDE_PLUGIN_ROOT}/skills/harden/SKILL.md`):
+
+- **Room:** an approved `alignment.md` covers the WP. It advances with `--mode room`.
+- **Auto-advance:** the predicate in `${CLAUDE_PLUGIN_ROOT}/references/state-machine.md` §Policy covers the WP. It advances with `--mode auto`.
+- **Your approval:** neither room nor the auto-advance predicate covers the WP.
+  Only then ask for the per-WP approval, wait for an explicit yes (not a come-back), and advance with `--mode human`.
+
+Everywhere else the agent decides alone and records the decision, except for the seven
+come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
 
 ## Rules
 

@@ -136,7 +136,7 @@ Then, each step skip-if-present so a partial apply resumes:
    `since_ready_ts:` the WP's last `-> ready` ledger ts read under the lock
    (`none` when it has no such row). The
    revert itself (`ready -> hardened --mode evidence`) runs at the next harden
-   entry; re-promotion keeps its human gate.
+   entry; the way back to `ready` is the gate of §Re-entry.
 3. **Copy** `proposed-spec.md` over `spec.md` byte for byte.
 
 Every date the apply writes is `RATIFIED` `date=`, never the wall clock, so a
@@ -185,12 +185,48 @@ states:
 On re-entry the gates run as follows:
 
 - G1 is skipped on re-entry: it is not re-run, because `goalforge-frontier.sh` lists only `status: spec` WPs as hardenable, and the WP's dependencies were satisfied at its first harden.
-- G2 and G3 re-run.
+- G2 re-runs.
+- G3 runs under the same `goalforge-g3-needed.sh` rule as the first harden: exit 0 reviews, exit 1 skips, exit 2 is never a skip. Before a round, see "The round cap on re-entry" below.
 - G4 skips its `-> hardened` write, because the WP is already `hardened`, and records the narrow hash. G4 still emits its `gate.result` row with gate `G4` and result `pass` to `trace-events.jsonl`.
-- Prior `harden.round` rows still count toward the stop rule (`goalforge-harden-stop.sh` counts every round for the WP), so a park needs the attended `--reset`.
+- Prior `harden.round` rows still count toward the stop rule: `goalforge-harden-stop.sh` counts every round of the WP since its last `--reset`.
 
-The WP then takes the `hardened -> ready` gate (`--mode human`). That edge
-writes the `from: hardened` ready row that clears the reharden gate.
+The WP then takes the `hardened -> ready` gate through the same three doors as the first harden, in this order: `--mode room`, `--mode auto`, `--mode human` (conditions: `harden/SKILL.md`).
+Every door writes the `from: hardened` ready row that clears the reharden gate.
+
+### The round cap on re-entry
+
+When G3 is due, ask `goalforge-harden-stop.sh <wp-dir> --check` before the plain call. It writes nothing.
+
+- **Exit 0:** run the round as `harden/SKILL.md` G3 says.
+- **Exit 2:** repair the cause once and rerun, then stop (come-back: `stuck`).
+- **Exit 3:** find the reason. The output names `round-cap` or `token-ceiling`. `already parked` names no reason: read `reason` in the WP's last `harden.parked` row in `trace-events.jsonl`.
+  - **`round-cap`, and the change is ruling-only:** do not run G3. Make no plain call, so that no `harden.parked` row is written, and do not use `--reset`. Record the skip as shown below and go on to G4. Verify gates B and C check the change on the build.
+  - **`token-ceiling`:** make the plain call and stop, also for a ruling-only change (come-back: `boundary`).
+  - **Every other case:** make the plain call and stop (come-back: `stuck`).
+
+`--reset` is only for a human who asks for another review round.
+
+**The baseline** is the version that the human last approved: the first commit that holds the WP's last `hardened -> ready` ledger row with mode `human`. That row must be later than the WP's last `harden.round` row. Compare the two `ts` values. `<ledger>` is the file name of the transition ledger (`references/schema.md` § Transition ledger).
+
+```bash
+row="$(jq -Rr 'select(fromjson? | .wp == "<wp-id>" and .from == "hardened" and .to == "ready" and .mode == "human")' "<PLANS_ROOT>/<feature>/<ledger>" | tail -n 1)"
+baseline="$(git -C "<PLANS_ROOT>" log --reverse --format=%H -S "$row" -- "<feature>/<ledger>" | head -n 1)"
+git -C "<PLANS_ROOT>" diff "$baseline" -- "<feature>/<wp-id>/overview.md"
+```
+
+**The change is ruling-only** when every change in that diff to the `goal` block, `owned_files`, `depends_on`, `contract_slice`, `severity`, `register` or `task_type` carries out a ruling that is recorded with `answered_by: human` and a quoted reply. Changes to status, dates, the goal hash, ticks, the checklist, notes and the changelog do not count.
+It is not ruling-only when `row` or `baseline` is empty, when the row is not later than the last round, or when one counted change has no such ruling.
+
+Record the skip with both commands. The decision names the ruling and the baseline commit:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-decision.sh" record --feature-dir <PLANS_ROOT>/<feature> --wp <wp-id> --kind choice \
+  --what "G3 skipped at the round cap: the change is ruling-only" --why "<ruling and quoted reply>; baseline <commit>" --reversible yes
+"${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-trace-emit" --feature-dir <PLANS_ROOT>/<feature> \
+  --event '{"type":"gate.result","wp":"<wp-id>","gate":"G3","result":"pass","reason":"skipped: round cap, ruling-only change"}'
+```
+
+### Resume without the gates
 
 A hardened WP resumes harden at the hardened -> ready gate without re-running G1-G4 when its latest `-> hardened` ledger row has `from: spec`, or when trace-events.jsonl holds a `gate.result` row for the WP with gate `G4` and result `pass` whose ts is later than that ledger row's ts.
 A tie or a missing trace row fails closed and the gates re-run.

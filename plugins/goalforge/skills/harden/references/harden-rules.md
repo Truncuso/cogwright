@@ -1,16 +1,33 @@
 # goalforge-harden — I1 rules
 
 Loaded from `harden/SKILL.md` (one pointer line in its Gotchas). Each rule
-below is binding at the gate it names; none adds a gate.
+below is binding at the gate it names; none adds a gate. Come-back ids and
+procedure: `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
 
 ## Goal-facet questions park (G2, cut-C6)
 
-An agent respondent (unattended, `answered_by: agent`) may not defer or
+An agent respondent (`answered_by: agent`) may not defer or
 narrow an open question whose answer changes a goal facet — `goal.outcome`
 or `goal.verification`. Marking it `[deferred]`, or answering a narrower
-question than the one asked, is a facet answer in disguise. That question
-parks: write it to `findings.md`, leave the bullet open, and stop at the next
-human touchpoint. Same rule: `${CLAUDE_PLUGIN_ROOT}/references/harden-respondent.md`.
+question than the one asked, is a facet answer in disguise. Write that question
+to `findings.md` and leave the bullet open; it parks harden (come-back: `goal-change`).
+Same rule: `${CLAUDE_PLUGIN_ROOT}/references/harden-respondent.md`.
+
+## Dispatch of the reviewer (G3)
+
+The session that runs harden dispatches the one reviewer itself, with the Agent
+tool. Never dispatch it from a workflow subagent or through headless `claude -p`.
+State model and effort explicitly; do not rely on the default of the agent file.
+Round 2 gets the same role, the delta since round 1 and the finding register.
+
+## The human's answer at the round cap or token ceiling (G3)
+
+Take the human's answer by the last step of the procedure in
+`references/come-backs.md`. Apply it, and close each finding it settles with the line
+that carries it out. Then go on with G4 and the `hardened -> ready` gate, without another
+review round. Only a human who asks for another round gets one: `--reset` in
+`harden/SKILL.md` G3. The script accepts a reset only after a `harden.parked` row,
+so after a `--check` run the stop rule once without it first.
 
 ## Re-open a ready WP: `ready -> hardened` (cut-C7)
 
@@ -24,7 +41,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <wp-dir> hardened \
 ```
 
 A bare `--reason` is refused on this edge; the evidence file follows
-`references/templates/reharden-evidence.md`. Then re-run G2-G4.
+`references/templates/reharden-evidence.md`. Then harden continues at G2 by
+`references/respec.md` §Re-entry.
 
 ## YAML goal strings: escape, then validate strict (G3/G4, cut-C9)
 
@@ -42,20 +60,20 @@ An unescaped quote truncates the scalar silently; a strict validate catches it.
 ## Route re-run before auto-advance (cut-C10)
 
 A harden edit can change the signals `scripts/goalforge-route.sh` reads (scope
-bullets, open questions, path tokens). Before the autonomous
-`hardened -> ready` advance (`--mode auto`), re-run the classifier on the
+bullets, open questions, path tokens). Before an autonomous
+`hardened -> ready` advance (`--mode room` or `--mode auto`), re-run the classifier on the
 feature overview and consume its JSON as typed DATA:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-route.sh" <PLANS_ROOT>/<feature>/overview.md
 ```
 
-A verdict that moved from `fast` to `standard` (or a `borderline`) blocks the
-auto-advance and becomes a human touchpoint (C7).
+A verdict that moved from `fast` to `standard` (or a `borderline`) blocks both
+of these doors: stop and report the new verdict (come-back: `goal-change`).
 
 ## Probe the stop rule without writing (cut-C8)
 
 `goalforge-harden-stop.sh <wp-dir> --check` returns the same verdict and exit
 code as a plain run and writes nothing (no findings.md line, no
-`harden.parked` or `harden.warn` row). Use it to ask "would this park?";
-the plain run is the one that records the park.
+`harden.parked` or `harden.warn` row). The plain run is the one that writes
+them. A re-entry always asks with `--check` first (`references/respec.md` §Re-entry).
