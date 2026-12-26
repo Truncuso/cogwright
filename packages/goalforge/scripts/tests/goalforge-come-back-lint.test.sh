@@ -10,6 +10,7 @@
 #   phrase    "in doubt, PARK" is gone
 #   stops     every stop line in STOP_FILES carries its marker
 #   clauses   the skills, commands and references state the rules they must follow
+#   one reviewer   the harden files name no panel; the token band matches the script
 #   forms     the documented trace row and stage report are accepted by the scripts
 #
 # What counts as a stop line (function check_stops). Left out first: the YAML
@@ -40,9 +41,18 @@ IMPL="$PKG/commands/implement.md"
 VCMD="$PKG/commands/verify.md"
 RCMD="$PKG/commands/goalforge-run.md"
 RESOLUTION="$PKG/execute/references/dispatch-resolution.md"
+HARDEN="$PKG/harden/SKILL.md"
+HRULES="$PKG/harden/references/harden-rules.md"
+RESPONDENT="$PKG/references/harden-respondent.md"
+RESPEC="$PKG/references/respec.md"
+PLAN="$PKG/commands/plan.md"
+REVIEWER="$PKG/agents/reviewer.md"
+LENS="$PKG/references/lens-ownership.md"
+STOPSH="$PKG/scripts/goalforge-harden-stop.sh"
 
-CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$VCMD" "$RCMD")
-STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL" "$VCMD" "$RCMD")
+CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$VCMD" "$RCMD" "$HARDEN" "$HRULES" "$RESPONDENT" "$PLAN")
+STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL" "$VCMD" "$RCMD"
+            "$HARDEN" "$HRULES" "$RESPONDENT" "$PLAN")
 PHRASE_FILES=("$CB" "$CHAIN" "${STOP_FILES[@]}")
 
 PASS=0; FAIL=0
@@ -169,7 +179,9 @@ red "a row the list does not know" "$CB" "$T/map-extra.md" check_mapping "$T/map
 # ── cites, phrase ───────────────────────────────────────────────────────────
 check_cite() { grep -qF 'references/come-backs.md' "$1"; }
 joined() { tr -s '[:space:]' ' ' < "$1"; }
-check_phrase() { ! joined "$1" | grep -qiF 'in doubt, park'; }
+# Read the whole text before grep -q sees it: grep -q ends early, and under pipefail
+# the broken pipe of the writer would fail a match and pass a negated check.
+check_phrase() { local text; text="$(joined "$1")" || return 1; ! grep -qiF 'in doubt, park' <<<"$text"; }
 name_of() { echo "${1#"$PKG"/}"; }
 echo "[ cites and retired phrase ]"
 for f in "${CITE_FILES[@]}"; do
@@ -238,9 +250,15 @@ an unmarked 'to the user'|Report the choice to the user.
 BAD
 printf -- '---\nname: x\nhooks:\n  Stop:\n    - run\n---\n\n## Stop rule\n\nRun `park.sh`.\n```bash\nrun x   # stop here\n```\nStop (come-back: `stuck`).\n' > "$T/nostop.md"
 good "hook keys, headings, code and its comments are no stops" check_stops "$T/nostop.md"
+# respec.md also describes the spec stage; only §Re-entry belongs to harden.
+awk '/^## /{f = ($0 == "## Re-entry"); next} f' "$RESPEC" > "$T/reentry.md"
+[[ -s "$T/reentry.md" ]] || bad "references/respec.md §Re-entry is empty"
+good "references/respec.md §Re-entry: every stop line is marked" check_stops "$T/reentry.md"
+sed 's/ (come-back: `boundary`)//' "$T/reentry.md" > "$T/reentry-bad.md"
+red "§Re-entry with an unmarked stop" "$T/reentry.md" "$T/reentry-bad.md" check_stops "$T/reentry-bad.md"
 
 # the id on the line that names the case
-check_stop_id() { grep -F -- "$2" "$1" | grep -qF "come-back: \`$3\`"; }
+check_stop_id() { grep -qF "come-back: \`$3\`" <<<"$(grep -F -- "$2" "$1")"; }
 while IFS='|' read -r file needle id; do
     f="$PKG/$file"
     good "$file: '$needle' comes back as $id" check_stop_id "$f" "$needle" "$id"
@@ -264,13 +282,24 @@ verify/SKILL.md|A blocker in the repeated review|stuck
 verify/SKILL.md|of the stage report, and stop|done
 commands/verify.md|you judge both verdicts|done
 commands/verify.md|the same gate fails again|stuck
+harden/SKILL.md|Exit 2 of a goalforge script|stuck
+harden/SKILL.md|`deadlock: true`|stuck
+harden/SKILL.md|are never agent-answered|goal-change
+harden/SKILL.md|then stop at this gate|stuck
+harden/SKILL.md|**Round cap:**|stuck
+harden/SKILL.md|**Token ceiling**|boundary
+harden/references/harden-rules.md|it parks harden|goal-change
+harden/references/harden-rules.md|report the new verdict|goal-change
+references/harden-respondent.md|that question parks harden|goal-change
+references/respec.md|**`token-ceiling`:**|boundary
+references/respec.md|**Every other case:**|stuck
 IDS
 
 # ── clauses ─────────────────────────────────────────────────────────────────
 # Matched on whitespace-joined text, so a clause may wrap. Known-bad: the same
 # text with that clause cut out.
-check_clause() { joined "$1" | grep -qF -- "$2"; }
-check_gone() { ! joined "$1" | grep -qiF -- "$2"; }
+check_clause() { grep -qF -- "$2" <<<"$(joined "$1")"; }
+check_gone() { local text; text="$(joined "$1")" || return 1; ! grep -qiF -- "$2" <<<"$text"; }
 clause() { # <file> <label> <literal>
     local n; n="$(name_of "$1")"
     good "$n: $2" check_clause "$1" "$3"
@@ -446,6 +475,291 @@ flip "$EVENTS" 'reason egress-withheld' \
 gone "$RUN" 'all WPs `verified`'
 gone "$VERIFY" 'If every sibling'
 
+# Three rules of the run and come-back text.
+flip "$RUN" 'the run ends after the integration review' \
+    'repeat with the next step or the next WP until every WP is complete and the integration review, when due, has run, a human gate needs an answer, or a come-back is raised.' \
+    ' and the integration review, when due, has run' ''
+flip "$CB" 'egress: none withdraws the approval' \
+    '`egress: none` in the feature'"'"'s `spec.md` frontmatter withdraws it for that feature; in the `second_opinion` row itself, for every feature.' \
+    'withdraws it' 'does not withdraw it'
+flip "$CB" 'the script refuses the unattended call' \
+    'With `SDD_AUTONOMY=unattended` the script itself refuses the call.' \
+    'refuses' 'makes'
+
+echo "[ harden: G2 and the open questions ]"
+flip "$HARDEN" 'lint exit 2 blocks, exit 1 does not' \
+    'Lint exit 2 blocks G2: a V5, V7 or V8 error, or an input it cannot read. Exit 1 does not block: it means warnings only.' \
+    'Exit 1 does not block' 'Exit 1 blocks too'
+flip "$HARDEN" 'the open-question gate is read by its number' \
+    'The gate prints the number of unresolved `## Open Questions` bullets and always exits 0, so read the number.' \
+    'always exits 0, so read the number' 'exits 1 when one is open'
+flip "$HARDEN" 'an open question blocks G2' \
+    'Any number but `0` blocks: resolve, re-run to `0`.' \
+    'blocks: resolve, re-run to `0`' 'is advice'
+flip "$HARDEN" 'a question that fits another of the seven' \
+    'A question that fits another of the seven comes back under its own id.' \
+    'comes back under its own id' 'is decided and recorded too'
+flip "$HARDEN" 'a vague question is decided and recorded' \
+    'Decide a vague question that fits none of the seven come-backs, record it with `goalforge-decision.sh` as kind `assumption` and mark it `[assumption]`.' \
+    'Decide' 'Leave open'
+flip "$HARDEN" 'goal facets are never agent-answered' \
+    '**The goal facets `goal.outcome` and `goal.verification` are never agent-answered** (come-back: `goal-change`).' \
+    'never agent-answered' 'agent-answered when evidence settles them'
+clause "$HARDEN" "the description decides vague questions" 'decides a vague question as a recorded assumption, stamped answered_by: agent; goal facets are never agent-answered'
+gone "$HARDEN" 'foggy'
+flip "$HRULES" 'a facet question is not deferred or narrowed' \
+    'may not defer or narrow an open question whose answer changes a goal facet' \
+    'may not' 'may'
+flip "$HRULES" 'a narrower answer is a facet answer' \
+    'Marking it `[deferred]`, or answering a narrower question than the one asked, is a facet answer in disguise.' \
+    'is a facet answer in disguise' 'is allowed'
+flip "$RESPONDENT" 'a facet question is not deferred or narrowed' \
+    'An agent respondent may not defer or narrow a question whose answer changes a goal facet (`goal.outcome`, `goal.verification`); that question parks harden (come-back: `goal-change`).' \
+    'may not' 'may'
+flip "$RESPONDENT" 'the human gets only the questions of the seven' \
+    'The agent answers every other open question itself; the stage skill says how.' \
+    'answers every other open question itself' 'brings every other open question too'
+
+echo "[ harden: G3 ]"
+flip "$HARDEN" 'only the script decides' \
+    '**`goalforge-g3-needed.sh` alone decides whether G3 runs.**' \
+    'alone decides whether G3 runs' 'is advice; G3 always runs'
+flip "$HARDEN" 'exit 0 runs one reviewer' \
+    'Exit 0: run G3 with one reviewer.' \
+    'one reviewer' 'three reviewers'
+flip "$HARDEN" 'exit 1 skips G3 with a pass row' \
+    'Exit 1: skip G3; its row has result `pass` and a reason that starts with `skipped:`.' \
+    'skip G3; its row has' 'run G3; its row has'
+flip "$HARDEN" 'exit 2 is never a skip' \
+    'Exit 2 is never a skip: repair the cause once, then stop at this gate (come-back: `stuck`).' \
+    'is never a skip: repair the cause once, then stop at this gate' 'is a skip too: go on to G4'
+flip "$HARDEN" 'this session dispatches the reviewer' \
+    'This session dispatches one `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` in fresh context on another model.' \
+    'This session dispatches one' 'A workflow subagent dispatches three'
+flip "$HARDEN" 'the dispatch states model and effort' \
+    'The dispatch states model and effort (role `harden-review` in `${CLAUDE_PLUGIN_ROOT}/references/tier-map.md`).' \
+    'states model and effort' 'leaves model and effort to the default'
+flip "$HRULES" 'no dispatch from a subagent or headless' \
+    'Never dispatch it from a workflow subagent or through headless `claude -p`.' \
+    'Never dispatch' 'You may dispatch'
+flip "$HARDEN" 'round 2 reviews the delta against the register' \
+    'After a BLOCK, fix it and run round 2, which reviews only the delta since round 1 against the register and closes a finding with a quoted line.' \
+    'only the delta since round 1 against the register' 'the whole WP again'
+flip "$HARDEN" 'no third review' \
+    '**Round cap:** two rounds; a BLOCK that is open after round 2 gets no third review (come-back: `stuck`).' \
+    'gets no third review' 'gets a third review'
+flip "$HARDEN" 'the script writes the park record' \
+    'with `already parked` it writes neither. You write neither.' \
+    'You write neither' 'You write both'
+flip "$HARDEN" 'a re-entry asks with --check first' \
+    'A re-entry asks with `--check` first and has one exception, for a human ruling: references/respec.md §Re-entry.' \
+    'asks with `--check` first' 'makes the plain call first'
+flip "$HARDEN" '--reset only for a human who asks' \
+    '**Only when the human asks for another review round:** `goalforge-harden-stop.sh --reset' \
+    'Only when the human asks for another review round' 'After every human ruling'
+flip "$HRULES" 'the answer after a park needs no further round' \
+    'Then go on with G4 and the `hardened -> ready` gate, without another review round.' \
+    'without another review round' 'after another review round'
+flip "$REVIEWER" 'a fix round reviews the delta' \
+    'review only that delta against the register.' \
+    'only that delta' 'the whole artifact'
+flip "$REVIEWER" 'a finding closes only by a quoted line' \
+    'Close a finding by quoting the line that resolves it; leave it open when no line does.' \
+    'leave it open when no line does' 'close it too when no line does'
+clause "$REVIEWER" "one reviewer" 'You are the only reviewer.'
+flip "$LENS" 'one reviewer owns every class' \
+    'The one G3 reviewer owns every class.' \
+    'The one G3 reviewer owns every class' 'Several G3 reviewers share the classes'
+flip "$LENS" 'the verify owner checks after a skipped G3' \
+    'When `goalforge-g3-needed.sh` skips G3, no reviewer reads the WP before the build. The verify owner in the same row then checks that concern on the build.' \
+    'then checks that concern' 'need not check that concern'
+flip "$LENS" 'a skipped G3 is no accepted risk' \
+    'Never record the concerns of a skipped G3 as deferred or as an accepted risk.' \
+    'Never record' 'Record'
+
+echo "[ harden: the three doors ]"
+flip "$HARDEN" 'the order of the doors' \
+    'Three doors. Try them in this order and take the first that opens: 1. **`--mode room`**,' \
+    '--mode room' '--mode auto'
+flip "$HARDEN" 'room needs an approved alignment' \
+    '1. **`--mode room`**, when the feature has an approved `alignment.md`: the script checks that it covers the WP.' \
+    'when the feature has an approved `alignment.md`' 'for every feature'
+flip "$HARDEN" 'auto needs the predicate' \
+    '2. **`--mode auto`**, without such an alignment or after room refused: the script checks the auto-advance predicate in references/state-machine.md §Policy.' \
+    'the script checks the auto-advance predicate in' 'no check is needed, see'
+flip "$HARDEN" 'below schema 6 the agent checks the predicate' \
+    'On a WP below `schema_version: 6`, or without one, it does not: check the predicate yourself, and take door 3 when it fails.' \
+    'it does not: check the predicate yourself, and take door 3 when it fails' 'the predicate does not apply'
+flip "$HARDEN" 'the human takes everything else' \
+    '3. **`--mode human`**, for everything else.' \
+    'everything else' 'every WP'
+flip "$HARDEN" 'a refused door is no error' \
+    'Exit 2 of door 1 or 2 is a refusal, not an error: try the next door.' \
+    'try the next door' 'repair it and call it again'
+flip "$HARDEN" 'human_required over auto and room' \
+    '`human_required` is a **veto** over `--mode auto` always, and over `--mode room` only when it names a come-back id.' \
+    'only when it names a come-back id' 'always'
+flip "$HARDEN" 'human_required is never cleared' \
+    'An agent may set it, never clear it;' \
+    'never clear it' 'and clear it'
+flip "$HARDEN" 'an irreversible action sets boundary' \
+    'set it to `boundary` when the WP holds an irreversible action.' \
+    'set it to `boundary` when' 'leave it unset even when'
+flip "$HARDEN" 'an open come-back closes every door' \
+    'An open come-back needs the human'"'"'s answer before any door.' \
+    'before any door' 'before door 3 only'
+flip "$HARDEN" 'the human door needs an explicit yes' \
+    'and advance only on an explicit yes.' \
+    'only on an explicit yes' 'when no objection comes'
+flip "$HARDEN" 'unattended waits at hardened' \
+    'Unattended (`SDD_AUTONOMY=unattended`): write the gate prompt verbatim to `findings.md` and park at `hardened` (not a come-back).' \
+    'park at `hardened`' 'advance with `--mode human`'
+gone "$HARDEN" 'no other signal overrides it'
+flip "$HRULES" 'the route is classified again before both doors' \
+    'Before an autonomous `hardened -> ready` advance (`--mode room` or `--mode auto`), re-run the classifier' \
+    'Before' 'After'
+
+flip "$HRULES" 'only a move to standard blocks room and auto' \
+    'Only a verdict that moved from `fast` to `standard` blocks both of these doors: stop and report the new verdict (come-back: `goal-change`).' \
+    'Only a verdict that moved from `fast` to `standard` blocks' 'No verdict blocks'
+flip "$HRULES" 'with a spec.md no verdict is a move' \
+    '**With a `spec.md`** the feature is already on the standard route. A `standard` or `borderline` verdict is no move and blocks nothing.' \
+    'is no move and blocks nothing' 'is a move and blocks both doors'
+flip "$HRULES" 'without a spec.md borderline is a move' \
+    '**Without a `spec.md`** the feature is on the fast route. A `standard` verdict is a move, and so is a `borderline` one.' \
+    'and so is a `borderline` one' 'but a `borderline` one is not'
+
+echo "[ respec re-entry clauses ]"
+flip "$CB" 'the round-cap row points to the exception' \
+    '| harden round cap (2 rounds) | harden | `stuck`; a re-entry whose only change is a human ruling goes on without a third round, see `references/respec.md` §Re-entry |' \
+    'goes on without a third round' 'gets a third round'
+flip "$RESPEC" 'G3 follows the script on a re-entry' \
+    'G3 runs under the same `goalforge-g3-needed.sh` rule as the first harden: exit 0 reviews, exit 1 skips, exit 2 is never a skip.' \
+    'runs under the same `goalforge-g3-needed.sh` rule as the first harden' 'always re-runs'
+gone "$RESPEC" 'G2 and G3 re-run'
+flip "$RESPEC" '--check comes first' \
+    'When G3 is due, ask `goalforge-harden-stop.sh <wp-dir> --check` before the plain call.' \
+    'before the plain call' 'after the plain call'
+flip "$RESPEC" 'exit 0 runs the round' \
+    '- **Exit 0:** run the round as `harden/SKILL.md` G3 says.' \
+    'run the round' 'skip the round'
+flip "$RESPEC" 'exit 2 is repaired once, then stops' \
+    '- **Exit 2:** repair the cause once and rerun, then stop (come-back: `stuck`).' \
+    'repair the cause once and rerun, then stop' 'go on to G4'
+flip "$RESPEC" 'already parked: the reason comes from the park row' \
+    '`already parked` names no reason: read `reason` in the WP'"'"'s last `harden.parked` row in `trace-events.jsonl`.' \
+    'names no reason: read `reason` in' 'means the round cap; do not read'
+flip "$RESPEC" 'no third round for a ruling' \
+    '**`round-cap`, and the change is ruling-only:** do not run G3.' \
+    'do not run G3' 'run a third round'
+flip "$RESPEC" 'no park row and no reset for a ruling' \
+    'Make no plain call, so that no `harden.parked` row is written, and do not use `--reset`.' \
+    'do not use `--reset`' 'use `--reset`'
+flip "$RESPEC" 'no plain call for a ruling' \
+    'Make no plain call, so that no `harden.parked` row is written,' \
+    'Make no plain call, so that no' 'Make the plain call, so that a'
+flip "$RESPEC" 'the skip is recorded' \
+    'Record the skip as shown below and go on to G4.' \
+    'Record the skip as shown below and go on' 'Go on'
+flip "$RESPEC" 'the record names ruling and baseline' \
+    'Record the skip with both commands. The decision names the ruling and the baseline commit:' \
+    'the ruling and the baseline commit' 'nothing'
+flip "$RESPEC" 'the token ceiling has no exception' \
+    '**`token-ceiling`:** make the plain call and stop, also for a ruling-only change (come-back: `boundary`).' \
+    'make the plain call and stop, also for' 'go on to G4 with'
+flip "$RESPEC" 'any other change at the cap comes back' \
+    '**Every other case:** make the plain call and stop (come-back: `stuck`).' \
+    'make the plain call and stop' 'skip G3'
+flip "$RESPEC" '--reset is for a human who asks' \
+    '`--reset` is only for a human who asks for another review round.' \
+    'only for a human who asks for another review round' 'for every ruling'
+flip "$RESPEC" 'the baseline is a human approval' \
+    'the first commit that holds the WP'"'"'s last `hardened -> ready` ledger row with mode `human`.' \
+    ' with mode `human`' ''
+flip "$RESPEC" 'the approval is later than the last round' \
+    'That row must be later than the WP'"'"'s last `harden.round` row.' \
+    'must be later' 'may be earlier'
+flip "$RESPEC" 'every contract change carries out a ruling' \
+    '**The change is ruling-only** when every change in that diff to the `goal` block, `owned_files`, `depends_on`, `contract_slice`, `severity`, `register` or `task_type` carries out a ruling that is recorded with `answered_by: human` and a quoted reply.' \
+    'when every change in that diff' 'when you judge that the change'
+flip "$RESPEC" 'which changes do not count' \
+    'Changes to status, dates, the goal hash, ticks, the checklist, notes and the changelog do not count.' \
+    'do not count' 'count too'
+flip "$RESPEC" 'an approval is committed first' \
+    'Commit an approval before any other edit of the WP; otherwise the baseline already holds that edit and the diff does not show it.' \
+    'before any other edit' 'together with the next edit'
+flip "$RESPEC" 'not ruling-only: no baseline or an old one' \
+    'It is not ruling-only when one of these holds: - `row` or `baseline` is empty, or the row is not later than the last round.' \
+    'It is not ruling-only' 'It is still ruling-only'
+flip "$RESPEC" 'not ruling-only: the approval shares its commit with an edit' \
+    '- `overview.md` in the baseline commit is not at status `ready` or `executing`: the approval was committed together with a later edit.' \
+    'is not at status' 'is at status'
+flip "$RESPEC" 'not ruling-only: no counted change' \
+    '- The diff has no counted change.' \
+    'has no counted change' 'has a counted change'
+flip "$RESPEC" 'not ruling-only: a change without a ruling' \
+    '- One counted change has no such ruling.' \
+    'One counted change has' 'Every counted change has'
+flip "$RESPEC" 'the same three doors' \
+    'through the same three doors as the first harden, in this order: `--mode room`, `--mode auto`, `--mode human`' \
+    '`--mode room`, `--mode auto`, `--mode human`' '`--mode human`'
+
+echo "[ /plan clauses ]"
+flip "$PLAN" 'the per-WP approval only where no other door opens' \
+    '**Your approval:** neither room nor the auto-advance predicate covers the WP. Only then ask for the per-WP approval, wait for an explicit yes (not a come-back), and advance with `--mode human`.' \
+    'neither room nor the auto-advance predicate covers the WP. Only then ask' 'before every WP, ask'
+flip "$PLAN" 'room' \
+    '**Room:** an approved `alignment.md` covers the WP. It advances with `--mode room`.' \
+    'It advances with `--mode room`' 'It still needs the approval'
+flip "$PLAN" 'auto-advance' \
+    'covers the WP. It advances with `--mode auto`.' \
+    'It advances with `--mode auto`' 'It still needs the approval'
+flip "$PLAN" 'no wait after decompose' \
+    'Show the decomposed plan and go on to harden.' \
+    'go on to harden' 'ask before you harden'
+flip "$PLAN" 'the order of the doors' \
+    'harden tries three doors in this order (conditions: `${CLAUDE_PLUGIN_ROOT}/skills/harden/SKILL.md`): - **Room:** an approved `alignment.md` covers the WP. It advances with `--mode room`. - **Auto-advance:** the predicate in `${CLAUDE_PLUGIN_ROOT}/references/state-machine.md` §Policy covers the WP. It advances with `--mode auto`. - **Your approval:**' \
+    'in this order' 'in any order'
+flip "$PLAN" 'the agent decides alone elsewhere' \
+    'Everywhere else the agent decides alone and records the decision, except for the seven come-backs in' \
+    'decides alone and records the decision' 'asks for a decision'
+# The frontmatter description is what the command list shows; it is checked on its own.
+check_plan_description() { # <plan.md>
+    local d; d="$(sed -n '2,/^---$/s/^description: //p' "$1")"
+    grep -qF -- 'Asks for your approval of a WP only where neither room nor the auto-advance predicate covers it.' <<<"$d" \
+        && ! grep -qiE '(every|each) WP|wait' <<<"$d"
+}
+good "commands/plan.md: the description asks only where no other door opens" check_plan_description "$PLAN"
+sed '/^description: /s/ only where neither room nor the auto-advance predicate covers it/ before every WP advances/' "$PLAN" > "$T/plan-desc.md"
+red "a /plan description that asks for approval of every WP" "$PLAN" "$T/plan-desc.md" check_plan_description "$T/plan-desc.md"
+sed '/^description: /s/ Writes no code\./ Asks for your approval of every WP. Writes no code./' "$PLAN" > "$T/plan-desc-add.md"
+red "a /plan description that adds an approval of every WP" "$PLAN" "$T/plan-desc-add.md" check_plan_description "$T/plan-desc-add.md"
+gone "$PLAN" 'WAIT for user confirmation'
+gone "$PLAN" 'WAIT for explicit user confirmation'
+
+# ── one reviewer ────────────────────────────────────────────────────────────
+echo "[ one reviewer ]"
+check_no_panel() { ! grep -rniE '3x|panel' "$@"; }
+ONE=("$PKG/harden" "$REVIEWER" "$LENS" "$RESPEC" "$PLAN" "$RESPONDENT" "$PKG/evals/fixtures/lens-ownership"
+     "$SD/goalforge-lens-ownership.test.sh" "$SD/goalforge-stage-wiring.test.sh")
+good "harden/, the reviewer, the lens table, respec.md, /plan, the respondent and their tests name no panel" check_no_panel "${ONE[@]}"
+for line in 'Convene a 3x review.' '## Panel mode' '| Concern class | Panel owner |'; do
+    { cat "$LENS"; printf '%s\n' "$line"; } > "$T/panel.md"
+    red "a lens table with '$line'" "$LENS" "$T/panel.md" check_no_panel "$T/panel.md"
+done
+
+check_band() { # <harden/SKILL.md> <goalforge-harden-stop.sh> : the two values, in order
+    local want got
+    want="$(sed -n 's/^readonly SOFT_SINGLE=//p' "$2") $(sed -n 's/^readonly SOFT_PANEL=//p' "$2")"
+    got="$(sed -n 's/^- \*\*Token band\*\* per WP: \([0-9]*\), or \([0-9]*\) for `severity: HIGH` with `register: production`; a WARN, not a budget\.$/\1 \2/p' "$1")"
+    [[ "$want" =~ ^[0-9]+\ [0-9]+$ && "$got" == "$want" ]] || { echo "script: $want, text: $got"; return 1; }
+}
+good "harden/SKILL.md: the token band equals the script's" check_band "$HARDEN" "$STOPSH"
+sed '/Token band/s/1150000/1150001/' "$HARDEN" > "$T/band.md"
+red "another band in the text" "$HARDEN" "$T/band.md" check_band "$T/band.md" "$STOPSH"
+sed 's/^readonly SOFT_SINGLE=.*/readonly SOFT_SINGLE=300000/' "$STOPSH" > "$T/band.sh"
+red "another band in the script" "$STOPSH" "$T/band.sh" check_band "$HARDEN" "$T/band.sh"
+
 echo "[ autonomy limits, counts, decision command ]"
 clause "$POLICY" "unattended limit: nothing is pushed or published" 'nothing is pushed or published'
 clause "$POLICY" "unattended limit: no repository context leaves" 'no repository context leaves the session'
@@ -491,12 +805,65 @@ check_skip_form() { # <verify/SKILL.md> : each documented reason lands as one ro
             --event "${form/not-triggered|egress-withheld/$reason}" || return 1
         after="$(wc -l < "$FORM/trace-events.jsonl")"
         [[ $((after - before)) -eq 1 ]] || { echo "$reason: $((after - before)) rows"; return 1; }
-        tail -1 "$FORM/trace-events.jsonl" | grep -qF "\"$reason\"" || return 1
+        grep -qF "\"$reason\"" <<<"$(tail -1 "$FORM/trace-events.jsonl")" || return 1
     done
 }
 good "verify/SKILL.md: the skip row is accepted, one row per reason" check_skip_form "$VERIFY"
 sed 's/"second_opinion.skipped","wp"/"second_opinion.skipped","wp_id"/' "$VERIFY" > "$T/skipform.md"
 red "a skip row with an unknown field" "$VERIFY" "$T/skipform.md" check_skip_form "$T/skipform.md"
+
+# respec.md §Re-entry: the two command blocks run as written on a throwaway plans repo.
+block_with() { # <file> <literal> : the first bash block that holds the literal
+    awk -v lit="$2" '/^```bash$/{f = 1; b = ""; next} /^```$/{if (f && index(b, lit)) {printf "%s", b; exit} f = 0} f{b = b $0 "\n"}' "$1"
+}
+PLANS="$T/plans"; mkdir -p "$PLANS/feature-x/wp-01"
+(
+    cd "$PLANS" && git init -q . || exit 1
+    save() { git add feature-x && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm "$1"; }
+    move() { printf '{"ts":"%s","wp":"%s","from":"%s","to":"%s","mode":"%s"}\n' "$1" "$2" "${4:-hardened}" "${5:-ready}" "$3" >> feature-x/.sdd-transitions.jsonl; }
+    overview() { printf 'status: %s\nseverity: %s\n' "$2" "$3" > "feature-x/$1/overview.md"; }
+    overview wp-01 ready first; move 2026-01-01T00:00:00Z wp-01 human; save first
+    overview wp-01 ready approved; move 2026-01-02T00:00:00Z wp-01 human; save approved
+    overview wp-01 hardened after; move 2026-01-03T00:00:00Z wp-01 room; save room
+    move 2026-01-04T00:00:00Z wp-02 human; save other
+    move 2026-01-05T00:00:00Z wp-01 human implemented executing; save fix-round
+    # wp-03: the approval and a later edit share one commit
+    mkdir -p feature-x/wp-03 && overview wp-03 spec reviewed; save wp-03
+    overview wp-03 hardened edited; move 2026-01-06T00:00:00Z wp-03 human; save approval-with-edit
+) || bad "throwaway plans repo"
+fill() { sed -e "s#<PLANS_ROOT>#$PLANS#g; s#<feature>#feature-x#g; s#<wp-id>#${1:-wp-01}#g; s#<ledger>#.sdd-transitions.jsonl#g"; }
+check_baseline_form() { # <respec.md> : the diff starts at the last human approval of this WP
+    local out
+    out="$(block_with "$1" 'baseline=' | fill | bash)" || return 1
+    grep -qxF -- '-severity: approved' <<<"$out" && grep -qxF -- '+severity: after' <<<"$out" || { echo "diff: $out"; return 1; }
+}
+good "respec.md: the baseline commands find the last human approval" check_baseline_form "$RESPEC"
+sed 's/ and .mode == "human"//' "$RESPEC" > "$T/baseline-mode.md"
+red "a baseline of any mode" "$RESPEC" "$T/baseline-mode.md" check_baseline_form "$T/baseline-mode.md"
+sed 's/| tail -n 1/| head -n 1/' "$RESPEC" > "$T/baseline-first.md"
+red "a baseline at the first approval" "$RESPEC" "$T/baseline-first.md" check_baseline_form "$T/baseline-first.md"
+sed 's/ and .from == "hardened" and .to == "ready"//' "$RESPEC" > "$T/baseline-edge.md"
+red "a baseline of any human row" "$RESPEC" "$T/baseline-edge.md" check_baseline_form "$T/baseline-edge.md"
+check_baseline_status() { # <respec.md> : an approval that shares its commit with an edit shows
+    local wp out want
+    for wp in wp-01:ready wp-03:hardened; do
+        want="status: ${wp#*:}"
+        out="$(block_with "$1" 'baseline=' | fill "${wp%:*}" | bash)" || return 1
+        [[ "$(head -n 1 <<<"$out")" == "$want" ]] || { echo "${wp%:*}: want '$want', got: $out"; return 1; }
+    done
+}
+good "respec.md: the baseline commands show the status in the baseline commit" check_baseline_status "$RESPEC"
+sed '/must be ready or executing$/d' "$RESPEC" > "$T/baseline-status.md"
+red "no look at the status in the baseline commit" "$RESPEC" "$T/baseline-status.md" check_baseline_status "$T/baseline-status.md"
+check_skip_record() { # <respec.md> : one decision of kind choice and one G3 pass row
+    local trace="$PLANS/feature-x/trace-events.jsonl"; rm -f "$trace"
+    block_with "$1" 'goalforge-decision.sh' | fill | CLAUDE_PLUGIN_ROOT="$PKG" bash || return 1
+    [[ "$(jq -r 'select(.type == "decision.recorded" and .kind == "choice" and .wp == "wp-01" and (.why | test("baseline"))) | .kind' "$trace")" == choice ]] || return 1
+    [[ "$(jq -r 'select(.type == "gate.result" and .gate == "G3" and .result == "pass" and (.reason | startswith("skipped:"))) | .gate' "$trace")" == G3 ]]
+}
+good "respec.md: the skip is recorded by the shown commands" check_skip_record "$RESPEC"
+sed 's/--kind choice/--kind ruling/' "$RESPEC" > "$T/record.md"
+red "a skip recorded with an unknown kind" "$RESPEC" "$T/record.md" check_skip_record "$T/record.md"
 
 report_form() { section "$1" "How to come back" | awk '/^ *```json/{f=1; next} /^ *```/{f=0} f'; }
 check_report_form() { # <come-backs.md> <stage>

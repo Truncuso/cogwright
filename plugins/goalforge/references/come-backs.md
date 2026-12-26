@@ -74,7 +74,7 @@ return to the human with an id; the row says what happens instead.
 |---|---|---|
 | repeated failed attempts at building the WP | execute | `stuck`, when `goalforge-stuck.sh` exits 3 |
 | the same gate fails twice | verify | `stuck`, when `goalforge-stuck.sh` exits 3 |
-| harden round cap (2 rounds) | harden | `stuck` |
+| harden round cap (2 rounds) | harden | `stuck`; a re-entry whose only change is a human ruling goes on without a third round, see `references/respec.md` §Re-entry |
 | `SDD_WP_TOKEN_CEILING` reached | execute, verify | `boundary` (spend) |
 | `SDD_HARDEN_TOKEN_CEILING` reached | harden | `boundary` (spend) |
 | dependency deadlock: an unmet `depends_on` that no runnable WP can meet | run | `stuck`; the report names the blocking dependency and the options |

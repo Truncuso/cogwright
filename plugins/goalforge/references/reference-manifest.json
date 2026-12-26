@@ -58,10 +58,6 @@
       "path": "references/expertise-map.yaml"
     },
     {
-      "from": "agents/reviewer.md",
-      "path": "references/expertise-map.yaml"
-    },
-    {
       "from": "commands/goalforge-run.md",
       "path": "references/come-backs.md"
     },
@@ -91,7 +87,15 @@
     },
     {
       "from": "commands/plan.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "commands/plan.md",
       "path": "references/schema.md"
+    },
+    {
+      "from": "commands/plan.md",
+      "path": "references/state-machine.md"
     },
     {
       "from": "commands/plan.md",
@@ -210,6 +214,10 @@
       "path": "references/gotchas.md"
     },
     {
+      "from": "references/harden-respondent.md",
+      "path": "references/come-backs.md"
+    },
+    {
       "from": "references/harness-dependencies.md",
       "path": "references/harness-primitives.txt"
     },
@@ -222,16 +230,16 @@
       "path": "scripts/goalforge-harness-check.sh"
     },
     {
-      "from": "references/lens-ownership.md",
-      "path": "references/expertise-map.yaml"
-    },
-    {
       "from": "references/reader-profile.md",
       "path": "scripts/goalforge-reader.sh"
     },
     {
       "from": "references/reader-profile.md",
       "path": "scripts/goalforge-stage-report.sh"
+    },
+    {
+      "from": "references/respec.md",
+      "path": "references/schema.md"
     },
     {
       "from": "references/respec.md",
@@ -487,6 +495,10 @@
     },
     {
       "from": "skills/harden/SKILL.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/harden/SKILL.md",
       "path": "references/expertise-map.yaml"
     },
     {
@@ -502,8 +514,20 @@
       "path": "references/schema.md"
     },
     {
+      "from": "skills/harden/SKILL.md",
+      "path": "references/tier-map.md"
+    },
+    {
+      "from": "skills/harden/references/harden-rules.md",
+      "path": "references/come-backs.md"
+    },
+    {
       "from": "skills/harden/references/harden-rules.md",
       "path": "references/harden-respondent.md"
+    },
+    {
+      "from": "skills/harden/references/harden-rules.md",
+      "path": "references/respec.md"
     },
     {
       "from": "skills/harden/references/harden-rules.md",

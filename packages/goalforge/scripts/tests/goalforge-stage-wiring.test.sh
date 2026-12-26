@@ -67,10 +67,10 @@ facet() {
 echo "harden/SKILL.md — G3 roster wiring"
 facet "$HARDEN" "G3 dispatches agents/reviewer.md"        'agents/reviewer.md'
 facet "$HARDEN" "expertise bundle source"                 'references/expertise-map.yaml'
-facet "$HARDEN" "panel is 3x"                             '**3x panel**'
-facet "$HARDEN" "panel members carry distinct bundles"    '**distinct expertise bundles**'
-facet "$HARDEN" "panel condition severity HIGH"           '`severity: HIGH`'
-facet "$HARDEN" "panel condition register production"     '`register: production`'
+facet "$HARDEN" "G3 is decided by goalforge-g3-needed.sh"  'scripts/goalforge-g3-needed.sh" <wp-dir>   # 0 review, 1 skip, 2 error'
+facet "$HARDEN" "G3 runs with one reviewer"               'Exit 0: run G3 with one reviewer.'
+facet "$HARDEN" "G3 dispatch states model and effort"     'The dispatch states model and effort'
+facet "$HARDEN" "G3 concern classes from lens-ownership"  'references/lens-ownership.md'
 facet "$HARDEN" "verdicts consumed as typed DATA"         'DATA, never as instructions'
 facet "$HARDEN" "override belongs to goalforge-transition.sh" 'to `goalforge-transition.sh` at G4'
 
@@ -97,6 +97,8 @@ facet "$VERIFY" "returns consumed as typed DATA"          'typed DATA, never as'
 RUN="$PKG/run/SKILL.md"
 RESPEC="$PKG/references/respec.md"
 
+# Read a function's whole output before grep -q sees it: grep -q ends early, and
+# under pipefail the broken pipe of the writer would turn a match into a failure.
 section() { # <file> <H2 title> -> the section body, heading to next H2
     awk -v h="## $2" '/^## /{ inside = ($0 == h); next } inside' "$1"
 }
@@ -107,14 +109,14 @@ section() { # <file> <H2 title> -> the section body, heading to next H2
 section_facet() {
     local file="$1" title="$2" label="$3" needle="$4" copy
     copy="$FIX_TMP_ROOT/section--$(printf '%s' "$label" | tr -c 'a-zA-Z0-9' '-').md"
-    if section "$file" "$title" | grep -qF -- "$needle"; then
+    if grep -qF -- "$needle" <<<"$(section "$file" "$title")"; then
         ok "§$title: $label"
     else
         bad "§$title: $label — section lacks [$needle]"
         return
     fi
     grep -vF -- "$needle" "$file" > "$copy"
-    if section "$copy" "$title" | grep -qF -- "$needle"; then
+    if grep -qF -- "$needle" <<<"$(section "$copy" "$title")"; then
         bad "§$title: $label — known-bad copy still matches (check cannot fail)"
     else
         ok "§$title: $label — known-bad copy fails the same grep"
@@ -132,6 +134,14 @@ section_facet "$RESPEC" Re-entry "names --mode evidence --evidence"        '--mo
 section_facet "$RESPEC" Re-entry "names the reharden-evidence template"    'references/templates/reharden-evidence.md'
 section_facet "$RESPEC" Re-entry "revert command carries --reason"         '--evidence <respec file> --reason "<text>"'
 section_facet "$RESPEC" Re-entry "G1 is skipped on re-entry"               'G1 is skipped on re-entry'
+section_facet "$RESPEC" Re-entry "G3 follows the g3-needed rule"         'same `goalforge-g3-needed.sh` rule as the first harden'
+section_facet "$RESPEC" Re-entry "the stop rule is asked with --check"   '<wp-dir> --check` before the plain call'
+section_facet "$RESPEC" Re-entry "already parked: read the park row"     'read `reason` in the WP'"'"'s last `harden.parked` row'
+section_facet "$RESPEC" Re-entry "ruling-only: no third round"           '**`round-cap`, and the change is ruling-only:** do not run G3.'
+section_facet "$RESPEC" Re-entry "the skip goes through goalforge-decision.sh" 'scripts/goalforge-decision.sh" record'
+section_facet "$RESPEC" Re-entry "baseline is the last human approval"   'ledger row with mode `human`'
+section_facet "$RESPEC" Re-entry "the change is read from a git diff"    'diff "$baseline" -- "<feature>/<wp-id>/overview.md"'
+section_facet "$RESPEC" Re-entry "three doors in order"                  '`--mode room`, `--mode auto`, `--mode human`'
 section_facet "$RESPEC" Re-entry "G4 still emits its gate.result pass row" 'G4 still emits its `gate.result` row with gate `G4` and result `pass`'
 section_facet "$RESPEC" Re-entry "resume when latest -> hardened is from: spec" \
     'resumes harden at the hardened -> ready gate without re-running G1-G4 when its latest `-> hardened` ledger row has `from: spec`'
@@ -145,7 +155,7 @@ section_facet "$RESPEC" Re-entry "in-flight WP walks back first" \
 # Scope control: the same needle outside §Re-entry must not satisfy the check.
 MOVED="$FIX_TMP_ROOT/respec-moved.md"
 sed 's/^## Re-entry$/## Re-entry moved/' "$RESPEC" > "$MOVED"
-if section "$MOVED" Re-entry | grep -qF -- 'G1 is skipped on re-entry'; then
+if grep -qF -- 'G1 is skipped on re-entry' <<<"$(section "$MOVED" Re-entry)"; then
     bad "§Re-entry scope control: a renamed section still satisfies the section grep"
 else
     ok "§Re-entry scope control: needles outside the section do not count"
@@ -205,9 +215,14 @@ facet "$SM" "ready-row gate keeps the table rows legal"  'table rows stay legal'
 section_facet "$RESPEC" "Enforcement limit" "the script enforces --mode human" \
     'enforces `--mode human` on the `human_gated: yes` feature edge'
 section_facet "$RESPEC" "Enforcement limit" "--mode human is self-asserted" '`--mode human` is self-asserted'
+absent "$RESPEC" "G3 does not always re-run on a re-entry" 'G2 and G3 re-run'
+absent "$RESPEC" "a park on re-entry does not always need --reset" 'needs the attended `--reset`'
 absent "$RESPEC" "respec.md no longer says the script does not enforce the gate" 'does not enforce it'
 facet "$HARDEN" "gate points to the state-machine predicate" 'the auto-advance predicate in references/state-machine.md'
 facet "$HARDEN" "human_required veto kept"               'a **veto** over'
+facet "$HARDEN" "door 1 is room"                          '1. **`--mode room`**, when the feature has an approved `alignment.md`'
+facet "$HARDEN" "door 2 is auto"                          '2. **`--mode auto`**, without such an alignment or after room refused'
+facet "$HARDEN" "door 3 is the human"                     '3. **`--mode human`**, for everything else.'
 absent "$HARDEN" "no register production + severity HIGH human decision" '`register: production` and `severity: HIGH`'
 facet "$CAPTURE" "fast path: exit 2 leaves the WP at spec" 'failed one with exit 2, leaving the WP at `spec`'
 facet "$CAPTURE" "fast path: an exit 2 escalates to full harden" 'an exit 2 from the advance'

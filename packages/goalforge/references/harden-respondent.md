@@ -1,13 +1,14 @@
 # Harden G2 — the attended respondent
 
-Loaded by `goalforge-harden` G2 (C7) when a human is present. The unattended agent
-respondent is defined in the stage skill and is not changed by anything here.
+Loaded by `goalforge-harden` G2 (C7) when a human is present, for the open questions that fit
+one of the seven come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`. The agent
+answers every other open question itself; the stage skill says how.
 
 ## 1. Resolve the engine
 
 *Resolvable* := the `interview` skill (plugin `interview@cogwright`) is in the session skill listing.
-Unresolvable: ask the open questions yourself, one question at a time with `AskUserQuestion`. If the call fails after the probe passed, report the unresolved skill
-in one line and fall back the same way; never stall G2.
+Unresolvable: ask these questions yourself, one question at a time with `AskUserQuestion` (come-back: `goal-change`, or the id that the question fits).
+If the call fails after the probe passed, report the unresolved skill in one line and fall back the same way; never stall G2.
 
 ## 2. Bind the sink before the interview starts
 
@@ -19,9 +20,9 @@ inline assumption.
 ## 3. Frame, then delegate
 
 Hand the `interview` plugin skill the literal `preset: harden-facets` and framing prose
-carrying the open bullets verbatim, the WP goal block and the sink. The skill takes only
+carrying the bullets of these questions verbatim, the WP goal block and the sink. The skill takes only
 `preset:` (and an optional `pacing:`), so the framing is the only channel to the WP text;
-question technique, pacing and stopping stay with the engine.
+question technique, pacing and the end of the interview stay with the engine.
 
 ## 4. Apply what comes back
 
@@ -41,5 +42,5 @@ goal-changelog row.
 ## 5. Goal-facet questions park
 
 An agent respondent may not defer or narrow a question whose answer changes a
-goal facet (`goal.outcome`, `goal.verification`); that question parks to the next
-human touchpoint (rule: `harden/references/harden-rules.md`).
+goal facet (`goal.outcome`, `goal.verification`); that question parks harden (come-back: `goal-change`).
+Rule: `harden/references/harden-rules.md`.
