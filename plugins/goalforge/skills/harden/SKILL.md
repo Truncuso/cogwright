@@ -3,7 +3,7 @@ name: harden
 description: "goalforge-internal — use entry commands; do not auto-trigger Drive a work package from status `spec` to `hardened` and then to `ready` through four fixed gates: G1 dependency frontier, G2 deterministic pre-harden lint plus section lint plus open-questions check, G3 one review pass by one reviewer, only when goalforge-g3-needed.sh asks for it, G4 goal validate plus narrow-hash record plus goal-changelog append. Bounded by the 2-round cap, the only default hard stop (a configured token ceiling also parks); the token band is a WARN, not a budget. An agent answers what evidence can settle and decides a vague question as a recorded assumption, stamped answered_by: agent; goal facets are never agent-answered. TRIGGER: a WP's open questions must be driven to zero before execution, or the user runs /goalforge-harden <wp-path>."
 metadata:
   skill-kind: preference
-  version: 2.3.0
+  version: 2.4.0
 ---
 
 # goalforge-harden
@@ -108,10 +108,10 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <wp-dir> ready --fr
 ```
 
 Exit 2 of door 1 or 2 is a refusal, not an error: try the next door. Both advance autonomously with signal evidence in the ledger (the reason, e.g. `OQ=0, G1-G4 pass`).
-`human_required` is a **veto** over `--mode auto` always, and over `--mode room` only when it names a come-back id. An agent may set it, never clear it;
-set it to `boundary` when the WP holds an irreversible action. An open come-back needs the human's answer before any door.
+`human_required` is a **veto** over `--mode room` and `--mode auto`: any set value holds, with or without a come-back id. An agent may set it, never clear it;
+set it to `boundary: <reason>` when the WP holds an irreversible action. An open come-back needs the human's answer before any door.
 Door 3: RENDER that gate with the report call above (C7 template, the only human format; resolved questions,
-accepted risks and goal block in `changed[]`/`issues[]`) and advance only on an explicit yes.
+accepted risks and goal block in `changed[]`/`issues[]`) and advance only on an explicit yes. Commit the approval before any other edit of the WP (references/respec.md §Re-entry).
 Unattended (`SDD_AUTONOMY=unattended`): write the gate prompt verbatim to `findings.md` and park at `hardened` (not a come-back).
 
 ## Gotchas

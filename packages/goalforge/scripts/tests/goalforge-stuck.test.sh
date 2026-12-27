@@ -122,7 +122,8 @@ done
 
 # ── sequence table ─────────────────────────────────────────────────────────
 # Tokens, in seq order: R = hardened -> ready, W = walk-back to ready,
-# X = -> executing, I = -> implemented, S = approach-switch, C = come_back.raised
+# X = -> executing, I = -> implemented, V = walk-back implemented -> ready,
+# S = approach-switch, O = scope (the answer "stop"), C = come_back.raised
 # kind stuck, D = come_back.raised kind done, x = execute gate A fail, Ap = gate A pass, Af Bf Cf = verify gate
 # fails. Verdict: "-" = not stuck, else the cause the script names.
 # "new" = come_back rows (and reports) the first run adds.
@@ -139,7 +140,9 @@ build() { # <feature-dir> <token>... -> writes the trace and a WP dir
             X) body='"type":"wp.status_changed","from":"ready","to":"executing"' ;;
             I) body='"type":"wp.status_changed","from":"executing","to":"implemented"' ;;
             S) body='"type":"decision.recorded","kind":"approach-switch","what":"switch at '$seq'","why":"w","reversible":true,"session":"s"' ;;
-            C) body='"type":"come_back.raised","kind":"stuck","summary":"s","report_ref":"feature-x/wp-01/findings.md"' ;;
+            V) body='"type":"wp.status_changed","from":"implemented","to":"ready"' ;;
+            O) body='"type":"decision.recorded","kind":"scope","what":"stop at '$seq'","why":"w","reversible":true,"session":"s"' ;;
+            C) body='"type":"come_back.raised","kind":"stuck","summary":"s","report_ref":"feature-x/wp-01/findings.md#stuck-'$seq'"' ;;
             D) body='"type":"come_back.raised","kind":"done","summary":"s","report_ref":"feature-x/wp-01/findings.md"' ;;
             x) body='"type":"gate.result","gate":"A","result":"fail","reason":"execute: red at '$seq'"' ;;
             Ap) body='"type":"gate.result","gate":"A","result":"pass","reason":"green"' ;;
@@ -239,6 +242,77 @@ refuses "fails recorded under another id" "$T/otherwp/feature-x"
 build "$T/hardenrow/feature-x" Ap R X
 sed -i 's/"gate":"A"/"gate":"G4"/' "$T/hardenrow/feature-x/trace-events.jsonl"
 refuses "only a harden gate row" "$T/hardenrow/feature-x"
+
+# ── --open: is a stuck without an answer there? Reads only ──────────────────
+files_sum() { find "$1" -type f -exec sha256sum {} + | sort; }
+asks() { # <label> <wp-dir> <exit code> <stdout> : the answer, and nothing written
+    local out rc before; before="$(files_sum "$(dirname "$2")")"
+    out="$("$STUCK" --open "$2" 2>/dev/null)"; rc=$?
+    check "--open, $1: exit $3" test "$rc" -eq "$3"
+    check "--open, $1: prints '$4'" test "$out" == "$4"
+    check "--open, $1: writes nothing" test "$(files_sum "$(dirname "$2")")" == "$before"
+}
+N=0
+while IFS='|' read -r name rows open; do   # open = seq of the open stuck, "-" = none
+    N=$((N+1)); FD="$T/open-$N/feature-x"
+    # shellcheck disable=SC2086  # the row string is a token list
+    build "$FD" $rows || { bad "--open, $name: fixture"; continue; }
+    if [[ "$open" == - ]]; then asks "$name" "$FD/wp-01" 0 ""
+    else asks "$name" "$FD/wp-01" 3 "feature-x/wp-01/findings.md#stuck-$open"; fi
+done <<'CASES'
+no stuck|R X x|-
+no stuck, no gate row|R X|-
+raised by hand, no gate row|R X C|2
+raised in verify|R X Ap I C|4
+the answer is stop|R X C O|2
+any other answer|R X C S|-
+answered, then a second stuck|R X C S C|4
+approved again|R X C R|-
+approved again from spec|R X C P|-
+walk-back from implemented|R X I C V|3
+walk-back from executing|R X C W|2
+stop, then another answer|R X C O S|-
+two stucks, one answer after both|R X C C S|-
+two stucks, no answer: the newest|R X C C|3
+a switch before the stuck is no answer|R X S C|3
+another come-back|R X D|-
+CASES
+check "--open: 16 sequences ran" test "$N" -eq 16
+
+build "$T/open-script/feature-x" R X x x x; FD="$T/open-script/feature-x"; LOG="$FD/trace-events.jsonl"
+"$STUCK" "$FD/wp-01" >/dev/null
+REF="$(jq -rs "map(select($CB)) | last | .report_ref" "$LOG")"
+asks "raised by the script" "$FD/wp-01" 3 "$REF"
+"$DEC" record --feature-dir "$FD" --wp wp-02 --kind approach-switch --what "other WP" --why w --reversible yes
+asks "an approach-switch of another WP" "$FD/wp-01" 3 "$REF"
+"$DEC" record --feature-dir "$FD" --wp wp-01 --kind scope --what "the WP stops" --why '"stop"' --reversible yes
+asks "the script's stuck answered with stop" "$FD/wp-01" 3 "$REF"
+BEFORE="$(files_sum "$FD")"
+"$STUCK" "$FD/wp-01" >/dev/null
+check "plain call after stop: exit 3" test $? -eq 3
+check "plain call after stop: no new row, no new report" test "$(files_sum "$FD")" == "$BEFORE"
+switch_to "$FD" "human answer: go on with a parser"
+asks "the script's stuck answered with another way" "$FD/wp-01" 0 ""
+
+build "$T/open-nolog/feature-x" R; rm "$T/open-nolog/feature-x/trace-events.jsonl"
+asks "no trace file" "$T/open-nolog/feature-x/wp-01" 0 ""
+mkdir "$T/open-nolog/feature-x/trace-events.jsonl"
+asks "a trace that cannot be read" "$T/open-nolog/feature-x/wp-01" 2 ""
+# a corrupt line may hide a stuck: no answer; a torn last line is an unfinished write
+build "$T/open-corrupt/feature-x" R X x x x C; FD="$T/open-corrupt/feature-x"
+sed -i '6s/.*/{"seq":5,"type":"come_ba/' "$FD/trace-events.jsonl"
+asks "a torn last line" "$FD/wp-01" 0 ""
+printf '{"seq":6,"ts":"2026-12-17T10:06:00Z","wp":"wp-01","type":"gate.result","gate":"A","result":"fail","reason":"execute: red","schema_version":2}\n' >> "$FD/trace-events.jsonl"
+asks "a corrupt line in the middle" "$FD/wp-01" 2 ""
+ERR="$("$STUCK" --open "$FD/wp-01" 2>&1 >/dev/null)"
+check "--open, a corrupt line in the middle: names the line" grep -qF 'unparseable line 5' <<<"$ERR"
+"$STUCK" "$FD/wp-01" >/dev/null 2>&1
+check "plain call, a corrupt line in the middle: read past it, exit 3" test $? -eq 3
+for args in "--open" "--open $T/nowhere" "--closed $FD/wp-01" "$FD/wp-01 --open"; do
+    # shellcheck disable=SC2086  # the arguments of one call
+    "$STUCK" $args >/dev/null 2>&1
+    check "usage: '${args//$T/T}' exits 2" test $? -eq 2
+done
 
 "$STUCK" 2>/dev/null
 check "no argument: exit 2" test $? -eq 2

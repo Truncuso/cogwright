@@ -58,7 +58,9 @@ check "<wp-id> is defined as the WP directory name" "\`<wp-id>\` is the name of 
 check "stuck rule exit 3 is the stuck come-back" "exit 3 means stop (come-back: \`stuck\`)"
 check "an approach switch is recorded before the next approach is built" "record an \`approach-switch\` with \`goalforge-decision.sh\` before you build the next"
 check "choices and assumptions are recorded, not asked" "record a \`choice\` or an \`assumption\` the same way"
-check "the human's answer to a stuck come-back is recorded as an approach-switch" "Record the human's answer to a \`stuck\` as an \`approach-switch\`"
+check "an open stuck keeps execute from starting" "scripts/goalforge-stuck.sh\" --open <wp>\` and start only on exit 0."
+check "only an answer other than stop opens the WP again" "do not start before an answer other than \`stop\` is recorded (come-back: \`stuck\`"
+check "the human's answer to a stuck come-back is recorded as step 5 of the procedure says" "Record the human's answer to a \`stuck\` as step 5 of that procedure says, and go on only when \`goalforge-stuck.sh --open\` exits 0."
 check "a needed file outside owned_files is a goal-change, not a tier hop" "no edit, no stronger model; stop (come-back: \`goal-change\`)"
 check "the token ceiling is a boundary come-back" "(default \`400000\`):** stop (come-back: \`boundary\`)"
 check "strategy: human waits for the verdict as a done come-back" "wait for the verdict first (come-back: \`done\`)"
@@ -98,6 +100,7 @@ absent() {
 }
 absent "no attempts counter of its own" "attempts >= 2"
 absent "no mandatory single owner" "One agent owns the whole WP"
+absent "not every answer to a stuck is an approach-switch" "Record the human's answer to a \`stuck\` as an \`approach-switch\`"
 absent "no execute-entry gate render" "is a human gate (C7)"
 
 LC="$(wc -l < "$SKILL_MD")"

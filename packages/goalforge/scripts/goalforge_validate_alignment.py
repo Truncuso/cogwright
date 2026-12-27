@@ -30,7 +30,8 @@ ISO_DURATION_RE      = re.compile(r'^P(?=\d|T\d)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?'
 # source until come-backs.md exists); this file sits in scripts/, beside references/.
 TRACE_EVENTS_MD = Path(__file__).resolve().parent.parent / 'references' / 'trace-events.md'
 
-WARN_HUMAN_REQUIRED = "human_required names no come-back: ignored under room"
+WARN_HUMAN_REQUIRED = ('human_required holds the gate, but names no come-back id; '
+                       'the form is "<come-back id>: <reason>"')
 
 
 def _in_enum(value, enum):
@@ -222,16 +223,24 @@ def alignment_approved(feature_dir: Path) -> bool:
     return _approved_cache[key]
 
 
+def human_required_set(value) -> bool:
+    """Does this YAML value of human_required hold the gate? Unset is absent, empty
+    or null; false, a number, a list, a mapping and any text are set. The one
+    definition for --mode room, --mode auto and the WARN below."""
+    return value is not None and value != ''
+
+
 def human_required_warning(fm: dict, feature_dir: Path) -> str | None:
-    """WARN text when, under room, a WP's human_required is no come-back id and so
-    holds nothing. Scoped to features with an approved alignment; None otherwise."""
+    """WARN text when a WP's human_required is set but names no come-back id. The value
+    holds the gate all the same; the WARN teaches the form. Scoped to features with an
+    approved alignment; None otherwise."""
     hr = fm.get('human_required')
-    if hr is None or hr == '' or hr is False:
+    if not human_required_set(hr):
         return None
     ids = come_back_ids()
     if not ids or not alignment_approved(feature_dir):
         return None
-    values = hr if isinstance(hr, list) else [hr]
+    values = hr if isinstance(hr, list) and hr else [hr]
     if any(come_back_named(v, ids) is None for v in values):
         return WARN_HUMAN_REQUIRED
     return None

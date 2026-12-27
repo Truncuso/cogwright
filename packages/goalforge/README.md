@@ -20,7 +20,7 @@ aliases were retired 2026-07-21.
 | `goalforge-spec` | Write `spec.md`; define measurable goal + verification criteria; propose (draft → spec), ratify (spec → ready); respec proposals |
 | `goalforge-decompose` | Break the spec into WP `overview.md` files — WP overview + checklist, no task stubs; `--add-wp` mode |
 | `goalforge-harden` | Resolve open questions; advance to `ready` |
-| `goalforge-execute` | Dispatch one owner for the whole WP; one commit, no per-task checkpoint; `ready`/`executing` → `implemented` |
+| `goalforge-execute` | Build the WP in the session or through one dispatched owner; one commit, no per-task checkpoint; `ready`/`executing` → `implemented` |
 | `goalforge-verify` | Three gates (A deterministic, B fresh-context review, C goal judge) over the WP's single commit; `implemented → verified` |
 | `goalforge-redecompose` | Reconcile a re-decomposition on a learning event |
 | `goalforge-archive` | completed → archived (supersede edges) |
@@ -87,12 +87,12 @@ tabulated in `references/alias-map.md`.
 
 ## Status Machine (WP)
 
-`draft → spec → hardened → ready → executing → verified`
+`spec → hardened → ready → executing → implemented → verified`
 
-`spec → ready` (feature gate, the single spec-approval ratification) and `hardened → ready`
-(WP gate) are human-gated; a spec revision re-enters through a respec edge
-(`references/respec.md`). `archived` is
-terminal, reached only via explicit user action. Details:
+`spec → ready` (feature gate, the single spec-approval ratification) is human-gated.
+`hardened → ready` (WP gate) has three doors: room, the auto-advance predicate and
+the human. A spec revision re-enters through a respec edge (`references/respec.md`).
+`archived` is terminal, reached only via explicit user action. Details:
 `references/state-machine.md`.
 
 ## Related Skills

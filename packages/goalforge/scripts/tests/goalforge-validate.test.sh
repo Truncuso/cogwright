@@ -790,7 +790,7 @@ else
 fi
 
 # b5: the human_required WARN is scoped to features with an approved alignment
-HR_MSG='human_required names no come-back: ignored under room'
+HR_MSG='human_required holds the gate, but names no come-back id; the form is "<come-back id>: <reason>"'
 nhr() { grep '^WARN' <<<"$1" | grep -cF "$HR_MSG"; }
 A="$(astage wp-human-required approved)"
 env -u SDD_AUTONOMY bash "$ALIGN_SH" approve "$A/feature-x" --reply yes >/dev/null 2>&1
@@ -800,14 +800,25 @@ if [ "$RC" -eq 0 ] && [ "$(nhr "$OUT")" -eq 1 ]; then
 else
     bad "b5: approved alignment + free-text human_required prints the WARN once (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
 fi
-# control: a come-back id holds under room, so it draws no WARN
-sed -i 's/^human_required: .*/human_required: stuck/' "$A/feature-x/wp-01-a/overview.md"
-OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
-if [ "$(nhr "$OUT")" -eq 0 ] && grep -qF 'plan file(s) validated' <<<"$OUT"; then
-    ok "b5: human_required naming a come-back id draws no WARN"
-else
-    bad "b5: human_required naming a come-back id draws no WARN"; echo "$OUT" | sed 's/^/        /'
-fi
+# a value that names a come-back id has the form, and an unset one holds nothing
+# <value>|<WARN lines>
+while IFS='|' read -r v n; do
+    sed -i "s/^human_required: .*/human_required: $v/" "$A/feature-x/wp-01-a/overview.md"
+    OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
+    if [ "$(nhr "$OUT")" -eq "$n" ] && { [ "$n" -gt 0 ] || grep -qF 'plan file(s) validated' <<<"$OUT"; }; then
+        ok "b5: human_required: $v draws $n WARN"
+    else
+        bad "b5: human_required: $v draws $n WARN"; echo "$OUT" | sed 's/^/        /'
+    fi
+done <<'VALUES'
+stuck|0
+"taste: which palette fits"|0
+null|0
+""|0
+false|1
+[]|1
+["taste: palette", "check with user"]|1
+VALUES
 
 A="$(astage wp-human-required noalign)"; rm "$A/feature-x/alignment.md"
 OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"

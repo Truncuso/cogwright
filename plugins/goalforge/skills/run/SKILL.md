@@ -3,7 +3,7 @@ name: run
 description: "goalforge-internal — use entry commands; do not auto-trigger Chain driver for the goalforge stages: capture → spec → decompose → harden → execute → verify. Reads the target's on-disk `status:` and enters the one step that status admits; supports --dry-run. Use it to drive a feature end-to-end; for a single stage, use the entry command for that stage."
 metadata:
   skill-kind: preference
-  version: 2.2.0
+  version: 2.3.0
 ---
 
 # goalforge-run
@@ -33,7 +33,8 @@ Sibling `chain.yaml` declares the step sequence; never reorder or extend it here
    | `verified` / `abandoned` / `archived` | WP | — | — | complete |
 
    A WP is complete when it is `verified`, `abandoned` or `archived`. It is runnable when it is not
-   complete and every WP in its `depends_on` is complete. The integration review is due when every WP is
+   complete, every WP in its `depends_on` is complete and it has no open `stuck`
+   (`goalforge-stuck.sh --open <wp-dir>` exits 0). The integration review is due when every WP is
    complete and at least one is `verified`. It is step 2 of §Completion in `goalforge-verify` and alone
    sets `completed`.
 
@@ -62,6 +63,9 @@ unattended runs, and room: `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`
   approval; unattended, park at `hardened` (not a come-back).
 - **Dependency deadlock:** no WP can run because each open one has an unmet `depends_on`.
   Stop and report the blocking dependency (come-back: `stuck`).
+- **Open `stuck`:** skip the WP and go on with the next runnable one.
+  When only WPs with an open `stuck`, or WPs behind them, are left, report them (come-back: `stuck`).
+  Their `come_back.raised` rows exist already: emit no second one.
 - **Status matches no step:** try one repair: run `goalforge-transition.sh` with a `--reason` and, as the
   target, the `to` status of the last row of this WP or feature in the transition ledger, which also holds the
   rows of the others (`${CLAUDE_PLUGIN_ROOT}/references/schema.md` names the file).

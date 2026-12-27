@@ -516,7 +516,7 @@ a run under an approved alignment returns to the human.
 | `wp` | string \| null | yes | WP that raised it; `null` for a feature-level come-back. |
 | `kind` | string (`boundary`\|`goal-change`\|`stuck`\|`done`\|`hard-to-reverse`\|`taste`\|`new-dependency`) | yes | Come-back id (C4); no other value is legal. |
 | `summary` | string | yes | One-line description. |
-| `report_ref` | string | yes | Repo-relative path to the report or handoff. |
+| `report_ref` | string | yes | Path to the report or handoff, relative to the plans root. |
 
 ## Legacy `.sdd-transitions.jsonl` derivation cross-check (task-04)
 

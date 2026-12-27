@@ -798,9 +798,9 @@ else bad "b9: missing WP dir under --reset -> exit 2 (rc=$rc9nowp)"; fi
 
 # header documents --reset, the refused prefix and the internal-error prefix.
 HEADER_TEXT="$(awk '/^set -uo pipefail/{exit} {print}' "$STOP")"
-if printf '%s' "$HEADER_TEXT" | grep -q -- '--reset' \
-   && printf '%s' "$HEADER_TEXT" | grep -q 'refused' \
-   && printf '%s' "$HEADER_TEXT" | grep -q 'internal error'; then
+if grep -q -- '--reset' <<<"$HEADER_TEXT" \
+   && grep -q 'refused' <<<"$HEADER_TEXT" \
+   && grep -q 'internal error' <<<"$HEADER_TEXT"; then
     ok "b9: the header comment documents --reset, the refused prefix and the internal-error prefix"
 else
     bad "b9: the header comment documents --reset, the refused prefix and the internal-error prefix"
@@ -1040,19 +1040,19 @@ else bad "b14: harden/SKILL.md mentions 'already parked'"; fi
 b14_exit3() { # <SKILL.md>: exit 3 output -> who writes what, and cite the seq
     local bullet
     bullet="$(awk '/^- /{f = 0} /^- \*\*Exit 3 output:\*\*/{f = 1} /^$/{f = 0} f' "$1")"
-    printf '%s' "$bullet" | grep -qF 'PARK — … park-seq=<N>' \
-        && printf '%s' "$bullet" | grep -qF 'already parked' \
-        && printf '%s' "$bullet" | grep -qF 'Cite `park-seq=<N>`'
+    grep -qF 'PARK — … park-seq=<N>' <<<"$bullet" \
+        && grep -qF 'already parked' <<<"$bullet" \
+        && grep -qF 'Cite `park-seq=<N>`' <<<"$bullet"
 }
 b14_reset() { # <SKILL.md>: every --reset command cites the park it answers
     local lines; lines="$(grep -F -- '--reset --reason' "$1")"
-    [ -n "$lines" ] && ! printf '%s\n' "$lines" | grep -qvF 'park-seq='
+    [ -n "$lines" ] && ! grep -qvF 'park-seq=' <<<"$lines"
 }
 b14_report() { # <SKILL.md>: a stage report belongs to a NEW park, or to door 3 of the ready gate
     local lines; lines="$(grep -F 'goalforge-stage-report.sh" harden' "$1")"
-    printf '%s\n' "$lines" | grep -qF 'PARK —' \
-        && ! printf '%s\n' "$lines" | grep -qvF -e 'PARK —' -e '# door 3 only' \
-        && ! printf '%s\n' "$lines" | grep -qi 'every exit 3'
+    grep -qF 'PARK —' <<<"$lines" \
+        && ! grep -qvF -e 'PARK —' -e '# door 3 only' <<<"$lines" \
+        && ! grep -qi 'every exit 3' <<<"$lines"
 }
 b14_pair() { # <label> <fn> <sed script that removes or breaks the sentence>
     local copy="$WORK/b14-copy.md"

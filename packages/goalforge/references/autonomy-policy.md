@@ -41,10 +41,16 @@ agent may take `hardened -> ready` itself for the WPs of that feature.
   The script checks the approval and the WP; do not judge the coverage yourself.
 - It refuses with exit 2 and `room refused: <clause>`, for example for a production
   WP with severity HIGH, CRITICAL or none, and for a migration.
+- Any set `human_required` holds under room and auto alike.
 - After a refusal, and in a feature without an approved alignment, the auto-advance
   predicate (`references/state-machine.md` §Policy, `--mode auto`) decides. When it
   refuses too, the WP needs the per-WP approval.
 - Room covers no other gate. Only the human widens it.
+- An edit of `alignment.md` after the approval closes room for the feature until the
+  human approves the changed file. Record that approval with
+  `goalforge-alignment.sh approve <feature-dir> --reply "<verbatim reply>"`,
+  in an attended run only. When `room.covers` gains a value, the reply must quote that
+  value.
 
 ## Decide, record, continue
 

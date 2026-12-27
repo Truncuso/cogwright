@@ -202,11 +202,24 @@ schema_strict6() {
 # Prints the failing clauses of a WP's frontmatter, space-separated; empty means
 # the predicate holds. Clauses: `severity` unless LOW or MEDIUM (absent or any
 # other value fails closed); `human_required` unless unset (absent, empty or
-# null, as goalforge-pre-commit.sh _gf_hr_is_null reads it); `task_type` when
-# it is declared as migration. Exits 0 with its verdict; a crash exits non-zero.
+# null) for both readers: the line, as goalforge-pre-commit.sh _gf_hr_is_null
+# reads it, and the YAML value, as goalforge_room.py reads it (a block list is
+# set, though its line is empty). Frontmatter that is no YAML, or has a top-level
+# key twice, fails the clause as `human_required:unreadable-frontmatter`. `task_type` when it is declared as
+# migration. Exits 0 with its verdict; a crash exits non-zero.
 auto_predicate_failures() {
-    python3 - "$1" <<'PY'
+    python3 - "$1" "$SCRIPT_DIR" <<'PY'
 import sys, re
+sys.dont_write_bytecode = True
+sys.path[0] = sys.argv[2]  # replaces the cwd entry
+from pathlib import Path
+try:
+    from goalforge_room import _frontmatter
+    from goalforge_validate_alignment import human_required_set
+    held = human_required_set(_frontmatter(Path(sys.argv[1])).get("human_required"))
+    unreadable = False
+except Exception:
+    held, unreadable = False, True
 fm, started = {}, False
 for ln in open(sys.argv[1], encoding="utf-8").read().splitlines():
     if ln.strip() == "---":
@@ -226,8 +239,10 @@ for ln in open(sys.argv[1], encoding="utf-8").read().splitlines():
 fail = []
 if fm.get("severity") not in ("LOW", "MEDIUM"):
     fail.append("severity")
-if fm.get("human_required", "") not in ("", "null"):
+if held or fm.get("human_required", "") not in ("", "null"):
     fail.append("human_required")
+elif unreadable:
+    fail.append("human_required:unreadable-frontmatter")
 if fm.get("task_type", "").lower() == "migration":
     fail.append("task_type")
 print(" ".join(fail))

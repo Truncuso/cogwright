@@ -237,7 +237,7 @@ b17_case() {  # $1 transition
 b18_case() {  # $1 transition
     local tr="$1" rc=0 st c
     for st in hardened spec; do
-        for c in a b c d e f g h i; do
+        for c in a b c d e f g h i j k; do
             FD="$(gfeat '' active)"
             case "$c" in
                 a|i) TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required: null' 'task_type: code')" ;;
@@ -248,13 +248,15 @@ b18_case() {  # $1 transition
                 f)   TD="$(gwp "$FD" "$st" 6 'severity: low')" ;;
                 g)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required: "schema change needs a DBA"')" ;;
                 h)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'task_type: migration')" ;;
+                j)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required:' '  - schema change needs a DBA')" ;;
+                k)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'note: not: yaml')" ;;
             esac
             if [[ "$c" == i ]]; then go "$tr" "$TD" ready --mode auto --override; else go "$tr" "$TD" ready --mode auto; fi
             case "$c" in
                 a|b)     taken "b18($c)@$st" "$TD" ready auto false ;;
                 i)       taken "b18($c)@$st" "$TD" ready auto true ;;
                 c|d|e|f) refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' severity '!human_required' '!task_type' ;;
-                g)       refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' human_required '!severity' '!task_type' ;;
+                g|j|k)   refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' human_required '!severity' '!task_type' ;;
                 h)       refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' task_type '!severity' '!human_required' ;;
             esac || rc=1
         done
@@ -263,11 +265,14 @@ b18_case() {  # $1 transition
 }
 
 b17_case "$(mirror "$TRANSITION_SUT")" && ok "b17 human gate: schema-6 WP hardened|spec -> ready and feature spec -> ready need --mode human (exit 2); --override inert; schema 5, unversioned and '5 # c' exempt" || bad "b17 human gate"
-b18_case "$(mirror "$TRANSITION_SUT")" && ok "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset, task_type not migration, at hardened and spec" || bad "b18 auto-advance predicate"
+b18_case "$(mirror "$TRANSITION_SUT")" && ok "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset in every YAML form, task_type not migration, at hardened and spec" || bad "b18 auto-advance predicate"
 sed 's/PRED_FAIL="$(auto_predicate_failures "$OVERVIEW")"/PRED_FAIL=""/' "$TRANSITION_SUT" >"$T/m-pred-true.sh"
 arm m-predicate-true "$T/m-pred-true.sh" b18_case \
     "b18(c)@hardened b18(d)@hardened b18(e)@hardened b18(f)@hardened b18(g)@hardened b18(h)@hardened b18(c)@spec b18(d)@spec b18(e)@spec b18(f)@spec b18(g)@spec b18(h)@spec" \
     "b18(a)@hardened b18(b)@hardened b18(i)@hardened b18(a)@spec b18(b)@spec b18(i)@spec"
+sed 's/\.get("human_required"))$/.get("no_such_field"))/' "$TRANSITION_SUT" >"$T/m-pred-lines.sh"
+arm m-predicate-line-reader-only "$T/m-pred-lines.sh" b18_case \
+    "b18(j)@hardened b18(j)@spec" "b18(a)@hardened b18(g)@hardened b18(k)@hardened b18(a)@spec b18(g)@spec b18(k)@spec"
 
 # ══ Schema-6 ready-row gate (b23) ════════════════════════════════════════════
 # A WP moves to executing|implemented|verified only with a -> ready ledger row

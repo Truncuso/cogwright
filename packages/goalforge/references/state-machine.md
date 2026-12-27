@@ -40,22 +40,20 @@ is illegal.
   the table-ungated `spec→ready`, unless `--mode human` is passed or it finds
   the auto-advance predicate below true (exit 2, stderr `human gate refused:`).
   `--override` does not lift the refusal. Schema 5 and unversioned WPs are
-  exempt. `human_gated` does not change edge legality or `reason_required`. A
-  WP whose frontmatter sets `human_required:` is never auto-advanced regardless
-  of signal (C7); under `--mode room` (below) a `human_required:` naming a
-  come-back id holds, and any other value does not.
+  exempt. `human_gated` does not change edge legality or `reason_required`.
+- **`human_required:`.** Any set `human_required:` holds the gate under
+  `--mode room` and `--mode auto`; only `--mode human` moves that WP (C7).
+  Unset is absent, empty or `null`. Every other value is set: any text,
+  `false`, a number, a list or a mapping.
 - **Room (WP `hardened→ready` only, `--mode room`).** At `schema_version >= 6`
   `goalforge-transition.sh` passes `hardened→ready --mode room` without human
   approval iff all hold: the feature's `alignment.md` sha256 equals the newest
   `alignment.approved` row (written only by `goalforge-alignment.sh approve`);
   its `room.covers` holds `hardened->ready`; on `register: production` (absent
   reads as production) `severity` is `LOW` or `MEDIUM`; `task_type ≠ migration`;
-  and `human_required:` names no come-back id from `references/trace-events.md`
-  (named = the whole value or its leading token, split on `:` or whitespace,
-  equals an id case-insensitively; unreadable ids refuse any set value). Only
-  rows carrying `feature`, `covers`, `reply` and a 64-hex `sha256` count as
-  approvals. A non-string `task_type`, `severity`, `register` or
-  `human_required` is unreadable input. The ledger row carries `mode: room`
+  and `human_required:` is unset. Only rows carrying `feature`, `covers`,
+  `reply` and a 64-hex `sha256` count as approvals. A non-string `task_type`,
+  `severity` or `register` is unreadable input. The ledger row carries `mode: room`
   and `room_ref: alignment.md@<first 12 of the approved sha256>`. Any other
   case exits 2 with stderr `room refused: <clause>` (`edge`, `schema`, `no
   approved alignment`, `alignment.md changed since approval`, `room`,
@@ -76,7 +74,9 @@ is illegal.
   script re-checks this predicate from the WP frontmatter on `hardened→ready
   --mode auto` and on `spec→ready --mode auto`, and refuses a failed one with
   exit 2, naming the failing clause (`severity`, `human_required` or
-  `task_type`). HIGH/CRITICAL severity, a set `human_required:`, or a
+  `task_type`). Frontmatter that is no YAML fails the `human_required` clause.
+  So does a top-level key that occurs twice; room refuses it as unreadable input.
+  HIGH/CRITICAL severity, a set `human_required:`, or a
   migration `task_type` keeps the human gate.
   *(Deliberate guardrail change — ADR: adaptive-chain-routing; narrowed at
   wp-01 T6 with the complexity-route removal.)*

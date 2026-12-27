@@ -3,7 +3,7 @@ name: spec
 description: "Run a design pass on a captured feature and propose the spec document, or propose a revision of an approved spec when a learning falsifies it (the respec edge). Reads plans/<feature>/overview.md, optionally invokes personas or architect for a multi-lens review, writes plans/<feature>/spec.md from the feature-spec template as the proposal (draft → spec), and ratifies it on spec → ready. HUMAN-GATED: spec → ready needs explicit user approval. Trigger: the user asks to spec, design, or elaborate on a feature that already has an overview.md (status: draft), or a feature sits at status: spec with a proposal awaiting ratification."
 metadata:
   skill-kind: preference
-  version: 1.3.0
+  version: 1.4.0
 hooks:
   Stop:
     - hooks:
@@ -136,6 +136,10 @@ without `alignment.md` skips this step and keeps today's path.
   given.
 - **You write:** `budget.estimate` and `budget.pace`, proposed from the
   design pass. The human sees them at the gate and may change them.
+
+Tell the human what works today. `build` is the only work mode with rules today;
+a feature with another `work_mode` runs under the build rules. No script
+compares the spend with `budget`, so the agent does (come-back: `boundary`).
 
 Run the validator during the design pass and fix what it reports:
 
