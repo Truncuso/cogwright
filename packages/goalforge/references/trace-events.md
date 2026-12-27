@@ -59,7 +59,7 @@ naming**:
 | Field | Type | Semantics |
 |---|---|---|
 | `actor` | string | Who/what drove the transition (e.g. `goalforge-harden`, `auto`). |
-| `mode` | string (`human`\|`auto`\|`evidence`) | Human-gated, autonomous, or evidence-gated (`evidence` = the re-harden `ready→hardened` revert, `--mode evidence`). Kept alongside `override` so a gate-rejected-vs-forced transition stays distinguishable. |
+| `mode` | string (`human`\|`auto`\|`room`\|`evidence`) | Human-gated, autonomous, under the approved room (`room`, only `hardened→ready`), or evidence-gated (`evidence` = the re-harden `ready→hardened` revert, `--mode evidence`). Kept alongside `override` so a gate-rejected-vs-forced transition stays distinguishable. |
 | `override` | boolean | `--override` was used (forced past a gate). |
 | `session` | string | Origin session id (`unknown` on degrade). |
 | `model` | string | Driving model (`unknown` on degrade). |

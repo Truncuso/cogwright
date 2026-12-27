@@ -319,6 +319,8 @@ check "no argument: exit 2" test $? -eq 2
 mkdir -p "$T/bare/feature-x/wp-01"
 "$STUCK" "$T/bare/feature-x/wp-01" 2>/dev/null
 check "no overview.md: exit 2" test $? -eq 2
+"$STUCK" --open "$T/bare/feature-x/wp-01" >/dev/null 2>&1
+check "--open, no overview.md: exit 2" test $? -eq 2
 
 echo "passed=$PASS failed=$FAIL"
 [[ "$FAIL" -eq 0 ]]

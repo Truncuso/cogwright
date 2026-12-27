@@ -205,8 +205,9 @@ schema_strict6() {
 # null) for both readers: the line, as goalforge-pre-commit.sh _gf_hr_is_null
 # reads it, and the YAML value, as goalforge_room.py reads it (a block list is
 # set, though its line is empty). Frontmatter that is no YAML, or has a top-level
-# key twice, fails the clause as `human_required:unreadable-frontmatter`. `task_type` when it is declared as
-# migration. Exits 0 with its verdict; a crash exits non-zero.
+# key twice, fails the clause as `human_required:unreadable-frontmatter`.
+# `task_type` when either reader finds migration, or the YAML value is no text.
+# Exits 0 with its verdict; a crash exits non-zero.
 auto_predicate_failures() {
     python3 - "$1" "$SCRIPT_DIR" <<'PY'
 import sys, re
@@ -216,10 +217,14 @@ from pathlib import Path
 try:
     from goalforge_room import _frontmatter
     from goalforge_validate_alignment import human_required_set
-    held = human_required_set(_frontmatter(Path(sys.argv[1])).get("human_required"))
+    parsed = _frontmatter(Path(sys.argv[1]))
+    held = human_required_set(parsed.get("human_required"))
     unreadable = False
 except Exception:
-    held, unreadable = False, True
+    parsed, held, unreadable = {}, False, True
+task_type = parsed.get("task_type")
+migration = task_type is not None and (
+    not isinstance(task_type, str) or task_type.strip().lower() == "migration")
 fm, started = {}, False
 for ln in open(sys.argv[1], encoding="utf-8").read().splitlines():
     if ln.strip() == "---":
@@ -243,7 +248,7 @@ if held or fm.get("human_required", "") not in ("", "null"):
     fail.append("human_required")
 elif unreadable:
     fail.append("human_required:unreadable-frontmatter")
-if fm.get("task_type", "").lower() == "migration":
+if migration or fm.get("task_type", "").lower() == "migration":
     fail.append("task_type")
 print(" ".join(fail))
 PY
@@ -690,6 +695,21 @@ transition() {
         else
             echo "human gate refused: $(basename "$WP_DIR") $FROM -> $TO is human-gated at schema_version >= 6 and --mode $MODE does not pass it; pass --mode human (references/state-machine.md §Policy)" >&2
             return 2
+        fi
+    fi
+    # ── Open stuck (references/state-machine.md §Policy) ─────────────────────
+    # The -> ready row of these two edges closes a stuck come-back, so a WP with
+    # an open one takes them only by --mode human, which is the human's answer.
+    # At every schema_version; --override changes nothing here. Any exit of
+    # goalforge-stuck.sh --open but 0 refuses, before any write. Refusal: exit 2.
+    if [[ "$HG_AUTO" == 1 && ( "$MODE" == "room" || "$MODE" == "auto" ) ]]; then
+        local OPEN_RC=0 OPEN_REF OPEN_PRE="room refused:"
+        [[ "$MODE" == "room" ]] || OPEN_PRE="human gate refused: $(basename "$WP_DIR") $FROM -> $TO --mode auto:"
+        OPEN_REF="$(bash "$SCRIPT_DIR/goalforge-stuck.sh" --open "$WP_DIR" 2>&1)" || OPEN_RC=$?
+        if [[ "$OPEN_RC" == 3 ]]; then
+            echo "$OPEN_PRE open stuck: $OPEN_REF; record the human's answer first (references/come-backs.md, How to come back)" >&2; return 2
+        elif [[ "$OPEN_RC" != 0 ]]; then
+            echo "$OPEN_PRE open stuck: cannot tell (goalforge-stuck.sh --open exit $OPEN_RC): ${OPEN_REF//$'\n'/; }" >&2; return 2
         fi
     fi
     # --override on the edge to verified skips the verified gate's trace read,

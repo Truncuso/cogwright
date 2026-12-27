@@ -114,7 +114,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <wp-dir> ready --fr
 
 Exit 2 of door 1 or 2 is a refusal, not an error: try the next door. Both advance autonomously with signal evidence in the ledger (the reason, e.g. `OQ=0, G1-G4 pass`).
 `human_required` is a **veto** over `--mode room` and `--mode auto`: any set value holds, with or without a come-back id. An agent may set it, never clear it;
-set it to `boundary: <reason>` when the WP holds an irreversible action. An open come-back needs the human's answer before any door.
+set it to `boundary: <reason>` when the WP holds an irreversible action. An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.
 Door 3: RENDER that gate with the report call above (C7 template, the only human format; resolved questions,
 accepted risks and goal block in `changed[]`/`issues[]`) and advance only on an explicit yes. Commit the approval before any other edit of the WP (references/respec.md §Re-entry).
 Unattended (`SDD_AUTONOMY=unattended`): write the gate prompt verbatim to `findings.md` and park at `hardened` (not a come-back).

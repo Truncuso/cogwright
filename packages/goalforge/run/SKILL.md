@@ -71,6 +71,8 @@ unattended runs, and room: `${CLAUDE_PLUGIN_ROOT}/references/autonomy-policy.md`
 - **Open `stuck`:** skip the WP and go on with the next runnable one.
   When only WPs with an open `stuck`, or WPs behind them, are left, report them (come-back: `stuck`).
   Their `come_back.raised` rows exist already: emit no second one.
+- **Open `stuck` of the feature** (`wp` is `null` in its row; step 5 of the procedure says when it is open):
+  the run ends for the feature, and the integration review does not start again before an answer of the human other than `stop` (come-back: `stuck`).
 - **Status matches no step:** try one repair: run `goalforge-transition.sh` with a `--reason` and, as the
   target, the `to` status of the last row of this WP or feature in the transition ledger, which also holds the
   rows of the others (`${CLAUDE_PLUGIN_ROOT}/references/schema.md` names the file).

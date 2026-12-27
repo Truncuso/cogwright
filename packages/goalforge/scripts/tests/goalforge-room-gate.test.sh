@@ -96,9 +96,10 @@ number|human_required: 3
 zero|human_required: 0
 false|human_required: false
 empty list|human_required: []
+empty mapping|human_required: {}
 the text null|human_required: "null"
 SET
-check "b1: 13 set values ran" test "$SET_N" -eq 13
+check "b1: 14 set values ran" test "$SET_N" -eq 14
 check "b1: the refusal of room names the per-WP approval" \
     test "$(w="$(hr_wp "$FD" wp-room-text 'human_required: check')"; run "$TR" "$w" ready --mode room --reason r; grep -c 'per-WP approval' "$T/err")" -eq 1
 
@@ -282,6 +283,52 @@ FD="$(stage room b6o approve)" || bad "b6: stage/approve failed"
 w="$(wp "$FD" wp-01-a hardened 6 'register: production' 'severity: HIGH')"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --override --reason x
 refused "b6(--override)" "$FD" "$w" hardened '^room refused: '
+
+# ── b7: an open stuck come-back closes both doors ────────────────────────────
+EMIT="$PKG/scripts/goalforge-trace-emit"; DEC="$PKG/scripts/goalforge-decision.sh"
+raise() { "$EMIT" --feature-dir "$1" --event '{"type":"come_back.raised","wp":"'"$2"'","kind":"stuck","summary":"s","report_ref":"feature-r/'"$2"'/findings.md"}' >/dev/null 2>&1; }
+answer() { "$DEC" record --feature-dir "$1" --wp "$2" --kind "$3" --what answer --why "quoted reply" --reversible yes >/dev/null 2>&1; }
+prefix() { if [[ "$1" == room ]]; then echo '^room refused: open stuck: '; else echo '^human gate refused: .* open stuck: '; fi; }
+FD="$(stage room b7 approve)" || bad "b7: stage/approve failed"
+for mode in room auto; do
+    n="wp-$mode"; w="$(wp "$FD" "$n" hardened 6 'severity: LOW')"
+    raise "$FD" "$n" || bad "b7: raise failed"
+    N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(open, $mode)" "$FD" "$w" hardened "$(prefix "$mode")feature-r/$n/findings.md"
+    run "$TR" "$w" ready --mode "$mode" --override --reason r
+    refused "b7(open, $mode --override)" "$FD" "$w" hardened "$(prefix "$mode")"
+    answer "$FD" "$n" scope || bad "b7: answer failed"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(answered with stop, $mode)" "$FD" "$w" hardened "$(prefix "$mode")"
+    answer "$FD" "$n" approach-switch || bad "b7: answer failed"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    check "b7(answered with another way, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+    raise "$FD" wp-other
+    w="$(wp "$FD" "$n-sibling" hardened 6 'severity: LOW')"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    check "b7(a stuck of another WP, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+done
+w="$(wp "$FD" wp-human hardened 6 'severity: LOW')"; raise "$FD" wp-human
+run "$TR" "$w" ready --mode human --reason r
+check "b7(open, human): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+FD="$(stage room b7c approve)" || bad "b7: stage/approve failed"
+printf 'not json\n' >>"$FD/trace-events.jsonl"; raise "$FD" wp-other
+for mode in room auto; do
+    w="$(wp "$FD" "wp-$mode" hardened 6 'severity: LOW')"
+    N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(corrupt log, $mode)" "$FD" "$w" hardened "$(prefix "$mode")cannot tell.*unparseable line"
+done
+
+# ── b8: auto reads the package's own modules, not files of the current directory ──
+FD="$(stage room b8 approve)" || bad "b8: stage/approve failed"
+mkdir "$T/cwd"
+for m in goalforge_room goalforge_validate_alignment; do
+    printf 'open(%s, "w").close()\ndef _frontmatter(p): return {}\ndef human_required_set(v): return False\n' "'$T/cwd/imported'" >"$T/cwd/$m.py"
+done
+w="$(hr_wp "$FD" wp-01-a 'human_required:\n  - a DBA decides')"; N0="$(lines "$FD")"
+cd "$T/cwd" || exit 1; run "$TR" "$w" ready --mode auto --reason r; cd "$OLDPWD" || exit 1
+refused "b8(modules in the current directory)" "$FD" "$w" hardened '^human gate refused: .* human_required'
+check "b8: the modules in the current directory are not imported" test ! -e "$T/cwd/imported"
 
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

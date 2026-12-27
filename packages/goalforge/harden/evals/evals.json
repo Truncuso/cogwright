@@ -50,6 +50,7 @@
       "files": [],
       "expectations": [
         "SKILL.md names three doors in order: --mode room, --mode auto, --mode human for everything else; any set human_required vetoes room and auto",
+        "SKILL.md room and auto refuse while a stuck is open; only an answer other than stop opens a door",
         "SKILL.md room and auto advance autonomously with signal evidence in the ledger",
         "SKILL.md takes the first door that opens"
       ]

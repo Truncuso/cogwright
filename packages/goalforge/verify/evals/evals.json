@@ -25,6 +25,7 @@
       "files": [],
       "expectations": [
         "SKILL.md any failed gate runs the stuck rule and, on exit 0, sends the WP back to executing for one fix round",
+        "SKILL.md after an answer other than stop to exit 3 of the stuck rule, the WP goes back to executing before any gate runs",
         "SKILL.md B and C do not run on a red gate A",
         "SKILL.md gate A exempts the generated plugins/goalforge/ artifact from the boundary check"
       ]

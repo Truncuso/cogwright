@@ -125,8 +125,8 @@ frontmatter:
 Transitions are forward by default. A regression (e.g. `hardened → spec`) is
 allowed and must be logged in `findings.md`. `hardened → ready` (WP gate, in
 `goalforge-harden`) has three doors: room, the auto-advance predicate and the
-human (`state-machine.md` §Policy). A WP with `human_required:` set takes only
-the last one. `abandoned` and `archived` are terminal.
+human (`state-machine.md` §Policy). What a set `human_required:` does to them:
+"`human_required`" below. `abandoned` and `archived` are terminal.
 
 ---
 
@@ -460,7 +460,9 @@ set it for production with severity HIGH or for a migration: those hold without 
 It is set once: an agent may set it, never change or clear it.
 
 Any set value holds `hardened -> ready` under `--mode room` and `--mode auto`, also
-one without an id (`references/state-machine.md` §Policy). For a value without an id
+one without an id (`references/state-machine.md` §Policy). At `schema_version >= 6`
+`goalforge-transition.sh` enforces this rule; below 6 the agent checks it
+(`harden/SKILL.md`). For a value without an id
 `goalforge-validate.sh` WARNs and shows the form, only in a feature with an approved
 alignment.
 
@@ -727,8 +729,9 @@ evidence gate — `goalforge-transition.sh <wp> hardened --mode evidence
 above; a bare-`--reason` revert on the `ready→hardened` edge is refused. The
 transition emits `reharden.proposed` / `reharden.accepted` trace events whose
 payloads mirror `kind`/`locator`/`summary` plus the evidence path (see
-`references/trace-events.md`). The reverse `hardened→ready` re-promotion keeps
-its human gate unchanged.
+`references/trace-events.md`). The reverse `hardened→ready` re-promotion takes
+the same three doors as the first promotion: room, the auto-advance predicate and the
+human.
 
 ---
 

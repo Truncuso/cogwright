@@ -428,9 +428,10 @@ change the human gate or any status transition):
 
 ## Human-gate rationale
 
-`spec → ready` is the feature's one spec-approval gate; with `hardened → ready`
-(the WP gate) it is one of the two human-gated edges of the SDD state machine
-(`references/state-machine.md`). There is no `draft`-exit gate and no second
+`spec → ready` is the feature's one spec-approval gate, and only the human opens it.
+`hardened → ready` (the WP gate) is the other gated edge, and room or the
+auto-advance predicate may open it without the human
+(`references/state-machine.md` §Policy). There is no `draft`-exit gate and no second
 gate on a revision: a first spec and a revision are both proposals ratified on
 the same edge. Automatic advancement would bypass design review and allow
 under-specified work to reach execution. The gate is a presentation + explicit

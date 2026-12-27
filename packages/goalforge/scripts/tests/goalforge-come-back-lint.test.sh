@@ -59,6 +59,7 @@ SM="$PKG/references/state-machine.md"
 README="$PKG/README.md"
 PKGSKILL="$PKG/SKILL.md"
 HEVALS="$PKG/harden/evals/evals.json"
+VEVALS="$PKG/verify/evals/evals.json"
 ROOMPY="$PKG/scripts/goalforge_room.py"
 ALIGNPY="$PKG/scripts/goalforge_validate_alignment.py"
 
@@ -630,8 +631,14 @@ flip "$HARDEN" 'an irreversible action sets boundary' \
     'set it to `boundary: <reason>` when the WP holds an irreversible action.' \
     'set it to `boundary: <reason>` when' 'leave it unset even when'
 flip "$HARDEN" 'an open come-back closes every door' \
-    'An open come-back needs the human'"'"'s answer before any door.' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
     'before any door' 'before door 3 only'
+flip "$HARDEN" 'stop opens no door' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
+    ' other than `stop`' ''
+flip "$HARDEN" 'an open stuck closes room and auto' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
+    'doors 1 and 2 refuse' 'doors 1 and 2 pass'
 flip "$HARDEN" 'door 3 renders its report' \
     'Door 3: RENDER that gate with the report call above' \
     'RENDER that gate with' 'ask in chat without'
@@ -837,6 +844,37 @@ gone "$ROOMPY" 'is ignored'
 gone "$ALIGNPY" 'ignored under room'
 
 echo "[ an open stuck ]"
+flip "$CB" 'only the answer of a human is recorded' \
+    'Only a human'"'"'s answer may be recorded this way.' \
+    'Only a human' 'Also an agent'
+flip "$CB" 'room and auto refuse while a stuck is open' \
+    'While a `stuck` is open, `goalforge-transition.sh` refuses the move from `hardened` or `spec` to `ready` with `--mode room` and with `--mode auto`.' \
+    'refuses' 'takes'
+flip "$CB" 'the human door is the answer' \
+    'It takes the move with `--mode human`, because that is the human'"'"'s answer, and the move closes the `stuck`.' \
+    'closes the `stuck`' 'leaves the `stuck` open'
+flip "$CB" 'a stop for the feature ends its run' \
+    '**A `stuck` of the feature (`wp` is `null`), answered with `stop`:** the run ends for the feature. The integration review does not start again before another answer of the human.' \
+    'does not start again before another answer of the human' 'starts again in the next run'
+flip "$CB" 'when a stuck of the feature is open' \
+    'Such a `stuck` is open while the newest `come_back.raised` row with kind `stuck` and `wp` `null` has no later `approach-switch` row with `wp` `null`.' \
+    'has no later' 'has a later'
+flip "$RUN" 'a stop for the feature ends its run' \
+    'the run ends for the feature, and the integration review does not start again before an answer of the human other than `stop` (come-back: `stuck`).' \
+    'does not start again before' 'starts again without'
+flip "$SM" 'room and auto refuse while a stuck is open' \
+    'While a `stuck` come-back of the WP is open (`goalforge-stuck.sh --open` exits 3), `hardened→ready` and `spec→ready` are refused under `--mode room` and `--mode auto` with exit 2 and the clause `open stuck`.' \
+    'under `--mode room` and `--mode auto`' 'under `--mode auto`'
+flip "$SM" 'an unreadable trace refuses' \
+    'A trace log that cannot be read refuses too; without a trace log no `stuck` is open.' \
+    'refuses too' 'passes'
+flip "$SM" 'the human moves a WP with an open stuck' \
+    '`--mode human` moves the WP, and `--override` does not lift the refusal.' \
+    'does not lift' 'lifts'
+clause "$HEVALS" 'any set human_required closes room and auto' 'any set human_required vetoes room and auto'
+clause "$HEVALS" 'an open stuck closes room and auto' 'room and auto refuse while a stuck is open; only an answer other than stop opens a door'
+clause "$VEVALS" 'completed only after the done report' 'sets completed only after that script exits 0'
+clause "$VEVALS" 'a fix round after the answer' 'after an answer other than stop to exit 3 of the stuck rule, the WP goes back to executing before any gate runs'
 flip "$CB" 'stop leaves the stuck open' \
     '**The answer is `stop`:** use kind `scope`. The `stuck` stays open and no attempt runs on the WP.' \
     'stays open' 'is closed'
@@ -939,6 +977,32 @@ flip "$ALTPL" 'the agent compares the spend' \
     'no script compares the spend with it; the agent does' 'a script compares the spend with it'
 
 echo "[ stages, doors and paths in the reference texts ]"
+flip "$SM" 'who checks human_required below schema 6' \
+    'At `schema_version >= 6` `goalforge-transition.sh` enforces this rule; below 6 the agent checks it (`harden/SKILL.md`).' \
+    'below 6 the agent checks it' 'below 6 nobody checks it'
+flip "$SCHEMA" 'who checks human_required below schema 6' \
+    'At `schema_version >= 6` `goalforge-transition.sh` enforces this rule; below 6 the agent checks it (`harden/SKILL.md`).' \
+    'below 6 the agent checks it' 'below 6 nobody checks it'
+flip "$SM" 'three ways through the gate' \
+    'passed, it finds the auto-advance predicate below true (`--mode auto`), or room below covers the WP (`--mode room`, `hardened→ready` only).' \
+    ', or room below covers the WP (`--mode room`, `hardened→ready` only)' ''
+flip "$SM" 'a re-promotion has the same doors' \
+    'reverse `hardened→ready` **re-promotion takes the same three doors as the first promotion**: room, the auto-advance predicate and the human.' \
+    'room, the auto-advance predicate and the human' 'the human'
+flip "$SCHEMA" 'a re-promotion has the same doors' \
+    're-promotion takes the same three doors as the first promotion: room, the auto-advance predicate and the human.' \
+    'room, the auto-advance predicate and the human' 'the human'
+flip "$EVENTS" 'the modes of a transition' \
+    '| `mode` | string (`human`\|`auto`\|`room`\|`evidence`) | Human-gated, autonomous, under the approved room (`room`, only `hardened→ready`), or evidence-gated' \
+    '\|`room`' ''
+flip "$SPECSK" 'the WP gate has other doors' \
+    '`hardened → ready` (the WP gate) is the other gated edge, and room or the auto-advance predicate may open it without the human' \
+    'may open it without the human' 'may not open it'
+gone "$SM" 'keeps its human gate unchanged'
+gone "$SCHEMA" 'its human gate unchanged'
+gone "$SCHEMA" 'set takes only the last one'
+gone "$SPECSK" 'one of the two human-gated edges'
+gone "$CB" 'after harden closes'
 flip "$SCHEMA" 'what hardened needs' \
     '| `hardened` | Gates G1-G4 of harden passed | One `gate.result` row per gate; the reason of the G3 row starts with `skipped:` when no review was due; zero `open` items in `## Open Questions` |' \
     'when no review was due' 'never'
