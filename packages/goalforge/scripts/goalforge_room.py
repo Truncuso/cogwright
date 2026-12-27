@@ -5,12 +5,9 @@ A WP passes hardened -> ready under room only when the feature's alignment.md is
 approved (newest alignment.approved sha256 equals the file's), its room.covers
 holds hardened->ready, and the WP is outside the exclusions: on register
 production (absent or any value other than spike reads as production) a
-severity other than LOW or MEDIUM; task_type migration; a human_required whose
-whole value or leading token (split on ':' or whitespace) is a come-back id,
-case-insensitively, (or any human_required when the come-back ids cannot be
-read: fail closed). A human_required that names no come-back is ignored
-here. A non-string task_type, severity, register or human_required is
-unreadable input and refuses.
+severity other than LOW or MEDIUM; task_type migration; any set human_required
+(human_required_set in goalforge_validate_alignment.py). A non-string task_type, severity or register is
+unreadable input and refuses, and so is a top-level key that occurs twice.
 
 room_refusal() is pure: it returns the refusal text, prefixed 'room refused: ',
 or None. The CLI prints room_ref (alignment.md@<sha12>) on a pass (exit 0) and
@@ -39,18 +36,21 @@ def _frontmatter(path: Path) -> dict:
     if not lines or lines[0].strip() != '---':
         raise ValueError(f'no frontmatter in {path}')
     end = next(i for i in range(1, len(lines)) if lines[i].strip() == '---')
-    fm = yaml.safe_load('\n'.join(lines[1:end])) or {}
+    text = '\n'.join(lines[1:end])
+    fm = yaml.safe_load(text) or {}
     if not isinstance(fm, dict):
         raise ValueError(f'frontmatter of {path} is not a mapping')
+    # safe_load keeps the last value of a doubled key without a word.
+    seen = set()
+    for key, _ in yaml.compose(text, Loader=yaml.SafeLoader).value if fm else ():
+        if key.value in seen:
+            raise ValueError(f'top-level key {key.value} occurs twice in {path}')
+        seen.add(key.value)
     return fm
 
 
-def _unset(value) -> bool:
-    return value is None or value == '' or value is False or value == 'null'
-
-
 def room_refusal(wp_fm: dict, align_bytes: bytes | None, align_fm: dict | None,
-                 approved_sha: str | None, come_back: set[str]) -> str | None:
+                 approved_sha: str | None) -> str | None:
     if align_bytes is None or approved_sha is None:
         return PREFIX + 'no approved alignment'
     if hashlib.sha256(align_bytes).hexdigest() != approved_sha:
@@ -69,16 +69,8 @@ def room_refusal(wp_fm: dict, align_bytes: bytes | None, align_fm: dict | None,
                          ' needs LOW or MEDIUM')
     if str(wp_fm.get('task_type', '')).strip().lower() == 'migration':
         return PREFIX + 'task_type: migration is never moved by room'
-    hr = wp_fm.get('human_required')
-    if not _unset(hr):
-        if not come_back:
-            return PREFIX + 'human_required: come-back ids unreadable (references/trace-events.md); fail closed'
-        values = hr if isinstance(hr, list) else [hr]
-        if not values or not all(isinstance(v, str) for v in values):
-            return PREFIX + 'unreadable input: human_required is not a string or a list of strings'
-        held = [i for i in (gva.come_back_named(v, come_back) for v in values) if i]
-        if held:
-            return PREFIX + f'human_required: {held[0]} is a come-back and holds under room'
+    if gva.human_required_set(wp_fm.get('human_required')):
+        return PREFIX + 'human_required is set; the WP needs the per-WP approval'
     return None
 
 
@@ -93,7 +85,7 @@ def main(argv: list[str]) -> int:
         align_bytes = align.read_bytes() if align.is_file() else None
         align_fm = _frontmatter(align) if align_bytes is not None else None
         approved = gva.newest_approved_sha(feature_dir)
-        verdict = room_refusal(wp_fm, align_bytes, align_fm, approved, gva.come_back_ids())
+        verdict = room_refusal(wp_fm, align_bytes, align_fm, approved)
     except (OSError, ValueError, StopIteration, yaml.YAMLError) as exc:
         print(PREFIX + f'unreadable input: {exc}', file=sys.stderr)
         return 2

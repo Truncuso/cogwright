@@ -3,7 +3,7 @@ name: decompose
 description: "goalforge-internal — use entry commands; do not auto-trigger Decompose an approved feature spec into work packages. Reads plans/<feature>/spec.md and emits one wp-NN-<slug>/ folder per work package, each containing overview.md ONLY (status: spec) in the C1 eight-section shape with C2 frontmatter, a checklist of `- [ ] Tn <outcome> {files: a, b} [b1,b2]` lines, and a per-WP contract_slice. No per-item files, no todo.md. Also owns --add-wp: append ONE new WP to an existing feature without a re-decomposition. Trigger: the user asks to decompose, break down, or plan the work packages for a feature with an approved spec.md, or to add a single WP mid-flight."
 metadata:
   skill-kind: preference
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 # goalforge-decompose
@@ -37,9 +37,15 @@ Per WP: `name: wp-NN-<slug>`, `severity`, `task_type`, `register`,
 `depends_on` (backward-pointing slugs only), `parallel`,
 `owned_files` (the file boundary), `contract_slice` (the `### C…` ids of the
 Interface Contract this WP depends on — schema.md §Contract-slice hash),
-`human_required: null` or a reason string (C7), `schema_version: 6`,
+`human_required` (C7, see below), `schema_version: 6`,
 `plan: <feature>`, `goal_approved_version: null`.
 Copy `register:` from the spec; write `spike` only when the spec declares it.
+
+Write `human_required: null`, or `human_required: "<come-back id>: <reason>"`
+when the human must decide or do something for this WP. It is set once, and any
+value holds the gate. Do not set it for production with severity HIGH or for a
+migration: those hold without it. The ids are in
+`${CLAUDE_PLUGIN_ROOT}/references/come-backs.md`.
 
 `goal.outcome`/`goal.verification` are always WP-authored, never inherited: one
 measurable outcome sentence, one `strategy`, one command-only

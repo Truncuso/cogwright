@@ -16,8 +16,18 @@
 # Verify fails: every other gate A, B or C fail. Stuck when one gate has two;
 #   neither a pass nor a switch clears them.
 #
-# Usage: goalforge-stuck.sh <wp-dir>     (feature dir = parent of <wp-dir>;
+# Usage: goalforge-stuck.sh [--open] <wp-dir>   (feature dir = parent of <wp-dir>;
 #        <wp-dir>/overview.md must exist; rows are matched on wp = its directory name)
+#
+# --open asks whether a stuck come-back of this WP waits for an answer: a
+# come_back.raised kind stuck newer than START, whoever raised it. It writes nothing.
+#   Exit 0: none, also without a trace log or a gate row.
+#   Exit 3: one is open; prints the report_ref of the newest.
+#   Exit 2: usage, or the log cannot be read. A corrupt line is named on stderr:
+#           it could hide a stuck. A torn last line is skipped, as goalforge-trace-read
+#           does; the plain call skips corrupt lines too.
+#
+# Without --open:
 # Callers serialise runs per WP: the raised check and the emit are not atomic.
 #
 # Exit 0: not stuck; nothing written.
@@ -42,7 +52,9 @@ EMIT="$SD/goalforge-trace-emit"
 READ="$SD/goalforge-trace-read"
 TEMPLATE="$SD/../references/templates/realign-report.md"
 
-[[ $# -eq 1 && -d "${1:-}" ]] || { echo "usage: goalforge-stuck.sh <wp-dir>" >&2; exit 2; }
+OPEN=0
+[[ "${1:-}" != --open ]] || { OPEN=1; shift; }
+[[ $# -eq 1 && -d "${1:-}" ]] || { echo "usage: goalforge-stuck.sh [--open] <wp-dir>" >&2; exit 2; }
 [[ -f "$1/overview.md" ]] || { echo "goalforge-stuck: not a WP dir (no overview.md): $1" >&2; exit 2; }
 
 WP_DIR="$(cd "$1" && pwd)"
@@ -55,9 +67,12 @@ no_rows() {
     echo "goalforge-stuck: $1 for WP '$WP' ($LOG); the wp field of a gate.result row is the WP directory name" >&2
     exit 2
 }
+[[ "$OPEN" -eq 0 || -e "$LOG" ]] || exit 0
 [[ -f "$LOG" ]] || no_rows "no trace log"
 
-ROWS="$("$READ" --best-effort "$LOG")" || { echo "goalforge-stuck: cannot read $LOG" >&2; exit 2; }
+READ_ARGS=(--best-effort)
+[[ "$OPEN" -eq 0 ]] || READ_ARGS=()
+ROWS="$("$READ" "${READ_ARGS[@]}" "$LOG")" || { echo "goalforge-stuck: cannot read $LOG" >&2; exit 2; }
 
 # One jq pass: the WP's rows sorted by seq, reduced to the verdict inputs.
 # shellcheck disable=SC2016  # $names below are jq variables
@@ -94,6 +109,7 @@ STATE="$(printf '%s\n' "$ROWS" | jq -s --arg wp "$WP" '
     | ($stuck | map(.fails[]) | sort_by(.seq)) as $fails
     | ($fails | last | .seq // null) as $trigger
     | {
+        open: ($live | map(select(is_raised)) | last),
         gate_rows: ($r | map(select(.type == "gate.result" and (.gate | IN("A", "B", "C")))) | length),
         causes: ($stuck | map(.cause) | join(",")),
         text: ($stuck | map(.text) | join("; ")),
@@ -106,6 +122,12 @@ STATE="$(printf '%s\n' "$ROWS" | jq -s --arg wp "$WP" '
         tokens: ($r | map(select(.type == "dispatch.completed") | .tokens)
                     | if length == 0 then null else add end)
       }')" || { echo "goalforge-stuck: cannot parse trace rows" >&2; exit 2; }
+
+if [[ "$OPEN" -eq 1 ]]; then
+    [[ "$(jq -r '.open != null' <<<"$STATE")" == true ]] || exit 0
+    jq -r '.open.report_ref // empty' <<<"$STATE"
+    exit 3
+fi
 
 [[ "$(jq -r '.gate_rows' <<<"$STATE")" -gt 0 ]] || no_rows "no gate A, B or C row"
 

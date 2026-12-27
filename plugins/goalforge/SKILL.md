@@ -36,7 +36,7 @@ and a checklist; there are no task files.
 | `goalforge-spec` | design pass → `spec.md` with goal + behaviors, draft → spec → ready (ratified); respec | `spec/` |
 | `goalforge-decompose` | spec → WP overviews with checklists; `--add-wp` mode | `decompose/` |
 | `goalforge-harden` | WP spec → hardened → ready (gates G1-G4, 2-round stop) | `harden/` |
-| `goalforge-execute` | ready → executing → implemented (one owner, one commit) | `execute/` |
+| `goalforge-execute` | ready → executing → implemented (built in the session or by one owner, one commit) | `execute/` |
 | `goalforge-verify` | implemented → verified (gates A/B/C) | `verify/` |
 | `goalforge-redecompose` | reconcile a re-decomposition on a learning event | `redecompose/` |
 | `goalforge-archive` | completed → archived (supersede edges) | `archive/` |

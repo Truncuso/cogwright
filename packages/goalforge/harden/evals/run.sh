@@ -119,7 +119,8 @@ rule "the doors are tried in order" "Three doors. Try them in this order and tak
 rule "door 1: room, when an approved alignment covers the WP" "1. **\`--mode room\`**, when the feature has an approved \`alignment.md\`: the script checks that it covers the WP." "--mode room" "--mode auto"
 rule "door 2: auto, by the state-machine predicate" "2. **\`--mode auto\`**, without such an alignment or after room refused: the script checks the auto-advance predicate in references/state-machine.md §Policy." "after room refused" "before room is tried"
 rule "door 3: the human, for everything else" "3. **\`--mode human\`**, for everything else." "for everything else" "for every WP"
-rule "human_required vetoes auto always, room only with a come-back id" "\`human_required\` is a **veto** over \`--mode auto\` always, and over \`--mode room\` only when it names a come-back id." "only when it names a come-back id" "always"
+rule "any set human_required vetoes room and auto" "\`human_required\` is a **veto** over \`--mode room\` and \`--mode auto\`: any set value holds, with or without a come-back id." "any set value holds, with or without a come-back id" "only a come-back id holds"
+rule "the approval of door 3 is committed first" "Commit the approval before any other edit of the WP (references/respec.md §Re-entry)." "before any other edit" "together with the next edit"
 check_absent "human_required is not above every signal" "signal overrides it"
 
 # Gotchas

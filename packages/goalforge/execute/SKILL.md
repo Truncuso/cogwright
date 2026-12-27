@@ -3,7 +3,7 @@ name: execute
 description: "Run ONE work package from `status: ready` to `implemented`: build the WP checklist in the session or through one dispatched owner, run the deterministic verification, land exactly one conventional commit. Never writes `verified` — that edge belongs to goalforge-verify. TRIGGER: /implement <wp-path>, or when the chain reaches the execute step."
 metadata:
   skill-kind: preference
-  version: 3.2.0
+  version: 3.3.0
 hooks:
   Stop:
     - hooks:
@@ -19,12 +19,13 @@ Reads a WP `overview.md` at `status: ready` and drives `ready → executing →
 implemented` = every `## Checklist` item done, `goal.verification.command` green,
 one commit landed — not quality-signed-off: `verified` is written only by
 `goalforge-verify`. `${CLAUDE_PLUGIN_ROOT}` is the package root; frontmatter, the status enum, and `<PLANS_ROOT>` live in `references/schema.md`.
-Decide alone, record the decision, continue. The only exceptions are the seven come-backs in
-`${CLAUDE_PLUGIN_ROOT}/references/come-backs.md` (ids, stop mapping, procedure).
+Decide alone, record the decision, continue. The only exceptions are the seven come-backs in `${CLAUDE_PLUGIN_ROOT}/references/come-backs.md` (ids, stop mapping, procedure).
 
 ## 1 — Entry
 
-1. Read `<wp>/overview.md`. Already `executing` ⇒ re-entry: skip the transition
+1. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stuck.sh" --open <wp>` and start only on exit 0.
+   Exit 3: a `stuck` is open; do not start before an answer other than `stop` is recorded (come-back: `stuck`; its row exists already).
+   Read `<wp>/overview.md`. Already `executing` ⇒ re-entry: skip the transition
    (ticked boxes, the git log and the open findings in `<wp>/findings.md` are the resume state), continue at step 3.
 2. Otherwise assert `status: ready` and advance; never hand-edit `status:`:
    ```bash
@@ -45,11 +46,10 @@ Decide alone, record the decision, continue. The only exceptions are the seven c
 
 ## 3 — Build it here, or delegate
 
-Build the WP in this session from the goal, the reasons and the behaviors, or dispatch
-**one owner** when that pays: a cheaper model can do the work from a checklist, or the work
-would fill this session's context. Split it into batches only when `owned_files:` holds
-more than 8 entries, or when checklist items have pairwise disjoint `{files:}` sets AND
-the WP is `parallel: true`. Batches return their work as DATA and **never commit**: the one WP commit is yours (step 6).
+Build the WP in this session from the goal, the reasons and the behaviors, or dispatch **one owner** when that pays: a
+cheaper model can do the work from a checklist, or the work would fill this session's context. Split it into batches only
+when `owned_files:` holds more than 8 entries, or when checklist items have pairwise disjoint `{files:}` sets AND the WP
+is `parallel: true`. Batches return their work as DATA and **never commit**: the one WP commit is yours (step 6).
 
 For a dispatch, resolve the worker from `references/dispatch.yaml`. The brief states model AND effort explicitly, never the agent default; blast radius or `severity: HIGH` raises the tier (detail: `references/dispatch-resolution.md`):
 ```bash
@@ -102,7 +102,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stage-report.sh" execute <wp-id> -
 
 At a come-back leave `status: executing`, append the reason to `<wp>/findings.md`, emit `finding.recorded`
 (`wp` required) and follow the procedure in `come-backs.md`, also under `SDD_AUTONOMY=unattended`.
-Record the human's answer to a `stuck` as an `approach-switch` before you go on.
+Record the human's answer to a `stuck` as step 5 of that procedure says, and go on only when `goalforge-stuck.sh --open` exits 0.
 
 ## 6 — The one commit
 

@@ -211,8 +211,12 @@ When G3 is due, ask `goalforge-harden-stop.sh <wp-dir> --check` before the plain
 ```bash
 row="$(jq -Rr 'select(fromjson? | .wp == "<wp-id>" and .from == "hardened" and .to == "ready" and .mode == "human")' "<PLANS_ROOT>/<feature>/<ledger>" | tail -n 1)"
 baseline="$(git -C "<PLANS_ROOT>" log --reverse --format=%H -S "$row" -- "<feature>/<ledger>" | head -n 1)"
-git -C "<PLANS_ROOT>" show "$baseline:./<feature>/<wp-id>/overview.md" | grep '^status:' | head -n 1   # must be ready or executing
-git -C "<PLANS_ROOT>" diff "$baseline" -- "<feature>/<wp-id>/overview.md"
+if [ -z "$baseline" ]; then
+  echo "no baseline: the change is not ruling-only" >&2
+else
+  git -C "<PLANS_ROOT>" show "$baseline:./<feature>/<wp-id>/overview.md" | grep '^status:' | head -n 1   # must be ready or executing
+  git -C "<PLANS_ROOT>" diff "$baseline" -- "<feature>/<wp-id>/overview.md"
+fi
 ```
 
 **The change is ruling-only** when every change in that diff to the `goal` block, `owned_files`, `depends_on`, `contract_slice`, `severity`, `register` or `task_type` carries out a ruling that is recorded with `answered_by: human` and a quoted reply. Changes to status, dates, the goal hash, ticks, the checklist, notes and the changelog do not count.

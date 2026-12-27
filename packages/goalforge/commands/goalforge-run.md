@@ -33,6 +33,8 @@ skill" — do not retry that call. This command is its only entry.
    checks for a feature directory only, so a WP slug now exits 3.
 4. Otherwise run the chain from the step matching the target's current
    `status:`, honouring each step's `precondition:` and `human_gated:` flag.
+   The gate of harden needs your approval only where neither room nor the
+   auto-advance predicate covers the WP.
 
 ## Rules
 

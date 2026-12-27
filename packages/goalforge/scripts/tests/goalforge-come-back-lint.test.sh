@@ -49,6 +49,19 @@ PLAN="$PKG/commands/plan.md"
 REVIEWER="$PKG/agents/reviewer.md"
 LENS="$PKG/references/lens-ownership.md"
 STOPSH="$PKG/scripts/goalforge-harden-stop.sh"
+DECOMPOSE="$PKG/decompose/SKILL.md"
+SPECSK="$PKG/spec/SKILL.md"
+WPTPL="$PKG/references/templates/wp-overview.md"
+ALTPL="$PKG/references/templates/alignment.md"
+REALIGN="$PKG/references/templates/realign-report.md"
+SCHEMA="$PKG/references/schema.md"
+SM="$PKG/references/state-machine.md"
+README="$PKG/README.md"
+PKGSKILL="$PKG/SKILL.md"
+HEVALS="$PKG/harden/evals/evals.json"
+VEVALS="$PKG/verify/evals/evals.json"
+ROOMPY="$PKG/scripts/goalforge_room.py"
+ALIGNPY="$PKG/scripts/goalforge_validate_alignment.py"
 
 CITE_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$VCMD" "$RCMD" "$HARDEN" "$HRULES" "$RESPONDENT" "$PLAN")
 STOP_FILES=("$POLICY" "$RUN" "$EXEC" "$VERIFY" "$BRIEF" "$IMPL" "$VCMD" "$RCMD"
@@ -267,7 +280,9 @@ while IFS='|' read -r file needle id; do
 done <<'IDS'
 run/SKILL.md|blocking dependency|stuck
 run/SKILL.md|the script refuses|stuck
+run/SKILL.md|or WPs behind them|stuck
 run/SKILL.md|A push, a pull request|boundary
+execute/SKILL.md|before an answer other than|stuck
 execute/SKILL.md|SDD_WP_TOKEN_CEILING|boundary
 execute/SKILL.md|A file outside|goal-change
 execute/SKILL.md|A new library or tool|new-dependency
@@ -275,6 +290,7 @@ execute/SKILL.md|strategy: human|done
 execute/SKILL.md|exit 1 floor breach|stuck
 execute/references/brief.md|the list is exhausted|stuck
 verify/SKILL.md|SDD_WP_TOKEN_CEILING|boundary
+verify/SKILL.md|before an answer other than|stuck
 verify/SKILL.md|Stuck rule exit 3|stuck
 verify/SKILL.md|Budget exit 4|stuck
 verify/SKILL.md|let the human judge|done
@@ -326,7 +342,6 @@ clause "$EXEC" "no row for a test-first red run or a worker's inner run" "A test
 clause "$EXEC" "the stuck rule runs after every fail row" 'scripts/goalforge-stuck.sh" <wp> # after every fail row'
 clause "$EXEC" "an approach switch goes through goalforge-decision.sh" 'record an `approach-switch` with `goalforge-decision.sh`'
 clause "$EXEC" "choices and assumptions are recorded" 'record a `choice` or an `assumption` the same way'
-clause "$EXEC" "the answer to a stuck is an approach-switch row" "Record the human's answer to a \`stuck\` as an \`approach-switch\`"
 clause "$EXEC" "no gate at entry" 'There is no human gate here'
 clause "$EXEC" "the session may build the WP itself" 'Build the WP in this session'
 clause "$EXEC" "one owner is dispatched when that pays" '**one owner** when that pays'
@@ -357,7 +372,12 @@ clause "$VERIFY" "fix rounds review the delta against the register" 'reviews onl
 clause "$VERIFY" "a finding closes with a quoted line" 'closes a finding with a quoted line'
 clause "$VERIFY" "gate B is one full review" 'ONE full review pass on the cumulative diff, in a **fresh context**'
 clause "$VERIFY" "integration review, attended or not" 'attended or not'
-clause "$VERIFY" "the done report only when clean" '**Clean:** set the feature `status: completed`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`'
+flip "$VERIFY" 'the done report comes before completed' \
+    '**Clean:** first run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when it exits 0, set the feature `status: completed`,' \
+    'first run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when it exits 0, set the feature `status: completed`,' 'set the feature `status: completed`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`,'
+flip "$VERIFY" 'a failed done report leaves the feature active' \
+    'Any other exit follows the exit 2 rule above, and the feature stays `active`.' \
+    'stays `active`' 'is `completed`'
 gone "$VERIFY" 'attempts >= 2'
 clause "$VERIFY" "a blocking integration finding keeps the feature active" 'the feature stays `active`'
 clause "$VERIFY" "exit codes of the gate budget" '# 0 run, 4 disabled, 2 error'
@@ -449,8 +469,11 @@ flip "$VCMD" 'trigger and limits of the second opinion' \
     'Gate C takes a second opinion from another provider when the WP is production with severity HIGH or CRITICAL, or the goal judge'"'"'s verdict is borderline or flipped; never unattended, and never from a provider that the rules of the repository or your own rules exclude.' \
     'when the WP is production with severity HIGH or CRITICAL, or the goal judge'"'"'s verdict is borderline or flipped' 'for every WP'
 flip "$RUN" 'a WP is runnable only after its dependencies' \
-    'It is runnable when it is not complete and every WP in its `depends_on` is complete.' \
-    'and every WP in its `depends_on` is complete' 'whatever its `depends_on` says'
+    'It is runnable when it is not complete, every WP in its `depends_on` is complete and it has no open `stuck` (`goalforge-stuck.sh --open <wp-dir>` exits 0).' \
+    'every WP in its `depends_on` is complete' 'whatever its `depends_on` says'
+flip "$RUN" 'a WP with an open stuck is not runnable' \
+    'It is runnable when it is not complete, every WP in its `depends_on` is complete and it has no open `stuck` (`goalforge-stuck.sh --open <wp-dir>` exits 0).' \
+    'it has no open `stuck`' 'it may have an open `stuck`'
 flip "$RUN" 'which WPs are complete' \
     'A WP is complete when it is `verified`, `abandoned` or `archived`.' \
     ', `abandoned` or `archived`' ''
@@ -505,7 +528,9 @@ flip "$HARDEN" 'a vague question is decided and recorded' \
 flip "$HARDEN" 'goal facets are never agent-answered' \
     '**The goal facets `goal.outcome` and `goal.verification` are never agent-answered** (come-back: `goal-change`).' \
     'never agent-answered' 'agent-answered when evidence settles them'
-clause "$HARDEN" "the description decides vague questions" 'decides a vague question as a recorded assumption, stamped answered_by: agent; goal facets are never agent-answered'
+flip "$HARDEN" 'the description decides vague questions' \
+    'An agent answers what evidence can settle and decides a vague question as a recorded assumption, stamped answered_by: agent; goal facets are never agent-answered.' \
+    'decides a vague question as a recorded assumption' 'parks a vague question'
 gone "$HARDEN" 'foggy'
 flip "$HRULES" 'a facet question is not deferred or narrowed' \
     'may not defer or narrow an open question whose answer changes a goal facet' \
@@ -596,18 +621,30 @@ flip "$HARDEN" 'the human takes everything else' \
 flip "$HARDEN" 'a refused door is no error' \
     'Exit 2 of door 1 or 2 is a refusal, not an error: try the next door.' \
     'try the next door' 'repair it and call it again'
-flip "$HARDEN" 'human_required over auto and room' \
-    '`human_required` is a **veto** over `--mode auto` always, and over `--mode room` only when it names a come-back id.' \
-    'only when it names a come-back id' 'always'
+flip "$HARDEN" 'human_required over room and auto' \
+    '`human_required` is a **veto** over `--mode room` and `--mode auto`: any set value holds, with or without a come-back id.' \
+    'any set value holds, with or without a come-back id' 'only a come-back id holds'
 flip "$HARDEN" 'human_required is never cleared' \
     'An agent may set it, never clear it;' \
     'never clear it' 'and clear it'
 flip "$HARDEN" 'an irreversible action sets boundary' \
-    'set it to `boundary` when the WP holds an irreversible action.' \
-    'set it to `boundary` when' 'leave it unset even when'
+    'set it to `boundary: <reason>` when the WP holds an irreversible action.' \
+    'set it to `boundary: <reason>` when' 'leave it unset even when'
 flip "$HARDEN" 'an open come-back closes every door' \
-    'An open come-back needs the human'"'"'s answer before any door.' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
     'before any door' 'before door 3 only'
+flip "$HARDEN" 'stop opens no door' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
+    ' other than `stop`' ''
+flip "$HARDEN" 'an open stuck closes room and auto' \
+    'An open come-back needs an answer of the human other than `stop` before any door; doors 1 and 2 refuse while a `stuck` is open.' \
+    'doors 1 and 2 refuse' 'doors 1 and 2 pass'
+flip "$HARDEN" 'door 3 renders its report' \
+    'Door 3: RENDER that gate with the report call above' \
+    'RENDER that gate with' 'ask in chat without'
+flip "$HARDEN" 'the approval is committed first' \
+    'Commit the approval before any other edit of the WP (references/respec.md §Re-entry).' \
+    'before any other edit' 'together with the next edit'
 flip "$HARDEN" 'the human door needs an explicit yes' \
     'and advance only on an explicit yes.' \
     'only on an explicit yes' 'when no objection comes'
@@ -737,6 +774,283 @@ red "a /plan description that adds an approval of every WP" "$PLAN" "$T/plan-des
 gone "$PLAN" 'WAIT for user confirmation'
 gone "$PLAN" 'WAIT for explicit user confirmation'
 
+echo "[ human_required: one rule for writers and readers ]"
+flip "$DECOMPOSE" 'the form and when to set it' \
+    'Write `human_required: null`, or `human_required: "<come-back id>: <reason>"` when the human must decide or do something for this WP.' \
+    'when the human must decide or do something for this WP' 'for every WP with a risk'
+flip "$DECOMPOSE" 'any value holds' \
+    'It is set once, and any value holds the gate.' \
+    'any value holds the gate' 'only an id holds the gate'
+flip "$DECOMPOSE" 'what holds without it' \
+    'Do not set it for production with severity HIGH or for a migration: those hold without it.' \
+    'Do not set it' 'Set it'
+flip "$WPTPL" 'the form and when to set it' \
+    '# human_required is null, or "<come-back id>: <reason>" when the human must decide or do # something for this WP.' \
+    '"<come-back id>: <reason>"' '"<reason>"'
+flip "$WPTPL" 'any value holds' \
+    'Set once; any value holds the gate.' \
+    'any value holds' 'only an id holds'
+flip "$WPTPL" 'what holds without it' \
+    'Not for production with severity # HIGH or for a migration: those hold without it.' \
+    'Not for' 'Also for'
+flip "$SCHEMA" 'the form in the field list' \
+    '# null, or "<come-back id>: <reason>" when the human # must decide or do something for this WP.' \
+    '"<come-back id>: <reason>"' '"<reason>"'
+flip "$SCHEMA" 'the form and when to set it' \
+    'It is `null`, or `"<come-back id>: <reason>"` when the human must decide or do something for this WP.' \
+    'when the human must decide or do something for this WP' 'for every WP with a risk'
+flip "$SCHEMA" 'what holds without it' \
+    'Do not set it for production with severity HIGH or for a migration: those hold without it.' \
+    'Do not set it' 'Set it'
+flip "$SCHEMA" 'the field is set once' \
+    'It is set once: an agent may set it, never change or clear it.' \
+    'never change or clear it' 'and clear it'
+flip "$SCHEMA" 'any set value holds' \
+    'Any set value holds `hardened -> ready` under `--mode room` and `--mode auto`, also one without an id' \
+    'also one without an id' 'but not one without an id'
+flip "$SM" 'any set value holds' \
+    'Any set `human_required:` holds the gate under `--mode room` and `--mode auto`; only `--mode human` moves that WP (C7).' \
+    'under `--mode room` and `--mode auto`' 'under `--mode auto`'
+flip "$SM" 'what unset means' \
+    'Unset is absent, empty or `null`. Every other value is set: any text, `false`, a number, a list or a mapping.' \
+    'any text, `false`,' 'any text but `false`,'
+flip "$SM" 'a condition of room' \
+    '`task_type ≠ migration`; and `human_required:` is unset.' \
+    'is unset' 'names no come-back id'
+flip "$SM" 'unreadable frontmatter fails the predicate' \
+    'Frontmatter that is no YAML fails the `human_required` clause.' \
+    'fails' 'passes'
+flip "$CB" 'the form' \
+    'A `human_required` starts with one of them, in the form `<come-back id>: <reason>`.' \
+    'in the form `<come-back id>: <reason>`' 'or with any text'
+flip "$CB" 'any set value holds' \
+    'Any set value of it holds `hardened -> ready` under room and auto, also one without an id' \
+    'also one without an id' 'but not one without an id'
+flip "$POLICY" 'any set value holds' \
+    'Any set `human_required` holds under room and auto alike.' \
+    'under room and auto alike' 'under auto only'
+gone "$DECOMPOSE" 'or a reason string'
+gone "$WPTPL" 'naming why a human'
+gone "$SCHEMA" 'naming why a human'
+gone "$SCHEMA" 'ignored under room'
+gone "$SCHEMA" 'does not hold under room'
+gone "$SCHEMA" 'come-back id holds the gate'
+gone "$SM" 'any other value does not'
+gone "$SM" 'names no come-back id'
+gone "$CB" 'that holds under room'
+gone "$HARDEN" 'only when it names a come-back id'
+gone "$HEVALS" 'only when it names a come-back id'
+gone "$ROOMPY" 'is ignored'
+gone "$ALIGNPY" 'ignored under room'
+
+echo "[ an open stuck ]"
+flip "$CB" 'only the answer of a human is recorded' \
+    'Only a human'"'"'s answer may be recorded this way.' \
+    'Only a human' 'Also an agent'
+flip "$CB" 'room and auto refuse while a stuck is open' \
+    'While a `stuck` is open, `goalforge-transition.sh` refuses the move from `hardened` or `spec` to `ready` with `--mode room` and with `--mode auto`.' \
+    'refuses' 'takes'
+flip "$CB" 'the human door is the answer' \
+    'It takes the move with `--mode human`, because that is the human'"'"'s answer, and the move closes the `stuck`.' \
+    'closes the `stuck`' 'leaves the `stuck` open'
+flip "$CB" 'a stop for the feature ends its run' \
+    '**A `stuck` of the feature (`wp` is `null`), answered with `stop`:** the run ends for the feature. The integration review does not start again before another answer of the human.' \
+    'does not start again before another answer of the human' 'starts again in the next run'
+flip "$CB" 'when a stuck of the feature is open' \
+    'Such a `stuck` is open while the newest `come_back.raised` row with kind `stuck` and `wp` `null` has no later `approach-switch` row with `wp` `null`.' \
+    'has no later' 'has a later'
+flip "$RUN" 'a stop for the feature ends its run' \
+    'the run ends for the feature, and the integration review does not start again before an answer of the human other than `stop` (come-back: `stuck`).' \
+    'does not start again before' 'starts again without'
+flip "$SM" 'room and auto refuse while a stuck is open' \
+    'While a `stuck` come-back of the WP is open (`goalforge-stuck.sh --open` exits 3), `hardened→ready` and `spec→ready` are refused under `--mode room` and `--mode auto` with exit 2 and the clause `open stuck`.' \
+    'under `--mode room` and `--mode auto`' 'under `--mode auto`'
+flip "$SM" 'an unreadable trace refuses' \
+    'A trace log that cannot be read refuses too; without a trace log no `stuck` is open.' \
+    'refuses too' 'passes'
+flip "$SM" 'the human moves a WP with an open stuck' \
+    '`--mode human` moves the WP, and `--override` does not lift the refusal.' \
+    'does not lift' 'lifts'
+clause "$HEVALS" 'any set human_required closes room and auto' 'any set human_required vetoes room and auto'
+clause "$HEVALS" 'an open stuck closes room and auto' 'room and auto refuse while a stuck is open; only an answer other than stop opens a door'
+clause "$VEVALS" 'completed only after the done report' 'sets completed only after that script exits 0'
+clause "$VEVALS" 'a fix round after the answer' 'after an answer other than stop to exit 3 of the stuck rule, the WP goes back to executing before any gate runs'
+flip "$CB" 'stop leaves the stuck open' \
+    '**The answer is `stop`:** use kind `scope`. The `stuck` stays open and no attempt runs on the WP.' \
+    'stays open' 'is closed'
+flip "$CB" 'stop is kind scope' \
+    '**The answer is `stop`:** use kind `scope`. The `stuck` stays open and no attempt runs on the WP.' \
+    'kind `scope`' 'kind `approach-switch`'
+flip "$CB" 'any other answer closes it' \
+    '**Any other answer:** use kind `approach-switch`. That row closes the `stuck` and starts a new count.' \
+    'closes the `stuck`' 'leaves the `stuck` open'
+flip "$CB" 'only the human reopens or gives up' \
+    'Only a later answer of the human closes a `stuck` that was answered with `stop`. Only the human may give the WP up for good (`abandoned`).' \
+    'Only the human may' 'The agent may'
+flip "$CB" 'a later answer closes a stop' \
+    'Only a later answer of the human closes a `stuck` that was answered with `stop`. Only the human may give the WP up for good (`abandoned`).' \
+    'Only a later answer of the human closes' 'A later run closes'
+flip "$CB" '--open is the check' \
+    '`goalforge-stuck.sh --open <wp-dir>` says whether a `stuck` is open: exit 0 no, exit 3 yes (it prints the path of the report), exit 2 error.' \
+    'exit 0 no, exit 3 yes' 'exit 0 yes, exit 3 no'
+flip "$CB" 'a WP with an open stuck is not runnable' \
+    'A WP with an open `stuck` is not runnable: run skips it, and execute and verify do not start on it.' \
+    'is not runnable' 'is runnable'
+flip "$RUN" 'an open stuck is skipped' \
+    '**Open `stuck`:** skip the WP and go on with the next runnable one.' \
+    'skip the WP' 'start the WP'
+flip "$RUN" 'only open stucks are left' \
+    'When only WPs with an open `stuck`, or WPs behind them, are left, report them (come-back: `stuck`).' \
+    'report them' 'start them again'
+flip "$RUN" 'no second row' \
+    'Their `come_back.raised` rows exist already: emit no second one.' \
+    'emit no second one' 'emit them again'
+flip "$EXEC" '--open is asked first' \
+    'Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stuck.sh" --open <wp>` and start only on exit 0.' \
+    'only on exit 0' 'on any exit'
+flip "$EXEC" 'no start on an open stuck' \
+    'Exit 3: a `stuck` is open; do not start before an answer other than `stop` is recorded (come-back: `stuck`; its row exists already).' \
+    'do not start before an answer other than `stop` is recorded' 'start'
+flip "$EXEC" 'the answer follows step 5' \
+    'Record the human'"'"'s answer to a `stuck` as step 5 of that procedure says, and go on only when `goalforge-stuck.sh --open` exits 0.' \
+    'only when `goalforge-stuck.sh --open` exits 0' 'in any case'
+gone "$EXEC" 'to a `stuck` as an `approach-switch`'
+flip "$VERIFY" '--open is asked first' \
+    'First run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-stuck.sh" --open <wp>` and start only on exit 0.' \
+    'only on exit 0' 'on any exit'
+flip "$VERIFY" 'no start on an open stuck' \
+    'Exit 3: a `stuck` is open; do not start before an answer other than `stop` is recorded (come-back: `stuck`; its row exists already).' \
+    'do not start before an answer other than `stop` is recorded' 'start'
+flip "$VERIFY" 'a fix round before the next gate' \
+    'After an answer other than `stop`, record it, move the WP `implemented → executing` with a `--reason` and re-dispatch it to `goalforge-execute`; no gate runs before that fix round.' \
+    'no gate runs before that fix round' 'the gate runs again first'
+flip "$VERIFY" 'stop starts no fix round' \
+    'After an answer other than `stop`, record it, move the WP `implemented → executing` with a `--reason` and re-dispatch it to `goalforge-execute`; no gate runs before that fix round.' \
+    'After an answer other than `stop`' 'After any answer'
+flip "$VERIFY" 'another stuck follows the human' \
+    'A `stuck` that verify raised for another reason continues as the human says.' \
+    'continues as the human says' 'goes back to `executing` too'
+flip "$REALIGN" 'stop means wait' \
+    '- stop: leave the WP where it is; it waits for another answer, and no attempt runs until then.' \
+    'it waits for another answer, and no attempt runs until then' 'the next run tries again'
+# --open comes before the status move of execute and before the gates of verify
+check_open_first() { # <file> <literal that must come later>
+    local open late
+    open="$(grep -nF -- 'goalforge-stuck.sh" --open <wp>' "$1" | head -n 1 | cut -d: -f1)"
+    late="$(grep -nF -- "$2" "$1" | head -n 1 | cut -d: -f1)"
+    [[ -n "$open" && -n "$late" && "$open" -lt "$late" ]]
+}
+for pair in "$EXEC|--from ready --reason" "$VERIFY|goalforge-gate-budget.sh"; do
+    f="${pair%%|*}"
+    good "$(name_of "$f"): --open comes first" check_open_first "$f" "${pair#*|}"
+    awk 'index($0, "goalforge-stuck.sh\" --open <wp>") {held = held $0 "\n"; next} {print} END {printf "%s", held}' "$f" > "$T/open-late.md"
+    red "$(name_of "$f"): --open at the end" "$f" "$T/open-late.md" check_open_first "$T/open-late.md" "${pair#*|}"
+done
+
+echo "[ alignment after the approval, and what works today ]"
+flip "$POLICY" 'an edit closes room' \
+    'An edit of `alignment.md` after the approval closes room for the feature until the human approves the changed file.' \
+    'closes room for the feature until the human approves the changed file' 'keeps room open'
+flip "$POLICY" 'the new approval is attended' \
+    'Record that approval with `goalforge-alignment.sh approve <feature-dir> --reply "<verbatim reply>"`, in an attended run only.' \
+    'in an attended run only' 'in any run'
+flip "$POLICY" 'a wider room needs the quoted value' \
+    'When `room.covers` gains a value, the reply must quote that value.' \
+    'must quote' 'need not quote'
+flip "$SCHEMA" 'build is the only mode with rules' \
+    '`build` is the only work mode with rules today; a feature with another `work_mode` runs under the build rules.' \
+    'is the only work mode' 'is one of four work modes'
+flip "$SCHEMA" 'the agent compares the spend' \
+    'No script compares the spend with `budget`, so the agent does (come-back: `boundary`).' \
+    'No script compares the spend with `budget`, so the agent does' 'A script compares the spend with `budget`'
+flip "$SPECSK" 'build is the only mode with rules' \
+    '`build` is the only work mode with rules today; a feature with another `work_mode` runs under the build rules.' \
+    'is the only work mode' 'is one of four work modes'
+flip "$SPECSK" 'the agent compares the spend' \
+    'No script compares the spend with `budget`, so the agent does (come-back: `boundary`).' \
+    'No script compares the spend with `budget`, so the agent does' 'A script compares the spend with `budget`'
+flip "$ALTPL" 'build is the only mode with rules' \
+    '# build | solve | explore | taste; only build has rules today' \
+    'only build has rules today' 'each has its rules'
+flip "$ALTPL" 'the agent compares the spend' \
+    '# no script compares the spend with it; the agent does' \
+    'no script compares the spend with it; the agent does' 'a script compares the spend with it'
+
+echo "[ stages, doors and paths in the reference texts ]"
+flip "$SM" 'who checks human_required below schema 6' \
+    'At `schema_version >= 6` `goalforge-transition.sh` enforces this rule; below 6 the agent checks it (`harden/SKILL.md`).' \
+    'below 6 the agent checks it' 'below 6 nobody checks it'
+flip "$SCHEMA" 'who checks human_required below schema 6' \
+    'At `schema_version >= 6` `goalforge-transition.sh` enforces this rule; below 6 the agent checks it (`harden/SKILL.md`).' \
+    'below 6 the agent checks it' 'below 6 nobody checks it'
+flip "$SM" 'three ways through the gate' \
+    'passed, it finds the auto-advance predicate below true (`--mode auto`), or room below covers the WP (`--mode room`, `hardened→ready` only).' \
+    ', or room below covers the WP (`--mode room`, `hardened→ready` only)' ''
+flip "$SM" 'a re-promotion has the same doors' \
+    'reverse `hardened→ready` **re-promotion takes the same three doors as the first promotion**: room, the auto-advance predicate and the human.' \
+    'room, the auto-advance predicate and the human' 'the human'
+flip "$SCHEMA" 'a re-promotion has the same doors' \
+    're-promotion takes the same three doors as the first promotion: room, the auto-advance predicate and the human.' \
+    'room, the auto-advance predicate and the human' 'the human'
+flip "$EVENTS" 'the modes of a transition' \
+    '| `mode` | string (`human`\|`auto`\|`room`\|`evidence`) | Human-gated, autonomous, under the approved room (`room`, only `hardened→ready`), or evidence-gated' \
+    '\|`room`' ''
+flip "$SPECSK" 'the WP gate has other doors' \
+    '`hardened → ready` (the WP gate) is the other gated edge, and room or the auto-advance predicate may open it without the human' \
+    'may open it without the human' 'may not open it'
+gone "$SM" 'keeps its human gate unchanged'
+gone "$SCHEMA" 'its human gate unchanged'
+gone "$SCHEMA" 'set takes only the last one'
+gone "$SPECSK" 'one of the two human-gated edges'
+gone "$CB" 'after harden closes'
+flip "$SCHEMA" 'what hardened needs' \
+    '| `hardened` | Gates G1-G4 of harden passed | One `gate.result` row per gate; the reason of the G3 row starts with `skipped:` when no review was due; zero `open` items in `## Open Questions` |' \
+    'when no review was due' 'never'
+flip "$SCHEMA" 'what ready needs' \
+    '| `ready` | Approved for exec | A `-> ready` ledger row with mode `room`, `auto` or `human`; `depends_on` WPs are `ready`+ |' \
+    '`room`, `auto` or `human`' '`human`'
+flip "$SCHEMA" 'three doors' \
+    '`hardened → ready` (WP gate, in `goalforge-harden`) has three doors: room, the auto-advance predicate and the human (`state-machine.md` §Policy).' \
+    'three doors: room, the auto-advance predicate and the human' 'one door: the human'
+flip "$SCHEMA" 'an agent decides a vague question' \
+    'It decides a vague question that fits none of the seven come-backs and marks the bullet `[assumption]`. Only a question that fits one of the seven stays `open` and comes back under that id (`references/come-backs.md`).' \
+    'decides a vague question' 'parks a vague question'
+flip "$SCHEMA" 'only the seven stay open' \
+    'It decides a vague question that fits none of the seven come-backs and marks the bullet `[assumption]`. Only a question that fits one of the seven stays `open` and comes back under that id (`references/come-backs.md`).' \
+    'Only a question that fits one of the seven stays' 'Every unsure question stays'
+flip "$README" 'execute may build in the session' \
+    '| `goalforge-execute` | Build the WP in the session or through one dispatched owner; one commit, no per-task checkpoint; `ready`/`executing` → `implemented` |' \
+    'in the session or through one dispatched owner' 'through one dispatched owner'
+flip "$README" 'the WP statuses' \
+    '`spec → hardened → ready → executing → implemented → verified`' \
+    ' → implemented' ''
+flip "$README" 'three doors' \
+    '`hardened → ready` (WP gate) has three doors: room, the auto-advance predicate and the human.' \
+    'three doors: room, the auto-advance predicate and the human' 'one door: the human'
+flip "$PKGSKILL" 'execute may build in the session' \
+    '| `goalforge-execute` | ready → executing → implemented (built in the session or by one owner, one commit) | `execute/` |' \
+    'built in the session or by one owner' 'one owner'
+flip "$CHAIN" 'a review only when it is due' \
+    'one review pass only when it is due' \
+    ' only when it is due' ''
+flip "$CHAIN" 'three doors' \
+    'human_gated: true # hardened → ready, by the first of three doors that opens: room, auto, human' \
+    'by the first of three doors that opens: room, auto, human' 'by the human'
+flip "$RCMD" 'the gate of harden' \
+    'The gate of harden needs your approval only where neither room nor the auto-advance predicate covers the WP.' \
+    'only where neither room nor the auto-advance predicate covers the WP' 'for every WP'
+flip "$EVENTS" 'report_ref is relative to the plans root' \
+    '| `report_ref` | string | yes | Path to the report or handoff, relative to the plans root. |' \
+    'relative to the plans root' 'relative to the repository'
+gone "$SCHEMA" 'SDD_MAX_RETRIES'
+gone "$SCHEMA" 'Human approval recorded'
+gone "$SCHEMA" 'One harden review pass recorded'
+gone "$SCHEMA" 'is **parked**, not guessed'
+gone "$README" 'Dispatch one owner for the whole WP'
+gone "$README" 'ready → executing → verified'
+gone "$PKGSKILL" '(one owner, one commit)'
+gone "$EVENTS" 'Repo-relative path to the report'
+
 # ── one reviewer ────────────────────────────────────────────────────────────
 echo "[ one reviewer ]"
 check_no_panel() { ! grep -rniE '3x|panel' "$@"; }
@@ -855,6 +1169,21 @@ check_baseline_status() { # <respec.md> : an approval that shares its commit wit
 good "respec.md: the baseline commands show the status in the baseline commit" check_baseline_status "$RESPEC"
 sed '/must be ready or executing$/d' "$RESPEC" > "$T/baseline-status.md"
 red "no look at the status in the baseline commit" "$RESPEC" "$T/baseline-status.md" check_baseline_status "$T/baseline-status.md"
+# wp-04 has no human approval; the approval of wp-05 is not committed yet
+printf '{"ts":"2026-01-07T00:00:00Z","wp":"wp-05","from":"hardened","to":"ready","mode":"human"}\n' >> "$PLANS/feature-x/.sdd-transitions.jsonl"
+for w in wp-04 wp-05; do mkdir -p "$PLANS/feature-x/$w"; printf 'status: ready\n' > "$PLANS/feature-x/$w/overview.md"; done
+git -C "$PLANS" add feature-x/wp-04 feature-x/wp-05
+check_baseline_empty() { # <respec.md> : no baseline -> nothing on stdout, a line on stderr
+    local wp out
+    for wp in wp-04 wp-05; do
+        out="$(block_with "$1" 'baseline=' | fill "$wp" | bash 2>"$T/baseline.err")"
+        [[ -z "$out" ]] || { echo "$wp: printed: $out"; return 1; }
+        grep -qF 'no baseline' "$T/baseline.err" || { echo "$wp: stderr: $(cat "$T/baseline.err")"; return 1; }
+    done
+}
+good "respec.md: without a baseline the commands print no status and no diff, and say so" check_baseline_empty "$RESPEC"
+sed 's/^if \[ -z "\$baseline" \]; then$/if false; then/' "$RESPEC" > "$T/baseline-empty.md"
+red "baseline commands that go on without a baseline" "$RESPEC" "$T/baseline-empty.md" check_baseline_empty "$T/baseline-empty.md"
 check_skip_record() { # <respec.md> : one decision of kind choice and one G3 pass row
     local trace="$PLANS/feature-x/trace-events.jsonl"; rm -f "$trace"
     block_with "$1" 'goalforge-decision.sh' | fill | CLAUDE_PLUGIN_ROOT="$PKG" bash || return 1

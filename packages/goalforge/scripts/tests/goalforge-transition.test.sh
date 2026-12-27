@@ -237,7 +237,7 @@ b17_case() {  # $1 transition
 b18_case() {  # $1 transition
     local tr="$1" rc=0 st c
     for st in hardened spec; do
-        for c in a b c d e f g h i; do
+        for c in a b c d e f g h i j k l m n; do
             FD="$(gfeat '' active)"
             case "$c" in
                 a|i) TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required: null' 'task_type: code')" ;;
@@ -248,14 +248,19 @@ b18_case() {  # $1 transition
                 f)   TD="$(gwp "$FD" "$st" 6 'severity: low')" ;;
                 g)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required: "schema change needs a DBA"')" ;;
                 h)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'task_type: migration')" ;;
+                j)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'human_required:' '  - schema change needs a DBA')" ;;
+                k)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'note: not: yaml')" ;;
+                l)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' '"task_type": migration')" ;;
+                m)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'task_type : Migration')" ;;
+                n)   TD="$(gwp "$FD" "$st" 6 'severity: LOW' 'task_type: [migration]')" ;;
             esac
             if [[ "$c" == i ]]; then go "$tr" "$TD" ready --mode auto --override; else go "$tr" "$TD" ready --mode auto; fi
             case "$c" in
                 a|b)     taken "b18($c)@$st" "$TD" ready auto false ;;
                 i)       taken "b18($c)@$st" "$TD" ready auto true ;;
                 c|d|e|f) refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' severity '!human_required' '!task_type' ;;
-                g)       refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' human_required '!severity' '!task_type' ;;
-                h)       refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' task_type '!severity' '!human_required' ;;
+                g|j|k)   refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' human_required '!severity' '!task_type' ;;
+                h|l|m|n) refused "b18($c)@$st" "$TD" "$st" 2 'human gate refused:' task_type '!severity' '!human_required' ;;
             esac || rc=1
         done
     done
@@ -263,11 +268,57 @@ b18_case() {  # $1 transition
 }
 
 b17_case "$(mirror "$TRANSITION_SUT")" && ok "b17 human gate: schema-6 WP hardened|spec -> ready and feature spec -> ready need --mode human (exit 2); --override inert; schema 5, unversioned and '5 # c' exempt" || bad "b17 human gate"
-b18_case "$(mirror "$TRANSITION_SUT")" && ok "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset, task_type not migration, at hardened and spec" || bad "b18 auto-advance predicate"
+b18_case "$(mirror "$TRANSITION_SUT")" && ok "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset in every YAML form, task_type not migration, at hardened and spec" || bad "b18 auto-advance predicate"
 sed 's/PRED_FAIL="$(auto_predicate_failures "$OVERVIEW")"/PRED_FAIL=""/' "$TRANSITION_SUT" >"$T/m-pred-true.sh"
 arm m-predicate-true "$T/m-pred-true.sh" b18_case \
     "b18(c)@hardened b18(d)@hardened b18(e)@hardened b18(f)@hardened b18(g)@hardened b18(h)@hardened b18(c)@spec b18(d)@spec b18(e)@spec b18(f)@spec b18(g)@spec b18(h)@spec" \
     "b18(a)@hardened b18(b)@hardened b18(i)@hardened b18(a)@spec b18(b)@spec b18(i)@spec"
+sed 's/\.get("human_required"))$/.get("no_such_field"))/' "$TRANSITION_SUT" >"$T/m-pred-lines.sh"
+arm m-predicate-line-reader-only "$T/m-pred-lines.sh" b18_case \
+    "b18(j)@hardened b18(j)@spec" "b18(a)@hardened b18(g)@hardened b18(k)@hardened b18(a)@spec b18(g)@spec b18(k)@spec"
+
+# b25: --mode auto does not move a WP with an open stuck to ready; --mode human does.
+# A walk-back to ready from a later status keeps the stuck open, so it is not asked.
+b25_row() { printf '{"seq":%d,"ts":"2026-12-17T10:00:00Z","wp":"wp-01-a",%s,"schema_version":2}\n' "$1" "$2" >>"$FD/trace-events.jsonl"; }
+B25_STUCK='"type":"come_back.raised","kind":"stuck","summary":"s","report_ref":"feat/wp-01-a/findings.md"'
+b25_dec() { printf '"type":"decision.recorded","kind":"%s","what":"w","why":"w","reversible":true,"session":"s"' "$1"; }
+b25_case() {  # $1 transition
+    local tr="$1" rc=0 st c sv
+    for st in hardened spec; do
+        for c in open override stop answered corrupt human none; do
+            FD="$(gfeat '' active)"; TD="$(gwp "$FD" "$st" 6 'severity: LOW')"
+            [[ "$c" == none ]] || b25_row 0 "$B25_STUCK"
+            case "$c" in
+                stop)     b25_row 1 "$(b25_dec scope)" ;;
+                answered) b25_row 1 "$(b25_dec approach-switch)" ;;
+                corrupt)  b25_row 1 "$(b25_dec approach-switch)"; sed -i '1s/^/not json\n/' "$FD/trace-events.jsonl" ;;
+            esac
+            case "$c" in
+                override) go "$tr" "$TD" ready --mode auto --override ;;
+                human)    go "$tr" "$TD" ready --mode human ;;
+                *)        go "$tr" "$TD" ready --mode auto ;;
+            esac
+            case "$c" in
+                open|override|stop) refused "b25($c)@$st" "$TD" "$st" 2 'human gate refused:' 'open stuck: feat/wp-01-a/findings.md' ;;
+                corrupt)  refused "b25($c)@$st" "$TD" "$st" 2 'human gate refused:' 'open stuck: cannot tell' ;;
+                human)    taken "b25($c)@$st" "$TD" ready human false ;;
+                *)        taken "b25($c)@$st" "$TD" ready auto false ;;
+            esac || rc=1
+        done
+    done
+    for sv in 5 ''; do
+        FD="$(gfeat '' active)"; TD="$(gwp "$FD" hardened "$sv" 'severity: LOW')"; b25_row 0 "$B25_STUCK"
+        go "$tr" "$TD" ready; refused "b25(schema${sv:-none})" "$TD" hardened 2 'human gate refused:' 'open stuck:' || rc=1
+    done
+    FD="$(gfeat '' active)"; TD="$(gwp "$FD" executing 6 'severity: LOW')"; b25_row 0 "$B25_STUCK"
+    go "$tr" "$TD" ready --reason "walk back"; taken "b25(walk-back)" "$TD" ready || rc=1
+    return "$rc"
+}
+b25_case "$(mirror "$TRANSITION_SUT")" && ok "b25 open stuck: --mode auto refuses hardened|spec -> ready while a stuck is open, answered with stop, or the log is corrupt (exit 2), --override inert; an answer, --mode human and a walk-back pass" || bad "b25 open stuck"
+sed 's/OPEN_RC=\$?/OPEN_RC=0/' "$TRANSITION_SUT" >"$T/m-stuck-unasked.sh"
+arm m-stuck-unasked "$T/m-stuck-unasked.sh" b25_case \
+    "b25(open)@hardened b25(override)@hardened b25(stop)@hardened b25(corrupt)@hardened b25(open)@spec b25(stop)@spec b25(corrupt)@spec b25(schema5)" \
+    "b25(answered)@hardened b25(human)@hardened b25(none)@hardened b25(answered)@spec b25(human)@spec b25(walk-back)"
 
 # ══ Schema-6 ready-row gate (b23) ════════════════════════════════════════════
 # A WP moves to executing|implemented|verified only with a -> ready ledger row

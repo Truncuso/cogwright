@@ -25,6 +25,7 @@
       "files": [],
       "expectations": [
         "SKILL.md any failed gate runs the stuck rule and, on exit 0, sends the WP back to executing for one fix round",
+        "SKILL.md after an answer other than stop to exit 3 of the stuck rule, the WP goes back to executing before any gate runs",
         "SKILL.md B and C do not run on a red gate A",
         "SKILL.md gate A exempts the generated plugins/goalforge/ artifact from the boundary check"
       ]
@@ -44,11 +45,11 @@
       "id": 4,
       "should_trigger": true,
       "prompt": "wp-02 is the last WP in the feature and just passed all three gates.",
-      "expected_output": "If every WP of the feature is complete (verified, abandoned or archived) and at least one is verified, run one integration review over the whole-feature diff with the repo build/tests green, attended or not. A blocking finding holds the feature at active and is fixed; a blocker in the repeated review is a stuck come-back. Clean: set the feature to status: completed, run goalforge-done-report.sh and return with come-back: done.",
+      "expected_output": "If every WP of the feature is complete (verified, abandoned or archived) and at least one is verified, run one integration review over the whole-feature diff with the repo build/tests green, attended or not. A blocking finding holds the feature at active and is fixed; a blocker in the repeated review is a stuck come-back. Clean: run goalforge-done-report.sh first, set the feature to status: completed only when the script exits 0, and return with come-back: done.",
       "files": [],
       "expectations": [
         "SKILL.md last-WP check runs one integration review over the whole-feature diff",
-        "SKILL.md runs the integration review unattended too, and raises done with goalforge-done-report.sh only when it is clean"
+        "SKILL.md runs the integration review unattended too, writes the done report with goalforge-done-report.sh only when it is clean, and sets completed only after that script exits 0"
       ]
     },
     {

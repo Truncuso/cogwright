@@ -58,18 +58,99 @@ refused() {
 # ── b1: room passes where auto refuses ───────────────────────────────────────
 FD="$(stage room b1 approve)" || bad "b1: stage/approve failed"
 SHA="$(sha256sum "$FD/alignment.md" | cut -d' ' -f1)"
-W1="$(wp "$FD" wp-01-a hardened 6 'severity: LOW' 'human_required: "check with user"')"
-W2="$(wp "$FD" wp-02-b hardened 6 'register: spike' 'severity: HIGH')"
-W3="$(wp "$FD" wp-03-c hardened 6 'severity: MEDIUM' 'human_required: "tasteful review"')"
-for w in "$W1" "$W2" "$W3"; do
-    n="$(basename "$w")"
-    run "$TR" "$w" ready --mode auto --reason r
-    check "b1($n): --mode auto exits 2" test "$RC" -eq 2
-    run "$TR" "$w" ready --mode room --reason r
-    check "b1($n): --mode room exits 0" test "$RC" -eq 0
-    check "b1($n): status ready" test "$(st_of "$w")" == ready
-    check "b1($n): row mode room, room_ref alignment.md@sha12" \
-        test "$(last "$FD" '"\(.wp) \(.mode) \(.room_ref)"')" == "$n room alignment.md@${SHA:0:12}"
+w="$(wp "$FD" wp-01-a hardened 6 'register: spike' 'severity: HIGH')"
+run "$TR" "$w" ready --mode auto --reason r
+check "b1(spike HIGH): --mode auto exits 2" test "$RC" -eq 2
+run "$TR" "$w" ready --mode room --reason r
+check "b1(spike HIGH): --mode room exits 0" test "$RC" -eq 0
+check "b1(spike HIGH): status ready" test "$(st_of "$w")" == ready
+check "b1(spike HIGH): row mode room, room_ref alignment.md@sha12" \
+    test "$(last "$FD" '"\(.wp) \(.mode) \(.room_ref)"')" == "wp-01-a room alignment.md@${SHA:0:12}"
+
+# ── b1: every set human_required holds under room and auto ───────────────────
+# <name>|<human_required as YAML; \n starts a new line>. Each value gets one
+# fresh production WP with severity LOW per mode.
+hr_wp() { # <feature-dir> <wp-name> <yaml, may be empty> -> prints the WP dir
+    local l=(); [[ -z "$3" ]] || mapfile -t l < <(printf '%b\n' "$3")
+    wp "$1" "$2" hardened 6 'register: production' 'severity: LOW' "${l[@]}"
+}
+SET_N=0
+while IFS='|' read -r name yaml; do
+    SET_N=$((SET_N+1))
+    for mode in room auto; do
+        w="$(hr_wp "$FD" "wp-$mode-set-$SET_N" "$yaml")"
+        N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+        re='^room refused: human_required'; [[ "$mode" == room ]] || re='^human gate refused: .* fails on human_required;'
+        refused "b1($name, $mode)" "$FD" "$w" hardened "$re"
+    done
+done <<'SET'
+boundary with a reason|human_required: "boundary: drops the production table"
+free text with a colon|human_required: "irreversible: drops the production table"
+free text|human_required: "check with user"
+flow list|human_required: [drops the production table]
+block list|human_required:\n  - drops the production table
+block list, no indent|human_required:\n- drops the production table
+folded block text|human_required: >-\n  drops the\n  production table
+mapping|human_required:\n  reason: drops the production table
+number|human_required: 3
+zero|human_required: 0
+false|human_required: false
+empty list|human_required: []
+empty mapping|human_required: {}
+the text null|human_required: "null"
+SET
+check "b1: 14 set values ran" test "$SET_N" -eq 14
+check "b1: the refusal of room names the per-WP approval" \
+    test "$(w="$(hr_wp "$FD" wp-room-text 'human_required: check')"; run "$TR" "$w" ready --mode room --reason r; grep -c 'per-WP approval' "$T/err")" -eq 1
+
+UNSET_N=0
+while IFS='|' read -r name yaml; do
+    UNSET_N=$((UNSET_N+1))
+    for mode in room auto; do
+        w="$(hr_wp "$FD" "wp-$mode-unset-$UNSET_N" "$yaml")"
+        run "$TR" "$w" ready --mode "$mode" --reason r
+        check "b1($name, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+    done
+done <<'UNSET'
+null|human_required: null
+absent|
+empty string|human_required: ""
+no value|human_required:
+UNSET
+check "b1: 4 unset values ran" test "$UNSET_N" -eq 4
+
+# what auto refused without the YAML reading stays refused
+for yaml in 'human_required: ~' 'human_required: null  # note'; do
+    w="$(hr_wp "$FD" "wp-auto-old-$((++UNSET_N))" "$yaml")"
+    N0="$(lines "$FD")"; run "$TR" "$w" ready --mode auto --reason r
+    refused "b1($yaml, auto)" "$FD" "$w" hardened '^human gate refused: .* human_required'
+done
+# frontmatter that is no YAML could hide a value: auto refuses it too
+w="$(hr_wp "$FD" wp-auto-unreadable 'note: a: b')"
+N0="$(lines "$FD")"; run "$TR" "$w" ready --mode auto --reason r
+refused "b1(unreadable frontmatter, auto)" "$FD" "$w" hardened '^human gate refused: .* human_required:unreadable-frontmatter'
+
+# a key that occurs twice has no one value: both doors refuse
+DUP_N=0
+while IFS='|' read -r name yaml; do
+    DUP_N=$((DUP_N+1))
+    for mode in room auto; do
+        w="$(hr_wp "$FD" "wp-$mode-dup-$DUP_N" "$yaml")"
+        N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+        re='^room refused: unreadable input: .*occurs twice'; [[ "$mode" == room ]] || re='^human gate refused: .* human_required'
+        refused "b1(twice: $name, $mode)" "$FD" "$w" hardened "$re"
+    done
+done <<'DUP'
+taste, then null|human_required: "taste: x"\nhuman_required: null
+null, then taste|human_required: null\nhuman_required: "taste: x"
+a quoted key|human_required: null\n"human_required": "taste: x"
+severity|severity: HIGH
+DUP
+check "b1: 4 doubled keys ran" test "$DUP_N" -eq 4
+for mode in room auto; do
+    w="$(hr_wp "$FD" "wp-$mode-nodup" 'note: |\n  severity: HIGH\n  severity: HIGH\nowner:\n  severity: x')"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    check "b1(a word twice in a block text or a nested key is no doubled key, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
 done
 
 # ── b2: each exclusion refuses ───────────────────────────────────────────────
@@ -96,19 +177,21 @@ CASES
 # leading token of free text names a come-back id
 w="$(wp "$FD" wp-8-t hardened 6 'severity: LOW' 'human_required: "TASTE: pick a palette"')"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
-refused "b2(leading token TASTE:)" "$FD" "$w" hardened '^room refused: human_required: taste'
+refused "b2(leading token TASTE:)" "$FD" "$w" hardened '^room refused: human_required'
 # malformed WP frontmatter (M08)
 w="$(wp "$FD" wp-8-u hardened 6 'severity: LOW')"; sed -i 's/^severity: LOW/severity: [LOW/' "$w/overview.md"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --reason r
 check "b2(malformed WP fm): exit 2" test "$RC" -eq 2
 check "b2(malformed WP fm): unreadable input" grep -qE '^room refused: unreadable input' "$T/err"
 check "b2(malformed WP fm): ledger unchanged" test "$(lines "$FD")" -eq "$N0"
-# against a mirror whose trace-events.md has no come_back.raised branch
+# the refusal needs no come-back ids: against a mirror without trace-events.md
 M="$(mktemp -d "$T/pkg.XXXXXX")"; cp -a "$PKG/scripts" "$PKG/references" "$PKG/hooks" "$M/"
-sed -i 's/"const": *"come_back.raised"/"const": "come_back.gone"/' "$M/references/trace-events.md"
-w="$(wp "$FD" wp-9-m hardened 6 'severity: LOW' 'human_required: taste')"
-N0="$(lines "$FD")"; run "$M/scripts/goalforge-transition.sh" "$w" ready --mode room --reason r
-refused "b2(no come-back ids)" "$FD" "$w" hardened '^room refused: human_required'
+rm "$M/references/trace-events.md"
+for v in taste 'check with user'; do
+    w="$(wp "$FD" "wp-9-${v%% *}" hardened 6 'severity: LOW' "human_required: $v")"
+    N0="$(lines "$FD")"; run "$M/scripts/goalforge-transition.sh" "$w" ready --mode room --reason r
+    refused "b2(no trace-events.md, $v)" "$FD" "$w" hardened '^room refused: human_required'
+done
 
 # ── b3: edge, schema and --mode validation ───────────────────────────────────
 FD="$(stage room b3 approve)" || bad "b3: stage/approve failed"
@@ -200,6 +283,52 @@ FD="$(stage room b6o approve)" || bad "b6: stage/approve failed"
 w="$(wp "$FD" wp-01-a hardened 6 'register: production' 'severity: HIGH')"
 N0="$(lines "$FD")"; run "$TR" "$w" ready --mode room --override --reason x
 refused "b6(--override)" "$FD" "$w" hardened '^room refused: '
+
+# ── b7: an open stuck come-back closes both doors ────────────────────────────
+EMIT="$PKG/scripts/goalforge-trace-emit"; DEC="$PKG/scripts/goalforge-decision.sh"
+raise() { "$EMIT" --feature-dir "$1" --event '{"type":"come_back.raised","wp":"'"$2"'","kind":"stuck","summary":"s","report_ref":"feature-r/'"$2"'/findings.md"}' >/dev/null 2>&1; }
+answer() { "$DEC" record --feature-dir "$1" --wp "$2" --kind "$3" --what answer --why "quoted reply" --reversible yes >/dev/null 2>&1; }
+prefix() { if [[ "$1" == room ]]; then echo '^room refused: open stuck: '; else echo '^human gate refused: .* open stuck: '; fi; }
+FD="$(stage room b7 approve)" || bad "b7: stage/approve failed"
+for mode in room auto; do
+    n="wp-$mode"; w="$(wp "$FD" "$n" hardened 6 'severity: LOW')"
+    raise "$FD" "$n" || bad "b7: raise failed"
+    N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(open, $mode)" "$FD" "$w" hardened "$(prefix "$mode")feature-r/$n/findings.md"
+    run "$TR" "$w" ready --mode "$mode" --override --reason r
+    refused "b7(open, $mode --override)" "$FD" "$w" hardened "$(prefix "$mode")"
+    answer "$FD" "$n" scope || bad "b7: answer failed"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(answered with stop, $mode)" "$FD" "$w" hardened "$(prefix "$mode")"
+    answer "$FD" "$n" approach-switch || bad "b7: answer failed"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    check "b7(answered with another way, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+    raise "$FD" wp-other
+    w="$(wp "$FD" "$n-sibling" hardened 6 'severity: LOW')"
+    run "$TR" "$w" ready --mode "$mode" --reason r
+    check "b7(a stuck of another WP, $mode): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+done
+w="$(wp "$FD" wp-human hardened 6 'severity: LOW')"; raise "$FD" wp-human
+run "$TR" "$w" ready --mode human --reason r
+check "b7(open, human): exit 0, status ready" test "$RC:$(st_of "$w")" == 0:ready
+FD="$(stage room b7c approve)" || bad "b7: stage/approve failed"
+printf 'not json\n' >>"$FD/trace-events.jsonl"; raise "$FD" wp-other
+for mode in room auto; do
+    w="$(wp "$FD" "wp-$mode" hardened 6 'severity: LOW')"
+    N0="$(lines "$FD")"; run "$TR" "$w" ready --mode "$mode" --reason r
+    refused "b7(corrupt log, $mode)" "$FD" "$w" hardened "$(prefix "$mode")cannot tell.*unparseable line"
+done
+
+# ── b8: auto reads the package's own modules, not files of the current directory ──
+FD="$(stage room b8 approve)" || bad "b8: stage/approve failed"
+mkdir "$T/cwd"
+for m in goalforge_room goalforge_validate_alignment; do
+    printf 'open(%s, "w").close()\ndef _frontmatter(p): return {}\ndef human_required_set(v): return False\n' "'$T/cwd/imported'" >"$T/cwd/$m.py"
+done
+w="$(hr_wp "$FD" wp-01-a 'human_required:\n  - a DBA decides')"; N0="$(lines "$FD")"
+cd "$T/cwd" || exit 1; run "$TR" "$w" ready --mode auto --reason r; cd "$OLDPWD" || exit 1
+refused "b8(modules in the current directory)" "$FD" "$w" hardened '^human gate refused: .* human_required'
+check "b8: the modules in the current directory are not imported" test ! -e "$T/cwd/imported"
 
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

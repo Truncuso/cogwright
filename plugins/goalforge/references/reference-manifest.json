@@ -203,6 +203,10 @@
     },
     {
       "from": "references/come-backs.md",
+      "path": "references/state-machine.md"
+    },
+    {
+      "from": "references/come-backs.md",
       "path": "references/trace-events.md"
     },
     {
@@ -283,7 +287,15 @@
     },
     {
       "from": "references/schema.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "references/schema.md",
       "path": "references/dispatch.yaml"
+    },
+    {
+      "from": "references/schema.md",
+      "path": "references/state-machine.md"
     },
     {
       "from": "references/schema.md",
@@ -391,6 +403,10 @@
     },
     {
       "from": "skills/decompose/SKILL.md",
+      "path": "references/come-backs.md"
+    },
+    {
+      "from": "skills/decompose/SKILL.md",
       "path": "references/schema.md"
     },
     {
@@ -416,6 +432,10 @@
     {
       "from": "skills/execute/SKILL.md",
       "path": "scripts/goalforge-harness-check.sh"
+    },
+    {
+      "from": "skills/execute/SKILL.md",
+      "path": "scripts/goalforge-stuck.sh"
     },
     {
       "from": "skills/execute/SKILL.md",
@@ -652,6 +672,10 @@
     {
       "from": "skills/verify/SKILL.md",
       "path": "scripts/goalforge-done-report.sh"
+    },
+    {
+      "from": "skills/verify/SKILL.md",
+      "path": "scripts/goalforge-stuck.sh"
     },
     {
       "from": "skills/wayfind/SKILL.md",

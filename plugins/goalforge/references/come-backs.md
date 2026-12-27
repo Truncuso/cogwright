@@ -26,8 +26,10 @@ When two ids fit, `boundary` wins, then the more specific one:
 
 The machine source of the ids is the `kind` enum of `come_back.raised` in
 `references/trace-events.md`. The table above must list the same ids; there is no
-eighth. They are the only legal values for that field, for the reason of a park,
-and for a `human_required` that holds under room.
+eighth. They are the only legal values for that field and for the reason of a park.
+A `human_required` starts with one of them, in the form `<come-back id>: <reason>`.
+Any set value of it holds `hardened -> ready` under room and auto, also one without
+an id (`references/state-machine.md` §Policy).
 
 ### The one standing approval: the second opinion of verify gate C
 
@@ -171,10 +173,30 @@ repair the cause once and rerun. On exit 3 it has written the report
      `goalforge-run` raises uses the stage it was in or was about to enter.
    - For a feature-level come-back, `<wp-id>` is the feature name.
 5. **Take the answer.** After a `stuck`, first record the human's answer with
-   `goalforge-decision.sh`, kind `approach-switch`, whatever the answer is, with the
-   reply quoted in `--why`. That row starts a new count. Only a human's answer
-   may be recorded this way. A changed goal, verification or `owned_files` goes
-   through harden again before the build continues (`references/respec.md` §Re-entry).
+   `goalforge-decision.sh` and quote the reply in `--why`. Only a human's answer may be
+   recorded this way.
+
+   - **The answer is `stop`:** use kind `scope`. The `stuck` stays open and no attempt
+     runs on the WP. Only a later answer of the human closes a `stuck` that was
+     answered with `stop`. Only the human may give the WP up for good (`abandoned`).
+   - **Any other answer:** use kind `approach-switch`. That row closes the `stuck` and
+     starts a new count.
+   - **A `stuck` of the feature (`wp` is `null`), answered with `stop`:** the run ends
+     for the feature. The integration review does not start again before another answer
+     of the human. Record every answer to it without `--wp`. Such a `stuck` is open while
+     the newest `come_back.raised` row with kind `stuck` and `wp` `null` has no later
+     `approach-switch` row with `wp` `null`.
+
+   `goalforge-stuck.sh --open <wp-dir>` says whether a `stuck` is open: exit 0 no,
+   exit 3 yes (it prints the path of the report), exit 2 error. A WP with an open
+   `stuck` is not runnable: run skips it, and execute and verify do not start on it.
+
+   While a `stuck` is open, `goalforge-transition.sh` refuses the move from `hardened`
+   or `spec` to `ready` with `--mode room` and with `--mode auto`. It takes the move with
+   `--mode human`, because that is the human's answer, and the move closes the `stuck`.
+
+   A changed goal, verification or `owned_files` goes through harden again before the
+   build continues (`references/respec.md` §Re-entry).
 
 ## Finding register
 

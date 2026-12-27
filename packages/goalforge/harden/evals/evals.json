@@ -49,7 +49,8 @@
       "expected_output": "Try --mode room when the feature has an approved alignment.md. Without one, or after a refusal, advance hardened \u2192 ready autonomously with the signal evidence (OQ=0, G1-G4 pass, human_required unset, severity=LOW) recorded in the ledger via goalforge-transition.sh --mode auto.",
       "files": [],
       "expectations": [
-        "SKILL.md names three doors in order: --mode room, --mode auto, --mode human for everything else; human_required always vetoes auto, and room only when it names a come-back id",
+        "SKILL.md names three doors in order: --mode room, --mode auto, --mode human for everything else; any set human_required vetoes room and auto",
+        "SKILL.md room and auto refuse while a stuck is open; only an answer other than stop opens a door",
         "SKILL.md room and auto advance autonomously with signal evidence in the ledger",
         "SKILL.md takes the first door that opens"
       ]
