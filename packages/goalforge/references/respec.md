@@ -154,8 +154,8 @@ superseded and reharden WPs.
 
 The report key `checks_to_revisit` holds one object per superseded or reharden
 WP: `{"wp": "<slug>", "command": "<goal.verification.command>", "oracles": ["<text>"]}`.
-For each, decide which tests to keep, change or retire
-(`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` sections 4 and 6). A WP
+Before you decide for each which tests to keep, change or retire, read
+`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` sections 4 and 6. A WP
 without a readable goal is listed with an empty command and no oracles. On a
 rerun of the applied state the list is empty.
 
