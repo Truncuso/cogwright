@@ -9,7 +9,7 @@ description: >
   /spec /plan /implement /verify or /goalforge-run.
 metadata:
   skill-kind: preference
-  version: 4.5.0
+  version: 4.5.1
 hooks:
   Stop:
     - hooks:
