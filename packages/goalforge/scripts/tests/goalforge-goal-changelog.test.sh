@@ -43,15 +43,14 @@ WP2="$T/wp-01-bad"
 cp -r "$FIXTURE" "$WP2"
 BEFORE_SHA="$(sha256sum "$WP2/overview.md" | awk '{print $1}')"
 
-bash "$CHANGELOG" append "$WP2" not-a-real-facet "old" "new" --reason "should never write" >/tmp/gcl-bad.out 2>&1
+bash "$CHANGELOG" append "$WP2" not-a-real-facet "old" "new" --reason "should never write" >"$T/bad.out" 2>&1
 RC2=$?
 AFTER_SHA="$(sha256sum "$WP2/overview.md" | awk '{print $1}')"
-if [[ "$RC2" -ne 0 ]] && [[ "$BEFORE_SHA" == "$AFTER_SHA" ]] && grep -q "invalid facet" /tmp/gcl-bad.out; then
+if [[ "$RC2" -ne 0 ]] && [[ "$BEFORE_SHA" == "$AFTER_SHA" ]] && grep -q "invalid facet" "$T/bad.out"; then
     ok "known-bad: invalid facet exits non-zero and writes nothing (byte-identical file)"
 else
     bad "known-bad: invalid facet exits non-zero and writes nothing (rc=$RC2, before=$BEFORE_SHA, after=$AFTER_SHA)"
 fi
-rm -f /tmp/gcl-bad.out
 
 # ── fixture itself is untouched by either run (both were copies) ───────────
 if [[ -f "$FIXTURE/overview.md" ]] && ! grep -q '^- v1 ' "$FIXTURE/overview.md"; then

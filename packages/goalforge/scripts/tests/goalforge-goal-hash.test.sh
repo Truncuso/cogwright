@@ -107,7 +107,7 @@ plan: tmpfeat
 
 # no goal block
 EOF
-bash "$HASH" "$NOGOAL" >/dev/null 2>/tmp/gh-nogoal.err
+bash "$HASH" "$NOGOAL" >/dev/null 2>"$T/nogoal.err"
 RC=$?
 if [[ "$RC" -eq 3 ]]; then
     ok "known-bad: no goal: block -> exit 3 (fail-closed, not silent 0)"

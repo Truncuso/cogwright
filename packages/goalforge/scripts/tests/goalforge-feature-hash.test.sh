@@ -71,7 +71,7 @@ else
 fi
 
 # ── usage error: missing WP dir -> exit 2 ────────────────────────────────────
-bash "$FHASH" "$T/does-not-exist" >/dev/null 2>/tmp/fh-missing.err
+bash "$FHASH" "$T/does-not-exist" >/dev/null 2>"$T/missing.err"
 RC=$?
 if [[ "$RC" -eq 2 ]]; then
     ok "known-bad: nonexistent WP dir -> exit 2 (fail closed)"

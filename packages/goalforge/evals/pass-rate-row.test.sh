@@ -71,15 +71,19 @@ stub() { # <path> <exit code>
 
 pk() { echo "$1/repo/packages/goalforge"; }
 
-# A fixture package: <root>/repo/packages/goalforge with a copy of run.sh and
-# stub suites; the EXCLUDED file must exist or the run FAILs on it.
+# A fixture package: <root>/repo/packages/goalforge with a copy of run.sh, its
+# lib and stub suites, one for each folder that run.sh searches; the EXCLUDED file
+# must exist or the run FAILs on it.
 make_pkg() { # <root> [run.sh to copy]
   local p; p="$(pk "$1")"
   mkdir -p "$p/evals"
   cp "${2:-$RUNNER}" "$p/evals/run.sh"
+  cp -R "$PKG/evals/lib" "$p/evals/lib"
   stub "$p/evals/a.test.sh" 0
   stub "$p/evals/convert-canonical.test.sh" 0
   stub "$p/alpha/evals/run.sh" 0
+  stub "$p/evals/sib/run.sh" 0
+  stub "$p/hooks/tests/y.test.sh" 0
   stub "$p/scripts/tests/goalforge-evals-coverage.test.sh" 0
 }
 
@@ -310,8 +314,9 @@ else
   if [ -z "$MB" ] || ! git -C "$TOP" show "$MB:packages/goalforge/evals/run.sh" > "$WORK/run.base.sh" 2>/dev/null; then
     fail "b7: cannot take run.sh from the merge-base of HEAD and '$BASELINE'"
   else
-    # also mask bash's "run.sh: line N:" prefixes: the lines added to run.sh shift N
-    mask() { sed -e "s|$WORK|<TMP>|g" -e 's/run\.sh: line [0-9]*:/run.sh: line N:/' "$1"; }
+    # also mask bash's "run.sh: line N:" prefixes: the lines added to run.sh shift N;
+    # the time, slowest and WARN lines differ from run to run
+    mask() { sed -E -e '/^(time|slowest|WARN): /d' -e "s|$WORK|<TMP>|g" -e 's/run\.sh: line [0-9]*:/run.sh: line N:/' "$1"; }
     BP="$(pk "$PLAIN")/evals/run.sh"
     cp "$WORK/run.base.sh" "$BP"
     run_rs "$PLAIN" "$OUT/b7bd.out" "$OUT/b7.err" "-"; rc_bd=$?
@@ -346,7 +351,7 @@ E8="$WORK/emit-hang.sh"
 printf '#!/usr/bin/env bash\nsleep 120\n' > "$E8"; chmod +x "$E8"
 run_rs "$PLAIN" "$OUT/b8ref.out" "$OUT/b8ref.err" "-"; rc8ref=$?
 t8=$SECONDS
-run_rs "$PLAIN" "$OUT/b8.out" "$OUT/b8.err" "$E8"; rc8=$?
+SKILL_EVAL_EMIT_TIMEOUT=2 run_rs "$PLAIN" "$OUT/b8.out" "$OUT/b8.err" "$E8"; rc8=$?
 t8=$(( SECONDS - t8 ))
 if ! command -v timeout >/dev/null 2>&1; then
   echo "  gap: b8 skipped (no timeout(1) on this host; run.sh then waits on the emitter)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # goalforge-names.test.sh — the child-name oracle (b4, ticket-79 option 1).
 #
-# Three parts, deliberately separated because only one of them can fail on an
+# Two parts, deliberately separated because only one of them can fail on an
 # unmodified tree:
 #
 #   PART A  a mktemp stub skill tree — one dir that satisfies validate-skill.py
@@ -12,11 +12,6 @@
 #           validator is actually discriminating rather than rubber-stamping.
 #   PART B  the RATCHET: every shipped packages/goalforge/*/SKILL.md rates 0,
 #           and `scripts/goalforge-generate.sh --check` exits 0.
-#   PART C  every child eval suite discovered by ls -d */evals/run.sh runs and
-#           exits 0 — so a renamed child whose sibling suite still pins the old
-#           `name: goalforge-<child>` literal turns this test, and therefore
-#           the WP's verification command, RED. The top-level harness's own
-#           stage loop covers only six stages and would never notice.
 #
 # The validator is a HOST file (~/.claude/scripts/validate-skill.py). Its
 # absence is a REQUIREMENT failure, not a skip: exit 2, the same posture the
@@ -113,24 +108,5 @@ fi
 
 echo ""
 
-# ── PART C: every discovered child eval suite ───────────────────────────
-echo "[ PART C: child eval suites (discovered) ]"
-
-found=0
-for suite in "$PKG"/*/evals/run.sh; do
-    [ -f "$suite" ] || continue
-    found=$((found + 1))
-    label="${suite#"$PKG"/}"
-    if bash "$suite" >"$WORK/suite.out" 2>&1; then
-        ok "$label exits 0"
-    else
-        bad "$label failed:"
-        sed 's/^/        /' "$WORK/suite.out" | tail -n 20
-    fi
-done
-[ "$found" -gt 0 ] && ok "discovered $found child eval suite(s)" \
-    || bad "discovered NO child eval suites — the glob is broken, PART C is vacuous"
-
-echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1
