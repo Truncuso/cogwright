@@ -203,7 +203,7 @@ ROLE_AGENT: dict[str, str] = {
     "panel":              "goalforge-reviewer",
     "integration-review": "goalforge-reviewer",
     "second_opinion":     "goalforge-reviewer",
-    # Nominal (ruling R55): the capture/spec/decompose stage rows supply model
+    # Nominal: the capture/spec/decompose stage rows supply model
     # and effort only; no agent is dispatched for these stages.
     "capture":            "goalforge-researcher",
     "spec":               "goalforge-researcher",

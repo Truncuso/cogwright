@@ -114,7 +114,7 @@ stages:
     provider: codex
     endpoint: leaf
     egress: overview
-  capture:                        # spec-chain stage rows (semi-autonomous projection); agent is nominal (R55).
+  capture:                        # spec-chain stage rows (semi-autonomous projection); the agent is nominal.
     model: sonnet
     effort: low
     provider: anthropic
