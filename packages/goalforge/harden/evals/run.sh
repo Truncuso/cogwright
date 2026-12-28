@@ -60,7 +60,7 @@ check "four fixed gates named (G1-G4)" "G1 dependency frontier, G2 deterministic
 
 # G1 — dependency frontier
 check "G1 runs goalforge-frontier.sh" "goalforge-frontier.sh"
-check "G1 hardens only a WP in hardenable[], deps verified or archived" "hardenable[]"
+check "G1 hardens only a WP in hardenable[], deps verified, abandoned or archived" "listed in \`hardenable[]\` — deps \`verified\`, \`abandoned\`"
 check "G1 --override --reason belongs to goalforge-transition.sh, not the frontier script" "to \`goalforge-transition.sh\` at G4"
 
 # G2 — deterministic lint + open questions

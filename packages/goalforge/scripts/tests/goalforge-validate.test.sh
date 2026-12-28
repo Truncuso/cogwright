@@ -20,6 +20,8 @@
 #   archived-dep-hardenable        The same fixture read through the frontier:
 #                                  the `spec` WP depending on the `archived` WP
 #                                  must appear in `hardenable[]`.
+#   ready-WP-with-abandoned-dep    The same two readings for the third WP
+#   abandoned-dep-hardenable       terminal, `abandoned`.
 #   ready-WP-with-spec-dep         Negative control: the same WP with its dep at
 #                                  `spec` MUST still raise the readiness ERROR
 #                                  (the gate was widened, not removed).
@@ -152,6 +154,19 @@ if [ "$H" = '["wp-03-c"]' ]; then
     ok "archived-dep-hardenable: frontier lists wp-03-c as hardenable"
 else
     bad "archived-dep-hardenable: frontier lists wp-03-c as hardenable (got hardenable=${H:-<none>})"
+fi
+
+# ── Cases: ready-WP-with-abandoned-dep, abandoned-dep-hardenable ────────────
+B="$ROOT/abandoned-dep"; mkfeature "$B" feat
+mkwp "$B" feat wp-01-a abandoned "[]"
+mkwp "$B" feat wp-02-b ready "[wp-01-a]"
+mkwp "$B" feat wp-03-c spec  "[wp-01-a]"
+assert_clean "ready-WP-with-abandoned-dep: validates clean (0 errors, --strict exit 0)" "$B"
+H="$(bash "$FRONTIER" "$B/feat" 2>/dev/null | jq -c '.hardenable' 2>/dev/null)"
+if [ "$H" = '["wp-03-c"]' ]; then
+    ok "abandoned-dep-hardenable: frontier lists wp-03-c as hardenable"
+else
+    bad "abandoned-dep-hardenable: frontier lists wp-03-c as hardenable (got hardenable=${H:-<none>})"
 fi
 
 # ── Case: ready-WP-with-spec-dep (negative control) ─────────────────────────
