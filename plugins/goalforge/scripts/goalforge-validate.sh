@@ -10,7 +10,7 @@
 #
 #   1. status:verified  ⇒ findings.md exists in the same folder.
 #   2. depends_on: [x]  ⇒ x exists (by name: field) and is dep-satisfying: `ready`+
-#                         for a WP dep, plus `archived` (WP_DEP_SATISFIED); the TASK
+#                         for a WP dep, plus `abandoned`/`archived` (WP_DEP_SATISFIED); the TASK
 #                         dep gate keeps its own set (`ready`+ ∪ implemented/verified).
 #   3. stage_updated older than N days on non-terminal status → WARN (staleness).
 #
@@ -992,15 +992,15 @@ TASK_STATUS_ENUM = {'pending','briefed','in-progress','implemented','verified'}
 TASK_REQUIRED    = {'name','title','status'}
 
 READY_PLUS = {'ready','executing','verified','completed','active'}  # "ready+" — dep satisfied
-# WP-level only: `archived` is a second WP terminal set by an out-of-band edit — no
-# goalforge script writes it to a WP (references/state-machine.md) — and it satisfies a
+# WP-level only: `abandoned` and `archived` are WP terminals set by an out-of-band edit — no
+# goalforge script writes them to a WP (references/state-machine.md) — and they satisfy a
 # WP dependency exactly as `verified` does. Deliberately NOT folded into READY_PLUS: the
-# TASK dep check below also consumes READY_PLUS, and `archived` is not in
+# TASK dep check below also consumes READY_PLUS, and neither is in
 # TASK_STATUS_ENUM, so widening the shared constant would make the task dep gate go
 # quiet on a status that is illegal for a task in the first place — masking the enum
 # violation rather than reporting both.
 # wp-04 b12: `implemented` (committed, awaiting verify) satisfies a WP dependency too.
-WP_DEP_SATISFIED = READY_PLUS | {'archived', 'implemented'}
+WP_DEP_SATISFIED = READY_PLUS | {'abandoned', 'archived', 'implemented'}
 TERMINAL   = {'verified','archived','completed','abandoned'}
 
 # Goal layer (schema v4). The goal block is OPTIONAL; checked only when present.
@@ -2065,7 +2065,7 @@ for path, kind, fm, has_ckpt in all_files:
                 if dep_status not in WP_DEP_SATISFIED and status in ('ready', 'executing'):
                     err(path,
                         f"`depends_on: {dep_slug}` exists but is `{dep_status}` "
-                        f"(need ready/executing/implemented/verified/completed/active/archived)",
+                        f"(need ready/executing/implemented/verified/completed/active/abandoned/archived)",
                         f"Advance {dep_slug} to `ready`+ (or `archived`) before this WP can proceed")
 
         # ── Invariant 3b: optional_depends_on — non-gating existence check ───

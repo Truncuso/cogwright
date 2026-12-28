@@ -13,7 +13,7 @@
 #
 # Definitions (deterministic):
 #   hardenable — WP status == spec AND every depends_on slug resolves to a sibling
-#                WP with status in {verified, archived} (harden threshold = deps all
+#                WP with status in {verified, abandoned, archived} (harden threshold = deps all
 #                dep-satisfying, distinct from the execute threshold of ready+).
 #   blocked    — WP status == spec with >=1 depends_on not yet dep-satisfying;
 #                waiting_on lists exactly those not-yet-dep-satisfying dep slugs.
@@ -94,10 +94,11 @@ for d in wp_dirs:
     status_by_slug[d.name] = status     # also resolvable by folder name
 
 # A dep counts as satisfied when it resolves to a sibling at one of these
-# statuses. `archived` is a second WP terminal set only by an out-of-band edit —
-# no goalforge script writes it to a WP (references/state-machine.md) — and it
-# satisfies a dependency exactly as `verified` does.
-DEP_SATISFIED = ("verified", "archived")
+# statuses. `abandoned` and `archived` are WP terminals set only by an
+# out-of-band edit — no goalforge script writes them to a WP
+# (references/state-machine.md) — and they satisfy a dependency exactly as
+# `verified` does.
+DEP_SATISFIED = ("verified", "abandoned", "archived")
 
 hardenable = []
 blocked = []
@@ -214,6 +215,19 @@ EOF
         ok "archived-dep-satisfies"
     else
         no "archived-dep-satisfies (hardenable=$h blocked=$b)"
+    fi
+
+    # (6) abandoned dep satisfies, and is no false deadlock
+    mkwp "$d/abandep" wp-01-a abandoned "[]"
+    mkwp "$d/abandep" wp-02-b spec      "[wp-01-a]"
+    out="$(bash "$SELF" "$d/abandep")"
+    h="$(echo "$out" | command jq -c '.hardenable')"
+    b="$(echo "$out" | command jq -c '.blocked')"
+    dl="$(echo "$out" | command jq -c '.deadlock')"
+    if [[ "$h" == '["wp-02-b"]' && "$b" == '[]' && "$dl" == 'false' ]]; then
+        ok "abandoned-dep-satisfies"
+    else
+        no "abandoned-dep-satisfies (hardenable=$h blocked=$b deadlock=$dl)"
     fi
 
     echo ""
