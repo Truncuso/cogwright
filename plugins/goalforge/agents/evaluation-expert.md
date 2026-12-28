@@ -88,7 +88,9 @@ the tests with a new expected result from the diff yourself; the list in the bri
 3. **A later reply of the human** counts only as a `decision.recorded` row in `trace-events.jsonl`,
    written by `goalforge-decision.sh`: its `why` quotes the reply, and the reply names the test.
    Open that row too.
-4. **A new expected result** needs a checklist line that names the test. Open and quote the approved
+4. **A new expected result** goes by this step alone, not by step 1. It is none when a test only follows
+   new words for the same rule or a new name: that needs just a checklist line that names the test. A
+   result that says something else needs that line too. Open and quote the approved
    text that states exactly this result, and check its approval as in step 2. The text need not name the
    test. Without it only a reply as in step 3 counts. The output of the code is no reason for a new result.
 
