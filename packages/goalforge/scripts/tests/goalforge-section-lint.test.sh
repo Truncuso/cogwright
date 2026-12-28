@@ -24,13 +24,13 @@ ok()  { echo "  PASS: $1"; PASS=$((PASS+1)); }
 bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 
 # ── known-good: exact C1 8-section shape -> exit 0 ──────────────────────────
-bash "$LINT" "$FIX/good-overview.md" >/tmp/sl-good.out 2>&1
+bash "$LINT" "$FIX/good-overview.md" >"$FIX_TMP_ROOT/good.out" 2>&1
 rc=$?
 if [ "$rc" -eq 0 ]; then
     ok "known-good overview -> exit 0"
 else
     bad "known-good overview -> exit $rc (want 0)"
-    sed 's/^/        /' /tmp/sl-good.out
+    sed 's/^/        /' "$FIX_TMP_ROOT/good.out"
 fi
 
 # ── known-bad: extra '## Notes' section -> exit 2, reason on stderr ─────────
@@ -71,7 +71,7 @@ chmod +x "$JQ_STUB_DIR/jq"
 FEAT_DIR="$(mktemp -d)"
 mkdir -p "$FEAT_DIR/wp-jq-mask"
 cp "$FIX/good-overview.md" "$FEAT_DIR/wp-jq-mask/overview.md"
-PATH="$JQ_STUB_DIR:$PATH" bash "$LINT" "$FEAT_DIR/wp-jq-mask/overview.md" >/tmp/sl-jqmask.out 2>&1
+PATH="$JQ_STUB_DIR:$PATH" bash "$LINT" "$FEAT_DIR/wp-jq-mask/overview.md" >"$FIX_TMP_ROOT/jqmask.out" 2>&1
 rc=$?
 TRACE="$FEAT_DIR/trace-events.jsonl"
 if [ "$rc" -eq 0 ] && [ -f "$TRACE" ] && grep -q '"gate":"section-lint"' "$TRACE" 2>/dev/null; then
@@ -79,12 +79,12 @@ if [ "$rc" -eq 0 ] && [ -f "$TRACE" ] && grep -q '"gate":"section-lint"' "$TRACE
 else
     bad "jq masked off PATH -> gate.result row still written (rc=$rc, trace=$TRACE)"
     [ -f "$TRACE" ] && sed 's/^/        /' "$TRACE"
-    cat /tmp/sl-jqmask.out | sed 's/^/        /'
+    cat "$FIX_TMP_ROOT/jqmask.out" | sed 's/^/        /'
 fi
 rm -rf "$JQ_STUB_DIR" "$FEAT_DIR"
 
 # ── internal error: nonexistent file -> exit 2, never a silent pass ─────────
-bash "$LINT" "$FIX/does-not-exist.md" >/dev/null 2>/tmp/sl-missing.err
+bash "$LINT" "$FIX/does-not-exist.md" >/dev/null 2>"$FIX_TMP_ROOT/missing.err"
 rc=$?
 if [ "$rc" -eq 2 ]; then
     ok "nonexistent overview -> exit 2 (fail closed)"
