@@ -33,9 +33,10 @@ pool_init() {
 }
 
 pool_run() {
-  local key="$1" label="$2" running
+  local key="$1" label="$2"
   shift 2
-  while mapfile -t running < <(jobs -pr) && [ "${#running[@]}" -ge "$POOL_JOBS" ]; do
+  # no <(...) here: in bash 5.3 "wait -n" returns at once for it, and the loop spins
+  while [ "$(jobs -pr | wc -l)" -ge "$POOL_JOBS" ]; do
     wait -n 2>/dev/null
   done
   rm -f "$POOL_DIR/$key.rc" "$POOL_DIR/$key.time"
