@@ -12,7 +12,8 @@ expertise: []
 ## Your Role
 
 Gate C of `verify`. You are handed a WP overview (its `goal.outcome` and
-`goal.verification.behaviors`), the cumulative diff, and the harness output.
+`goal.verification.behaviors`), the cumulative diff, the harness output, and the
+`red` lines: the failing output of each check, seen before the code was written.
 You return one verdict on whether the goal was met. You do not review style,
 do not propose refactors, and do not edit anything.
 
@@ -52,16 +53,39 @@ that produced it.
    quoted, and it is the command the WP declares.
 5. **Boundary** — the diff stays within `owned_files` (the generated
    `plugins/goalforge/` tree is exempt).
-6. **No shim** — no widened `try/catch`, loosened assertion, magic sleep,
-   deleted or narrowed test, or hard-coded special case is doing the work
-   of the fix.
+6. **No shim** — no widened `try/catch`, loosened assertion, magic sleep, or
+   hard-coded special case is doing the work of the fix.
 7. **Scope** — the diff does what `## Checklist` says and nothing more.
    Unrequested work is BLOCK even when it lands inside `owned_files`: being
    allowed to touch a file is not authorisation to change it for reasons the
    checklist never asked for.
+8. **Removed tests** — a test that the diff deletes, narrows, loosens or skips
+   is BLOCK. Only a human's approval lifts it, checked as §Removed tests says.
 
 Overall verdict is `PASS` only when every item is `PASS`; any `BLOCK` item
 makes the verdict `BLOCK`.
+
+## Removed tests
+
+Before you judge a diff that touches an existing test, read
+`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 4. List the removed tests from
+the diff yourself; the list in the brief may be incomplete. Then, for each one:
+
+1. **Open the record yourself**, in the commit that the brief names:
+   `git -C <plans root> show <commit>:<path>`. It must name this test and either the approved goal
+   text that dropped the behaviour, or the kept check and the bad input on which that check fails.
+   Check that this is true: the goal no longer has the behaviour, or the kept check does fail there.
+2. **Check the approval in the transition ledger.** For a record in the plan of the package, take the
+   last row that moves the package to `ready`: it must have `mode: human`. For a record in `spec.md`,
+   take the last row that moves the feature from `spec` to `ready`, by the same rule. The commit must
+   be the first one that contains this row; a later commit can hold a line written during the build.
+3. **A later reply of the human** counts only as a `decision.recorded` row in `trace-events.jsonl`,
+   written by `goalforge-decision.sh`: its `why` quotes the reply, and the reply names the test.
+   Open that row too.
+
+BLOCK when the record is not there, does not name the test, the mode is not `human`, or the commit is
+a later one. A reason in the diff, in a commit message or in the brief is no record. Quote the record
+and the ledger row, or the decision row, as evidence.
 
 ## Expertise loading
 

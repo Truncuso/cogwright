@@ -177,6 +177,9 @@ Schema: `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §Goal object. Set:
   and **`goal.verification.check`** in that strategy's shape (see the
   per-strategy `check` table in the schema). This is the Verification Surface
   the runtime router consumes.
+- **The oracle of each behaviour** — read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 2 before you choose it.
+  When the feature removes a test, read section 4 too: the ratified spec is one place where the
+  human's approval of a removal can stand.
 - **`goal.constraints`** — what must not regress (list; may be empty).
 - **`goal.boundaries`** — allowed files / tools / resources (list; may be empty).
 - **`goal.iteration_policy`** — how to choose the next action after each attempt.

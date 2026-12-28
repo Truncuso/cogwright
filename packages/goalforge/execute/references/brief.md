@@ -1,10 +1,40 @@
 # goalforge-execute — brief and return contract
 
 Loaded from `execute/SKILL.md` §4 ("One brief per dispatch"), and only for a
-dispatched worker: a session that builds the WP itself writes no brief. Section 4 holds
-the brief skeleton; this file holds the parts of the former dispatch template
+dispatched worker: a session that builds the WP itself writes a brief only for the test author.
+Section 4 holds the brief skeleton; this file holds the parts of the former dispatch template
 that execute does not restate there. Dispatch surface, effort resolution and
 tiers: `references/dispatch-resolution.md`.
+
+## What the brief carries
+
+The worker starts without your conversation. Give it the text, not a pointer to the plan.
+Before you write a brief, read section 4 of
+`${CLAUDE_PLUGIN_ROOT}/references/test-design.md`: its table says what each role gets,
+what is kept from it, and what it may change.
+
+- `goal.outcome` and `goal.verification.command`, word for word.
+- Each behaviour that the checklist lines cite: id, given, when, then and oracle, word for word.
+  An id alone tells the worker nothing.
+- For each test that a checklist line removes: the file and the commit of its approved record, or the
+  decision row with the human's later reply.
+
+## Brief of the test author
+
+For `register: production` with `severity: HIGH` or `CRITICAL` (`execute/SKILL.md` §3). It is the
+implementer agent, resolved by the same call, with its own brief. It runs before any code of the
+WP is written, because tests written with faulty code in view find fewer of its faults.
+
+- **Gets:** the outcome, the text of every behaviour of the WP, the interface (signatures, file
+  formats, commands, exit codes) and the existing tests.
+- **Does not get:** an implementation diff or the conversation of an implementer.
+- **May change:** new tests only, in test files inside `owned_files`. No code and no existing test.
+- **Returns:** the test files and the `red` lines. It does not commit.
+
+Its files stay in the working tree. In the brief of the implementer they count as existing tests:
+the implementer makes them pass and does not change them. When the implementer reports one of them as
+wrong, compare it with the behaviour text yourself. The test contradicts the text: give it back to the
+test author with the text; that is not a come-back. The text itself is wrong: stop (come-back: `goal-change`).
 
 ## Ownership boundary
 
@@ -27,6 +57,7 @@ over its caller.
 ```
 status:    ok | BLOCKED | EscalationRequired
 findings:  <typed data — verdicts, diffs, verification results>
+red:       <per behaviour: command + failing output seen before the code, or why there is none>
 artifacts: <paths the worker wrote, all within the owned set>
 ```
 
@@ -57,8 +88,10 @@ payload size: `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §dispatch.yaml.
 
 ## Failed runs inside a worker
 
-A worker's own test-first red runs and inner runs are not recorded. The orchestrator
-runs the verification command after the worker reports the work complete and writes
+A worker's own test-first red runs and inner runs get no gate row. Its `red` lines are kept: the
+orchestrator copies them word for word to `<wp>/findings.md` and quotes them in the gate C brief.
+
+The orchestrator runs the verification command after the worker reports the work complete and writes
 one gate A row for that run (`execute/SKILL.md` §5).
 
 ## Task and environment problems: goalforge-issue

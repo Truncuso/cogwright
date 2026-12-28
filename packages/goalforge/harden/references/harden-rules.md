@@ -13,6 +13,16 @@ question than the one asked, is a facet answer in disguise. Write that question
 to `findings.md` and leave the bullet open; it parks harden (come-back: `goal-change`).
 Same rule: `${CLAUDE_PLUGIN_ROOT}/references/harden-respondent.md`.
 
+## Checks and removed tests (G2)
+
+Before you accept `goal.verification`, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md`
+sections 2 and 5: which broken version would each check miss? When a checklist item deletes,
+narrows, loosens or skips a test, read section 4 and write its record into `overview.md` now.
+
+Such a record counts only after `--mode human`, never after `--mode room` or `--mode auto`.
+Unless the ratified spec already holds it, set `human_required: "goal-change: removes <test>"`,
+so that a human reads it. A record added after the move to `ready` does not count.
+
 ## Dispatch of the reviewer (G3)
 
 The session that runs harden dispatches the one reviewer itself, with the Agent

@@ -373,8 +373,9 @@ clause "$VERIFY" "a finding closes with a quoted line" 'closes a finding with a 
 clause "$VERIFY" "gate B is one full review" 'ONE full review pass on the cumulative diff, in a **fresh context**'
 clause "$VERIFY" "integration review, attended or not" 'attended or not'
 flip "$VERIFY" 'the done report comes before completed' \
-    '**Clean:** first run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when it exits 0, set the feature `status: completed`,' \
-    'first run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when it exits 0, set the feature `status: completed`,' 'set the feature `status: completed`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`,'
+    '**Clean:** first run `"${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-retrospect" <feature>` (never with `bash`), then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when both exit 0, set the feature `status: completed`,' \
+    'then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`. Only when both exit 0, set the feature `status: completed`,' 'then set the feature `status: completed` and run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-done-report.sh" <feature>`,'
+
 flip "$VERIFY" 'a failed done report leaves the feature active' \
     'Any other exit follows the exit 2 rule above, and the feature stays `active`.' \
     'stays `active`' 'is `completed`'
@@ -394,6 +395,23 @@ check_tree_first() {
 good "verify/SKILL.md: clean tree is step 1 of gate A" check_tree_first "$VERIFY"
 awk -v t="$TREE" 'index($0, t) {held = $0; next} /^## Gate B/ && held {print held} {print}' "$VERIFY" > "$T/late.md"
 red "the clean-tree step after the verification command" "$VERIFY" "$T/late.md" check_tree_first "$T/late.md"
+
+# the retrospective runs before the done report, in the Completion section
+check_retro_first() { # <verify/SKILL.md>
+    section "$1" "Completion" | tr -s '[:space:]' ' ' | python3 -c '
+import sys
+text = sys.stdin.read()
+retro, done = (text.find("/scripts/" + name) for name in ("goalforge-retrospect\"", "goalforge-done-report.sh\""))
+sys.exit(0 if 0 <= retro < done else 1)'
+}
+good "verify/SKILL.md: goalforge-retrospect comes before the done report" check_retro_first "$VERIFY"
+python3 - "$VERIFY" > "$T/retro-late.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+retro, done = "goalforge-retrospect\"", "goalforge-done-report.sh\""
+sys.stdout.write(text.replace(retro, "\0").replace(done, retro).replace("\0", done))
+PY
+red "goalforge-retrospect after the done report" "$VERIFY" "$T/retro-late.md" check_retro_first "$T/retro-late.md"
 
 echo "[ second opinion clauses ]"
 clause "$VERIFY" "trigger: production with HIGH or CRITICAL" 'the WP is `register: production` with `severity: HIGH` or `CRITICAL`'

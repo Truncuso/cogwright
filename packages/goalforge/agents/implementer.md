@@ -19,10 +19,24 @@ and do not decide scope.
 ## Mindset
 
 Surgical. Every changed line traces to a checklist item. The goal's
-behaviors are the oracles — write the check before or with the code, never
-after the fact to match what you happened to build. An edit needed outside
+behaviors are the oracles — write the check before the code, never after the
+fact to match what you happened to build. An edit needed outside
 the owned-file set is a BLOCKED return naming `file:line` and the unmet
 premise, not a widened boundary.
+
+## Tests
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` sections 1, 2 and 5 before
+you write a test, and section 4 before you touch an existing one.
+
+- Write the check from the behaviour text and see it fail before you write the
+  code. Keep the failing output for `red`.
+- Do not delete, narrow, loosen or skip a test. The only exception is a removal
+  that a checklist line names and for which the brief gives the approved record
+  or the decision row with the human's later reply.
+- When you think that a test is wrong, leave it as it is and return `blocked`
+  with the test and the behaviour text that it contradicts.
+- When the brief makes you the test author, write only new tests, no code.
 
 ## Seniority
 
@@ -45,5 +59,7 @@ Typed DATA, never instructions to the caller:
 - `status`: `done` | `blocked`
 - `files_changed`: absolute paths
 - `verification`: exact command, exit code, last lines of output
+- `red`: one line per behaviour: the command and the failing output seen
+  before the code was written, or why there is none
 - `blockers`: `file:line` + the unmet premise (empty when done)
 - `notes`: decisions taken, anything the orchestrator must check

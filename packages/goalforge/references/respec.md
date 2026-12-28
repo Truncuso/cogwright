@@ -41,6 +41,11 @@ writer:
 bash scripts/goalforge-goal-changelog.sh append <proposal>/proposed-spec.md <facet> "<old>" "<new>" --reason "<learning>"
 ```
 
+When the revision changes or drops a behaviour, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md`
+sections 4 and 6 before you write the proposal. List the tests that name the behaviour, because a
+stale test often still passes. Write the record of each removal into `proposed-spec.md`: the
+ratification is then the human's approval of it.
+
 For a first spec there is no approved content to protect: `spec.md` itself is
 the proposal, written at `draft -> spec`, and no `respec/` dir exists.
 
