@@ -121,6 +121,15 @@ if [ -f "$OVERVIEW" ]; then
   check FIXTURE "overview fixture has status: ready" "status: ready" "$OVERVIEW"
 fi
 
+# The same ceiling as execute, harden and verify. CI runs this file but not the
+# budget block of the package harness, so the check has to be here too.
+LC="$(wc -l < "$SKILL_MD")"
+if [ "$LC" -le 125 ]; then
+  echo "  PASS [STATIC-CONTRACT]: SKILL.md <= 125 lines (got $LC)"; PASS=$((PASS+1))
+else
+  echo "  FAIL [STATIC-CONTRACT]: SKILL.md <= 125 lines (got $LC)"; FAIL=$((FAIL+1))
+fi
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then
