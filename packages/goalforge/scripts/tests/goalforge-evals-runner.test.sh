@@ -185,7 +185,7 @@ start_full() {
 }
 for sig in TERM:143 INT:130; do
   S="$W/${sig%:*}"
-  start_full "$S" 2
+  start_full "$S" 60 # never ends by itself while the test looks
   until_ok 400 test -e "$S.pids" && kill -s "${sig%:*}" "$RUN_PID"
   until_ok 400 gone "$RUN_PID" || kill -KILL "$RUN_PID" # a runner that hangs is a FAIL, not a hang here
   wait "$RUN_PID" 2>/dev/null
@@ -194,6 +194,8 @@ for sig in TERM:143 INT:130; do
   verdict $? "b4: after ${sig%:*} the sleeping stub and its child are gone" "$S.out"
   [ "$(rc "$S.out")" = "${sig#*:}" ] && [ ! -e "$S.emit.ran" ] && ! grep -qE '^=== Results|^\{"skill"' "$S.out"
   verdict $? "b4: after ${sig%:*} exit ${sig#*:}, no Results line, no JSON row, no emitter call" "$S.out"
+  grep -qx 'stopped without a verdict: alpha/evals/run.sh' "$S.out.err"
+  verdict $? "b4: after ${sig%:*} the file that was running is named" "$S.out"
 done
 S="$W/nosignal"
 start_full "$S" 0

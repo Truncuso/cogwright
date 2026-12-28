@@ -49,9 +49,10 @@ FAIL=0
 source "$SKILL_DIR/evals/lib/pool.sh" || exit 2
 JOBS="${GOALFORGE_EVAL_JOBS:-$(pool_jobs 12)}"
 FILE_LIMIT="${GOALFORGE_EVAL_FILE_LIMIT:-180}"
-for number in "$JOBS" "$FILE_LIMIT"; do
+EMIT_TIMEOUT="${SKILL_EVAL_EMIT_TIMEOUT:-30}"
+for number in "$JOBS" "$FILE_LIMIT" "$EMIT_TIMEOUT"; do
   [[ "$number" =~ ^[1-9][0-9]*$ ]] && continue
-  echo "GOALFORGE_EVAL_JOBS and GOALFORGE_EVAL_FILE_LIMIT must be whole numbers above 0, got: $number" >&2
+  echo "GOALFORGE_EVAL_JOBS, GOALFORGE_EVAL_FILE_LIMIT and SKILL_EVAL_EMIT_TIMEOUT must be whole numbers above 0, got: $number" >&2
   exit 2
 done
 
@@ -66,7 +67,12 @@ fi
 RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/goalforge-run-sh.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN_TMP"' EXIT
 stop_run() {
+  local rel
   trap '' TERM INT
+  # Results are printed at the end, so this is the only trace of a file that hangs.
+  for rel in "${QUEUE[@]}"; do
+    [ -s "$RUN_TMP/jobs/${KEY[$rel]}.rc" ] || echo "stopped without a verdict: $rel" >&2
+  done
   pool_stop
   exit "$1"
 }
@@ -104,6 +110,7 @@ EMPTY_SEARCHES=()
 NEXT_TEXT=0
 
 queue_file() {
+  [ -z "${KEY[$1]:-}" ] || return 0  # two patterns can find the same file
   KEY[$1]=${#QUEUE[@]}
   QUEUE+=("$1")
 }
@@ -809,7 +816,7 @@ fi
 # can never block the eval run.
 if [ -n "$EMIT_BIN" ] && [ -f "$EMIT_BIN" ] && [ -x "$EMIT_BIN" ]; then
   ROW_TMO=()
-  command -v timeout >/dev/null 2>&1 && ROW_TMO=(timeout "${SKILL_EVAL_EMIT_TIMEOUT:-30}")
+  command -v timeout >/dev/null 2>&1 && ROW_TMO=(timeout "$EMIT_TIMEOUT")
   ${ROW_TMO[@]+"${ROW_TMO[@]}"} "$EMIT_BIN" --skill packages/goalforge --pass-rate "$ROW_RATE" \
     --harness-sha "$ROW_HSHA" --skill-name goalforge --commit-sha "$ROW_COMMIT" >&2 2>&1 || true
 fi
