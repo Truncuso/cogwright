@@ -39,8 +39,9 @@ It is emitted as one `log()` line naming that verification command.
 The SECOND OPINION likewise gets no `agent()` node: its dispatch row runs on a
 non-native provider, so its `model` is a PROVIDER model id that
 `agent({model: ...})` cannot dispatch. It is emitted as one `log()` line naming
-`scripts/goalforge-second-opinion.sh`. No agent node the compiler emits ever
-carries a non-Claude model id.
+`scripts/goalforge-second-opinion.sh` and the condition for the call, which
+verify gate C decides. No agent node the compiler emits ever carries a
+non-Claude model id.
 
 ADMITTED EXECUTION (wp-08). An `implement` row on a non-native provider
 compiles iff the DEFAULT admission table (`goalforge_admission.ADMITTED_PATH`,
@@ -110,8 +111,14 @@ GATES: tuple[tuple[str, str], ...] = (
 # The second opinion is NOT a gate node: its dispatch row runs on a non-native
 # provider, so its `model` is that PROVIDER's id (e.g. an ollama model), which
 # `agent({model: ...})` cannot dispatch natively. Like gate A it is emitted as a
-# log() line naming the deterministic script that owns the leg.
+# log() line naming the deterministic script that owns the leg. The line must not
+# order the call: whether it is due is decided in verify gate C, not here.
 SECOND_OPINION_SCRIPT = "scripts/goalforge-second-opinion.sh"
+SECOND_OPINION_NOTE = (
+    "the second opinion is a leaf leg — no agent node and no step of this workflow; "
+    "it belongs to verify gate C (verify/SKILL.md), which calls "
+    f"{SECOND_OPINION_SCRIPT} only when its trigger holds, and never unattended"
+)
 
 # wp-08: an ADMITTED non-native implement row is never an agent() node. It is
 # a leaf leg run through this ONE pinned wrapper, keyed by the admission row
@@ -504,11 +511,6 @@ def compile_admitted_script(
         else "gate A is deterministic — no agent node; the WP declares no "
              "goal.verification.command"
     )
-    second_opinion = (
-        "the second opinion is a leaf leg — no agent node; run: "
-        f"{SECOND_OPINION_SCRIPT} <wp> --feature-dir <feature> "
-        "--verdict <gate-C verdict> --diff <wp diff>"
-    )
     description = (
         f"Compiled from the {wp_name} checklist: {len(items)} items on the "
         f"ADMITTED leaf leg ({resolution['task_class']}, {provider}, "
@@ -535,7 +537,7 @@ def compile_admitted_script(
         "  phase(\"gates\");\n"
         f"  log({js(description)});\n"
         f"  log({js(gate_a)});\n"
-        f"  log({js(second_opinion)});\n"
+        f"  log({js(SECOND_OPINION_NOTE)});\n"
         "  return pipeline(\n"
         "    [LEG],\n"
         # Stage 1 runs the wrapper; stages 2 and 3 are gates B and C, each
@@ -657,12 +659,6 @@ def compile_script(
              "goal.verification.command"
     )
 
-    second_opinion = (
-        "the second opinion is a leaf leg — no agent node; run: "
-        f"{SECOND_OPINION_SCRIPT} <wp> --feature-dir <feature> "
-        "--verdict <gate-C verdict> --diff <wp diff>"
-    )
-
     description = (
         f"Compiled from the {wp_name} checklist: {len(items)} items in "
         f"{len(nodes)} batch nodes over {len(grouped)} stages, then gates B/C "
@@ -685,7 +681,7 @@ def compile_script(
         "  phase(\"gates\");\n"
         f"  log({js(description)});\n"
         f"  log({js(gate_a)});\n"
-        f"  log({js(second_opinion)});\n"
+        f"  log({js(SECOND_OPINION_NOTE)});\n"
         "  return pipeline(\n"
         f"{body}\n"
         "  );\n"

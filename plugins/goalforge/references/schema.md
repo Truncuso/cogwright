@@ -106,24 +106,6 @@ Skills reference `<PLANS_ROOT>` as a placeholder and never hardcode a location.
 
 ---
 
-## Retry budget resolution (`SDD_MAX_RETRIES`)
-
-The per-task evaluation retry cap (inner cap; see `goalforge-execute` Step 6 and
-`## Retry cap`) is resolved at runtime from the **`SDD_MAX_RETRIES`** env var:
-
-1. **`SDD_MAX_RETRIES` env var** — if set to a positive integer, use it verbatim.
-2. **Default** — `3` attempts per task before escalation.
-
-This is the single authoritative resolution point; skills reference
-`SDD_MAX_RETRIES` (default 3) rather than hardcoding the number. It is the
-**inner** cap only — independent of the goal loop's `outer_max_iter`, which is
-unaffected.
-
-The `relationships:` edge vocabulary is shared with the memory-overhaul page
-schema so the same Kuzu graph indexes both memory pages and work packages.
-
----
-
 ## WP stage vocabulary
 
 Every work package moves through the C2 status enum, stored as `status:` in
@@ -132,8 +114,8 @@ frontmatter:
 | Stage | Meaning | Evidence required |
 |---|---|---|
 | `spec` | Goal + verification defined | Measurable goal written; `## Checklist` items drafted |
-| `hardened` | Reviewed, open questions resolved | One harden review pass recorded; zero `open` items in `## Open Questions` |
-| `ready` | Approved for exec | Human approval recorded; `depends_on` WPs are `ready`+ |
+| `hardened` | Gates G1-G4 of harden passed | One `gate.result` row per gate; the reason of the G3 row starts with `skipped:` when no review was due; zero `open` items in `## Open Questions` |
+| `ready` | Approved for exec | A `-> ready` ledger row with mode `room`, `auto` or `human`; `depends_on` WPs are `ready`+ |
 | `executing` | `goalforge-execute` running | At least one checklist item checked in `## Checklist` |
 | `implemented` | Deterministic eval passed + one commit landed | Gate A evidence recorded; not yet quality-signed-off |
 | `verified` | Passed verification | `goalforge-verify` gates A/B/C PASS with evidence |
@@ -142,10 +124,9 @@ frontmatter:
 
 Transitions are forward by default. A regression (e.g. `hardened → spec`) is
 allowed and must be logged in `findings.md`. `hardened → ready` (WP gate, in
-`goalforge-harden`) is human-gated by default — except that it may
-**auto-advance under the signal-scoped rule** (see `state-machine.md`
-§Policy); a WP with `human_required:` set is never auto-advanced regardless of
-signal. `abandoned` and `archived` are terminal.
+`goalforge-harden`) has three doors: room, the auto-advance predicate and the
+human (`state-machine.md` §Policy). What a set `human_required:` does to them:
+"`human_required`" below. `abandoned` and `archived` are terminal.
 
 ---
 
@@ -240,12 +221,12 @@ parallel: false                   # may a sibling WP run concurrently?
 contract_slice: [C1, C3]          # spec.md `## Interface Contract` subsection
                                   # ids this WP depends on — see "Contract-slice
                                   # hash (per-WP)" below
-human_required: null              # null, or "<reason>" naming why a human must
-                                  # gate this WP (irreversible action, HIGH
-                                  # severity + production, or any WP author
-                                  # judgment call) — see spec.md Interface
-                                  # Contract §C7. A set human_required: is never
-                                  # auto-advanced by the signal-scoped rule.
+human_required: null              # null, or "<come-back id>: <reason>" when the human
+                                  # must decide or do something for this WP.
+                                  # See "`human_required`" below.
+review: requested                 # optional; absent normally. Asks harden G3 for
+                                  # one reviewer on this WP whatever its severity
+                                  # and register — see "review: requested" below.
 plan: <feature>                   # parent feature slug
 tags: [tag1, tag2]
 relationships:
@@ -293,12 +274,12 @@ marker is the link, the Risks row is the record). `[deferred]` stays for
 genuinely-later questions that carry no risk decision; `[assumption]` stays
 for assumed answers. Do not use `[risk-accepted]` without the id payload.
 
-**`answered_by: agent` (C7).** An unattended harden may resolve an open
-question via an agent respondent instead of a human: the bullet carries
-`[answered: <resolution>] (answered_by: agent)`. A question the agent cannot
-resolve with confidence is **parked**, not guessed — it stays `open` and
-surfaces at the next human touchpoint. Goal facets (`outcome`,
-`verification`, and any question that would change either) are **never**
+**`answered_by: agent` (C7).** An agent respondent may resolve an open question
+instead of a human: the bullet carries
+`[answered: <resolution>] (answered_by: agent)`. It decides a vague question that fits none of the seven come-backs and
+marks the bullet `[assumption]`. Only a question that fits one of the seven
+stays `open` and comes back under that id (`references/come-backs.md`). Goal
+facets (`outcome`, `verification`, and any question that would change either) are **never**
 agent-answered — only a human may resolve those.
 
 ---
@@ -387,7 +368,9 @@ writer:** `goalforge-transition.sh` (never hand-edit). Each row:
   "reason": "<short why — the decision rationale>", "override": <bool>,
   "commit": "<full 40-char sha>",
   // ── attribution stamp (auto-filled by goalforge-attribution.sh; degrade → "unknown") ──
-  "mode": "human" | "auto",          // human-gated edge vs autonomous engine
+  "mode": "human" | "auto" | "room", // human-gated edge vs autonomous engine; "room" = hardened -> ready under the approved alignment's room (C3)
+  "room_ref": "alignment.md@<sha256 first 12>",  // only on a "room" row: the approval the advance relied on
+  "ready_commit": "<code-repo HEAD sha>",         // optional, every -> ready row (any mode) when --code-root resolves; audit field, no reader
   "actor": "human:<git user.name>" | "<skill|auto>",
   "session": "<CLAUDE_CODE_SESSION_ID>",
   "model": "<opus|sonnet|deepseek-v4-pro|…>",
@@ -401,6 +384,92 @@ autonomous-run counterpart to a human approver. Alternatives/why are
 **referenced** (`decision_ref` → ADR `Considered Options` / `findings.md`),
 never duplicated into the row. Readers/validators **tolerate older rows** that
 predate the stamp (additive fields; missing = un-stamped, not invalid).
+`room_ref` and `ready_commit` are additive in the same way: `goalforge-transition.sh` writes `room_ref` on a `--mode room` row, and `ready_commit` on every `-> ready` row when `--code-root` names a git work tree.
+
+---
+
+## Alignment record — `<feature>/alignment.md`
+
+The human-side terms of a feature, written in the alignment session from the
+human's answers (goalforge-working-agreement spec C1). Optional: a feature without
+`alignment.md` behaves exactly as before. The shipped template is
+`references/templates/alignment.md`; `goalforge-validate.sh` checks every field
+and enum below (ERROR on a missing field, an unknown enum value, or any top-level
+key outside this set).
+
+```yaml
+---
+type: alignment
+alignment_version: 1            # record version of this contract; integer >= 1
+feature: <feature>
+created: YYYY-MM-DD
+work_mode: build                # build | solve | explore | taste
+room:
+  covers: [hardened->ready]     # enum, today one value; [] = no room
+budget:
+  level: normal                 # quick | normal | thorough | open | exact
+  estimate: {elapsed: PT6H, tokens: null}   # ISO-8601 duration; tokens int or null
+  pace: finish-fast             # finish-fast | use-available
+metric: null                    # solve mode: {command: "<cmd>", target: "<op value>"}
+delivery: [decided-alone, evidence-for-done]   # what the human receives at done
+---
+```
+
+Body sections: `## Why`, `## What good looks like`, `## Notes`. Goal, constraints and
+boundaries live in `spec.md` and are not copied. The template's first body line is
+the marker `<!-- Template: alignment v4 (frontmatter-first, flat layout) -->`.
+
+**What works today.** `build` is the only work mode with rules today; a feature with
+another `work_mode` runs under the build rules. No script compares the spend with
+`budget`, so the agent does (come-back: `boundary`).
+
+**No approval fields.** The file carries none (an `approved_by`, `approved_at` or
+similar key is a validator ERROR): approval lives only in the `alignment.approved`
+trace row, so the hash is not circular and a draft cannot look approved.
+
+### Approval row — `alignment.approved`
+
+Written by `goalforge-alignment.sh approve <feature-dir> --reply "<verbatim reply>"`
+through `goalforge-trace-emit` into `<feature>/trace-events.jsonl` (row schema:
+`references/trace-events.md`):
+
+| Field | Semantics |
+|---|---|
+| `feature` | The `feature:` of alignment.md. |
+| `sha256` | 64-hex sha256 of alignment.md at approval. |
+| `alignment_version` | The file's `alignment_version`. |
+| `covers` | The file's `room.covers` at approval. |
+| `reply` | The human's reply, verbatim. |
+| `session` | Origin session id (`unknown` on degrade). |
+
+- A later row supersedes the earlier one (re-alignment); the newest row is the one checked.
+- **Approved alignment** (the validator's and the room gate's predicate): `alignment.md`
+  exists and its sha256 equals the newest `alignment.approved` row. An edit after
+  approval makes it unapproved until approved again.
+- The script refuses (exit 2, no row) under `SDD_AUTONOMY=unattended`, and a
+  `room.covers` that gains a value the previous row did not cover unless the reply
+  quotes that value verbatim ("widening not quoted"); with no previous row nothing is
+  a widening. It never writes the transition ledger: the status ledger keeps its
+  single writer. No check proves a human typed the reply (same trust as `--mode human`).
+
+### `human_required`
+
+It is `null`, or `"<come-back id>: <reason>"` when the human must decide or do
+something for this WP. The ids are the seven in `references/come-backs.md`. Do not
+set it for production with severity HIGH or for a migration: those hold without it.
+It is set once: an agent may set it, never change or clear it.
+
+Any set value holds `hardened -> ready` under `--mode room` and `--mode auto`, also
+one without an id (`references/state-machine.md` §Policy). At `schema_version >= 6`
+`goalforge-transition.sh` enforces this rule; below 6 the agent checks it
+(`harden/SKILL.md`). For a value without an id
+`goalforge-validate.sh` WARNs and shows the form, only in a feature with an approved
+alignment.
+
+### `review: requested`
+
+- `review: requested` (optional WP frontmatter key): asks harden G3 to run one
+  reviewer on this WP whatever its severity and register. Absent is the normal case.
 
 ---
 
@@ -660,8 +729,9 @@ evidence gate — `goalforge-transition.sh <wp> hardened --mode evidence
 above; a bare-`--reason` revert on the `ready→hardened` edge is refused. The
 transition emits `reharden.proposed` / `reharden.accepted` trace events whose
 payloads mirror `kind`/`locator`/`summary` plus the evidence path (see
-`references/trace-events.md`). The reverse `hardened→ready` re-promotion keeps
-its human gate unchanged.
+`references/trace-events.md`). The reverse `hardened→ready` re-promotion takes
+the same three doors as the first promotion: room, the auto-advance predicate and the
+human.
 
 ---
 

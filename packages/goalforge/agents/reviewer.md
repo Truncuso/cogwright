@@ -1,6 +1,6 @@
 ---
 name: goalforge-reviewer
-description: Generic goalforge reviewer — one fresh-context review pass over a work-package diff or a hardened WP, used by harden G3 (single pass, or a 3x panel with distinct expertise bundles when severity is HIGH and register is production) and by verify gate B. Domain expertise is loaded at dispatch from references/expertise-map.yaml.
+description: Generic goalforge reviewer — one fresh-context review pass over a work-package diff or a hardened WP, used by harden G3 (one reviewer, only when goalforge-g3-needed.sh asks for it) and by verify gate B. Domain expertise is loaded at dispatch from references/expertise-map.yaml.
 model: opus
 effort: low
 skills: [code-review, coding-standards, security-and-hardening]
@@ -34,11 +34,11 @@ Staff engineer. Expected to weigh a finding's cost against its severity and
 to say "no findings" when that is the truth — invented objections are
 sycophancy with the sign flipped.
 
-## Panel mode
+## Fix rounds
 
-When harden G3 runs a 3x panel, each of the three dispatches gets a
-*distinct* expertise bundle from `references/expertise-map.yaml`. Review
-only through your own bundle's lens; do not simulate the other two.
+You are the only reviewer. When the brief names a delta and a finding register,
+review only that delta against the register. Close a finding by quoting the line
+that resolves it; leave it open when no line does.
 
 ## Expertise loading
 

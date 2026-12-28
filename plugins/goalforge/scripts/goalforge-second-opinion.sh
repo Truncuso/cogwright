@@ -25,6 +25,12 @@
 #                + <wp>/findings.md (a missing findings.md is omitted and
 #                noted in the reason)
 #
+# Unattended runs: with SDD_AUTONOMY set to exactly `unattended` no provider is
+# ever called. The script writes one second_opinion.skipped row, reason
+# `egress-withheld`, and exits 0 before it reads the dispatch file, builds a
+# payload or looks for a leaf: nobody is there to stop a transfer that should
+# not happen. No flag lifts this.
+#
 # Trace rows (via scripts/goalforge-trace-emit, best-effort):
 #   second_opinion.ok      — leaf ran, its turn completed (exit 0, or exit 4
 #                            budget_exceeded/budget_check_failed: the result is
@@ -42,7 +48,8 @@
 #                            opinion). `reason` carries the same 200-char
 #                            excerpt plus `non-verdict-result`; `decision_ref`
 #                            still points at the full leaf envelope.
-#   second_opinion.skipped — reason `no-payload` (neither --verdict nor --diff
+#   second_opinion.skipped — reason `egress-withheld` (unattended, see above),
+#                            `no-payload` (neither --verdict nor --diff
 #                            resolves to a non-empty file: there is nothing to
 #                            take an opinion ON), `dispatcher-absent` (leaf
 #                            missing or not executable), `egress-none`,
@@ -169,6 +176,13 @@ persist_leaf_output() {
         echo ""
     fi
 }
+
+# --- unattended: no provider call --------------------------------------------
+if [[ "${SDD_AUTONOMY:-}" == "unattended" ]]; then
+    PROVIDER=""; MODEL=""
+    emit second_opinion.skipped "egress-withheld"
+    exit 0
+fi
 
 # --- nothing to opine on? --------------------------------------------------
 # Both inputs empty (flag absent, or the file is missing/zero-length) means the

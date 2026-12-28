@@ -798,9 +798,9 @@ else bad "b9: missing WP dir under --reset -> exit 2 (rc=$rc9nowp)"; fi
 
 # header documents --reset, the refused prefix and the internal-error prefix.
 HEADER_TEXT="$(awk '/^set -uo pipefail/{exit} {print}' "$STOP")"
-if printf '%s' "$HEADER_TEXT" | grep -q -- '--reset' \
-   && printf '%s' "$HEADER_TEXT" | grep -q 'refused' \
-   && printf '%s' "$HEADER_TEXT" | grep -q 'internal error'; then
+if grep -q -- '--reset' <<<"$HEADER_TEXT" \
+   && grep -q 'refused' <<<"$HEADER_TEXT" \
+   && grep -q 'internal error' <<<"$HEADER_TEXT"; then
     ok "b9: the header comment documents --reset, the refused prefix and the internal-error prefix"
 else
     bad "b9: the header comment documents --reset, the refused prefix and the internal-error prefix"
@@ -1035,24 +1035,45 @@ SKILL_MD="$SD/../../harden/SKILL.md"
 if grep -q 'already parked' "$SKILL_MD"; then ok "b14: harden/SKILL.md mentions 'already parked'"
 else bad "b14: harden/SKILL.md mentions 'already parked'"; fi
 
-EXIT3_BLOCK="$(sed -n '70,71p' "$SKILL_MD")"
-REENTRY_LINE="$(sed -n '74p' "$SKILL_MD")"
-if printf '%s' "$EXIT3_BLOCK" | grep -q 'park-seq='; then ok "b14: the exit-3 guidance (lines 70-71) cites park-seq="
-else bad "b14: the exit-3 guidance (lines 70-71) cites park-seq="; fi
-if printf '%s' "$REENTRY_LINE" | grep -q 'park-seq='; then ok "b14: the re-entry line (74) cites park-seq="
-else bad "b14: the re-entry line (74) cites park-seq="; fi
+# The three sentences are found by content, so a moved line does not matter. A
+# copy without the sentence must fail the same check.
+b14_exit3() { # <SKILL.md>: exit 3 output -> who writes what, and cite the seq
+    local bullet
+    bullet="$(awk '/^- /{f = 0} /^- \*\*Exit 3 output:\*\*/{f = 1} /^$/{f = 0} f' "$1")"
+    grep -qF 'PARK — … park-seq=<N>' <<<"$bullet" \
+        && grep -qF 'already parked' <<<"$bullet" \
+        && grep -qF 'Cite `park-seq=<N>`' <<<"$bullet"
+}
+b14_reset() { # <SKILL.md>: every --reset command cites the park it answers
+    local lines; lines="$(grep -F -- '--reset --reason' "$1")"
+    [ -n "$lines" ] && ! grep -qvF 'park-seq=' <<<"$lines"
+}
+b14_report() { # <SKILL.md>: a stage report belongs to a NEW park, or to door 3 of the ready gate
+    local lines; lines="$(grep -F 'goalforge-stage-report.sh" harden' "$1")"
+    grep -qF 'PARK —' <<<"$lines" \
+        && ! grep -qvF -e 'PARK —' -e '# door 3 only' <<<"$lines" \
+        && ! grep -qi 'every exit 3' <<<"$lines"
+}
+b14_pair() { # <label> <fn> <sed script that removes or breaks the sentence>
+    local copy="$WORK/b14-copy.md"
+    if "$2" "$SKILL_MD"; then ok "b14: $1"; else bad "b14: $1"; fi
+    sed "$3" "$SKILL_MD" > "$copy"
+    if cmp -s "$SKILL_MD" "$copy"; then bad "b14: $1 — the known-bad edit matched nothing"
+    elif "$2" "$copy"; then bad "b14: $1 — known-bad copy stays green"
+    else ok "b14: $1 — known-bad copy fails"; fi
+}
+b14_pair "the exit-3 guidance cites park-seq=" b14_exit3 '/^- \*\*Exit 3 output:\*\*/,/Cite `park-seq=/d'
+b14_pair "the exit-3 guidance without the seq" b14_exit3 's/Cite `park-seq=<N>`//'
+b14_pair "the re-entry command cites park-seq=" b14_reset '/--reset --reason/d'
+b14_pair "the re-entry command without the seq" b14_reset '/--reset --reason/s/park-seq=<N>//'
 if grep -qiE 'append[^.]*harden: ceiling-breached' "$SKILL_MD"; then
     bad "b14: SKILL.md must not instruct the agent to append the harden: ceiling-breached line itself"
 else
     ok "b14: SKILL.md does not instruct the agent to append the harden: ceiling-breached line itself"
 fi
-LINE67="$(sed -n '67p' "$SKILL_MD")"
-if printf '%s' "$LINE67" | grep -q -- 'PARK —' \
-   && ! printf '%s' "$LINE67" | grep -qi 'every exit 3'; then
-    ok "b14: line 67 scopes the stage-report call to a NEW park (PARK — output), not every exit 3"
-else
-    bad "b14: line 67 scopes the stage-report call to a NEW park (PARK — output), not every exit 3"
-fi
+b14_pair "the stage-report call belongs to a NEW park (PARK — output), not every exit 3" b14_report '/goalforge-stage-report.sh" harden/d'
+b14_pair "the stage-report call on every exit 3" b14_report '/goalforge-stage-report.sh" harden/s/# on a NEW park.*/# on every exit 3/'
+b14_pair "the gate's stage-report call names door 3" b14_report '/goalforge-stage-report.sh" harden/s/# door 3 only.*//'
 
 echo ""
 echo "goalforge-harden-reset.test.sh: $PASS passed, $FAIL failed"

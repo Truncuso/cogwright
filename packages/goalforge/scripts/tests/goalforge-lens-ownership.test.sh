@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # goalforge-lens-ownership.test.sh — wp-12: every review concern class has one
-# named owner in both harden's single-pass mode and the verify cluster, and a
-# skipped lens's concerns are re-attributed by a written rule.
+# named owner in harden G3 and one in the verify gates, and the concerns of a
+# skipped G3 are re-attributed by a written rule.
 #
-# b1: table names every concern class exactly once per mode, is a superset of
-#     the T1-pinned minimum class list (verbatim tokens).
-# b2: every owner is a member of the closed owner set (expertise-map.yaml
-#     by_extension/by_tag/by_task_type keys for panel mode; literal
-#     `harden G3` for single-pass mode; literal `Gate A`/`Gate B`/`Gate C` for
-#     the verify cluster, with `owned-files-scope` pinned to `Gate A`).
+# b1: table names every concern class exactly once, is a superset of
+#     the T1-pinned minimum class list (verbatim tokens), and has exactly the three
+#     expected columns (one owner for harden, one for verify).
+# b2: every owner is a member of the closed owner set (literal `harden G3` for
+#     harden; literal `Gate A`/`Gate B`/`Gate C` for verify, with `owned-files-scope` pinned to `Gate A`).
 # b3: harden/SKILL.md and verify/SKILL.md point at the table by path (not a
 #     paraphrase), neither restates it, and both stay <= 125 lines.
-# b4: a re-attribution rule section exists and no single-pass owner cell uses
+# b4: a re-attribution rule section exists and no harden owner cell uses
 #     accepted-risk/deferred/skipped/none vocabulary.
 #
 # Each check function below returns 0 (structurally valid) or 1 (a violation
@@ -28,7 +27,6 @@ PKG="$(cd "$SD/../.." && pwd)"
 TABLE="$PKG/references/lens-ownership.md"
 HARDEN_SKILL="$PKG/harden/SKILL.md"
 VERIFY_SKILL="$PKG/verify/SKILL.md"
-EXPERTISE_MAP="$PKG/references/expertise-map.yaml"
 FIX="$PKG/evals/fixtures/lens-ownership"
 
 PASS=0; FAIL=0
@@ -41,7 +39,7 @@ PINNED_CLASSES=(correctness error-handling complexity-delta root-cause-ai-slop \
 
 # ── shared parsers ──────────────────────────────────────────────────────────
 
-# One TAB-separated "class<TAB>panel<TAB>single<TAB>verify" line per data row.
+# One TAB-separated "class<TAB>harden<TAB>verify" line per data row.
 # Scoped to the literal "## Concern-class ownership table" heading line: the
 # first `|` line seen after that heading is the header row, the next is the
 # `---` separator (skipped), and scanning stops for good at the first blank
@@ -57,27 +55,21 @@ extract_rows() {
     seen && !active && /^[ \t]*\|/ { active = 1; next }
     active && /^[ \t]*\| *-/ { next }
     active && /^[ \t]*\|/ {
-      for (i = 2; i <= 5; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i) }
+      for (i = 2; i <= 4; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i) }
       cls = $2; gsub(/`/, "", cls)
-      printf "%s\t%s\t%s\t%s\n", cls, $3, $4, $5
+      printf "%s\t%s\t%s\n", cls, $3, $4
       next
     }
     active && /^[ \t]*$/ { exit }
   ' "$1"
 }
 
-# One key per line found under by_extension/by_tag/by_task_type in expertise-map.yaml.
-extract_closed_panel_keys() {
-  awk '
-    /^(by_extension|by_tag|by_task_type):/ { inblock = 1; next }
-    /^[A-Za-z_]/ { inblock = 0 }
-    inblock && /^  [^ ]/ {
-      line = $0
-      sub(/^  /, "", line)
-      split(line, a, ":")
-      print a[1]
-    }
-  ' "$1"
+# check_columns <file>: the table under the heading has exactly these columns.
+check_columns() {
+  local got
+  got="$(awk '/^## Concern-class ownership table[ \t]*$/ { seen = 1; next } seen && /^[ \t]*\|/ { print; exit }' "$1")"
+  [ "$got" = '| Concern class | Harden owner | Verify owner |' ] || { echo "unexpected columns: $got"; return 1; }
+  return 0
 }
 
 # check_b1 <file>: prints violations, exits 0 iff none.
@@ -96,13 +88,13 @@ check_b1() {
   local dupes
   dupes="$(awk 'seen[$0]++ {print}' <<< "$classes")"
   if [ -n "$dupes" ]; then
-    echo "class owned twice in the same mode: ${dupes//$'\n'/ }"; rc=1
+    echo "class owned twice: ${dupes//$'\n'/ }"; rc=1
   fi
 
   local empties
-  empties="$(awk -F'\t' '$2=="" || $3=="" || $4=="" {print $1}' <<< "$rows")"
+  empties="$(awk -F'\t' '$2=="" || $3=="" {print $1}' <<< "$rows")"
   if [ -n "$empties" ]; then
-    echo "class left unowned in some mode: ${empties//$'\n'/ }"; rc=1
+    echo "class left unowned: ${empties//$'\n'/ }"; rc=1
   fi
   return "$rc"
 }
@@ -110,17 +102,15 @@ check_b1() {
 # check_b2 <file>: prints violations, exits 0 iff every owner is in its closed set.
 check_b2() {
   local file="$1" rc=0
-  local keys rows
-  keys="$(extract_closed_panel_keys "$EXPERTISE_MAP")"
+  local rows
   rows="$(extract_rows "$file")"
 
-  while IFS=$'\t' read -r cls panel single verify; do
+  while IFS=$'\t' read -r cls harden verify; do
     [ -z "$cls" ] && continue
-    grep -qxF "$panel" <<< "$keys" || { echo "panel owner outside closed set: $cls=$panel"; rc=1; }
-    [ "$single" = "harden G3" ] || { echo "single-pass owner not the literal 'harden G3': $cls=$single"; rc=1; }
-    [ "$verify" = "Gate A" ] || [ "$verify" = "Gate B" ] || [ "$verify" = "Gate C" ] || { echo "verify-cluster owner not 'Gate A'/'Gate B'/'Gate C': $cls=$verify"; rc=1; }
+    [ "$harden" = "harden G3" ] || { echo "harden owner not the literal 'harden G3': $cls=$harden"; rc=1; }
+    [ "$verify" = "Gate A" ] || [ "$verify" = "Gate B" ] || [ "$verify" = "Gate C" ] || { echo "verify owner not 'Gate A'/'Gate B'/'Gate C': $cls=$verify"; rc=1; }
     if [ "$cls" = "owned-files-scope" ] && [ "$verify" != "Gate A" ]; then
-      echo "owned-files-scope verify-cluster owner must be 'Gate A': got $verify"; rc=1
+      echo "owned-files-scope verify owner must be 'Gate A': got $verify"; rc=1
     fi
   done <<< "$rows"
   return "$rc"
@@ -131,11 +121,11 @@ check_b4_vocab() {
   local file="$1" rc=0
   local rows
   rows="$(extract_rows "$file")"
-  while IFS=$'\t' read -r cls panel single verify; do
+  while IFS=$'\t' read -r cls harden verify; do
     [ -z "$cls" ] && continue
-    local lc="${single,,}"
+    local lc="${harden,,}"
     if [[ "$lc" == *"accepted risk"* || "$lc" == *"deferred"* || "$lc" == *"skipped"* || "$lc" == "none" ]]; then
-      echo "single-pass cell uses skipped/deferred/accepted-risk vocabulary: $cls=$single"; rc=1
+      echo "harden cell uses skipped/deferred/accepted-risk vocabulary: $cls=$harden"; rc=1
     fi
   done <<< "$rows"
   return "$rc"
@@ -164,6 +154,7 @@ check_line_cap() {
 
 echo "[ b1: coverage + T1-pinned class superset ]"
 expect_ok  check_b1 "$TABLE"
+expect_ok  check_columns "$TABLE"
 expect_bad check_b1 "$FIX/bad-unowned-class.md"
 expect_bad check_b1 "$FIX/bad-duplicate-owner.md"
 expect_bad check_b1 "$FIX/bad-missing-pinned-class.md"
@@ -200,6 +191,12 @@ sed '/references\/lens-ownership\.md/d' "$HARDEN_SKILL" > "$TMP/harden-no-pointe
 sed '/references\/lens-ownership\.md/d' "$VERIFY_SKILL" > "$TMP/verify-no-pointer.md"
 cat "$HARDEN_SKILL" "$TABLE" > "$TMP/harden-with-table.md"
 cat "$VERIFY_SKILL" "$TABLE" > "$TMP/verify-with-table.md"
+
+# A table that splits an owner into a second harden column fails.
+sed -e 's/^| Concern class | Harden owner |/| Concern class | Harden owner | Second harden owner |/' \
+    -e 's/| harden G3 |/| code | harden G3 |/' "$TABLE" > "$TMP/table-second-owner.md"
+expect_bad check_columns "$TMP/table-second-owner.md"
+expect_bad check_b2 "$TMP/table-second-owner.md"
 
 expect_bad check_pointer "$TMP/harden-no-pointer.md"
 expect_bad check_pointer "$TMP/verify-no-pointer.md"

@@ -32,21 +32,21 @@ steps:
       status: ready
 
   - skill: goalforge/harden
-    purpose: "Gates G1-G4 per WP: frontier deps, preharden + section lint, one review pass, goal validate + hash + changelog; spec → hardened → ready"
+    purpose: "Gates G1-G4 per WP: frontier deps, preharden + section lint, one review pass only when it is due, goal validate + hash + changelog; spec → hardened → ready"
     precondition:
       target: wp
       status: spec    # harden also admits a respec re-entry at ready or hardened and a hardened WP resuming at the hardened → ready gate (references/respec.md §Re-entry)
-    human_gated: true    # hardened → ready
+    human_gated: true    # hardened → ready, by the first of three doors that opens: room, auto, human
 
   - skill: goalforge/execute
-    purpose: "Dispatch one owning agent against the WP checklist, run goal.verification.command, land one commit; ready → executing → implemented"
+    purpose: "Build the WP in the session or through one dispatched owner when that pays, run goal.verification.command, land one commit; ready → executing → implemented"
     precondition:
       target: wp
       status: ready
     workflow_script: run/workflows/<wp>.js   # compiled by scripts/goalforge-workflow-compile.py; launched via the Workflow tool
 
   - skill: goalforge/verify
-    purpose: "Gates A (deterministic + owned-files boundary), B (fresh-context diff review), C (goal judge + one foreign second opinion); implemented → verified"
+    purpose: "Gates A (deterministic + owned-files boundary), B (fresh-context diff review), C (goal judge, plus a second opinion when its trigger holds); implemented → verified"
     precondition:
       target: wp
       status: implemented

@@ -41,7 +41,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 LOG_NAME = "trace-events.jsonl"
 LOCK_NAME = "trace-events.lock"
 # Envelope order for emitted rows (readability; JSON key order is not semantic).
@@ -87,7 +87,11 @@ _JSON_TYPES = {
 }
 
 
-def _type_ok(value, typ: str) -> bool:
+def _type_ok(value, typ) -> bool:
+    if isinstance(typ, list):  # draft-07 type array: any listed type matches
+        return any(_type_ok(value, t) for t in typ)
+    if typ == "null":
+        return value is None
     if typ == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if typ == "number":
@@ -100,7 +104,7 @@ def _validate(instance, schema, path: str = "") -> list[str]:
     """Return a list of validation error strings ([] == valid).
 
     Supports the keyword subset the trace schema and the stage.report payload
-    schema use: type (incl. `array`), enum, const, minimum, pattern, required,
+    schema use: type (incl. `array`, `null` and type arrays), enum, const, minimum, pattern, required,
     properties, additionalProperties(false), items, minItems, oneOf, allOf, and
     if/then (no else). Sibling
     keywords are conjunctive (implicit allOf), matching draft-07. `$ref` is NOT

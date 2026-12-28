@@ -11,7 +11,10 @@ depends_on: []
 owned_files: []              # the WP's file boundary; verify gate A diff must be a subset
 parallel: false
 contract_slice: [C1, C2, C3, C4, C5, C6, C7]
-human_required: null         # null, or "<reason>" naming why a human must gate this WP
+# human_required is null, or "<come-back id>: <reason>" when the human must decide or do
+# something for this WP. Set once; any value holds the gate. Not for production with severity
+# HIGH or for a migration: those hold without it.
+human_required: null
 plan: <feature>
 tags: []
 relationships: []

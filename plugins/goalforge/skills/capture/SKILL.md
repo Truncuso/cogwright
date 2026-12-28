@@ -105,6 +105,12 @@ downstream spike-candidate note and skips the grill; capture flags, it never
 spikes. At most **one** grill runs per capture; a second vague reading becomes a
 `## Notes` line instead (same carrier as below).
 
+**Invoked from `/spec`:** this intake grill (`preset: capture-intake`) is folded into
+the alignment session of `goalforge-spec` (its Step 2a). Capture still scaffolds
+`overview.md`; the grill's questions are then asked in that one conversation, with
+no stop between capture and spec, and `intake_grill: done` is stamped when they are
+done. Run on its own, capture runs the grill here as described below.
+
 **Resolve the engine first.** *Resolvable* := the `interview` skill (plugin
 `interview@cogwright`) appears in the session skill listing. Check this **before**
 evaluating the vague branch; unresolvable → take the non-vague path.

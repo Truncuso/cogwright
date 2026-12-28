@@ -895,7 +895,7 @@ fi
 
 # ── Delegate to Python for all YAML-aware logic ─────────────────────────────
 
-python3 - "$PLANS_DIR" "$STRICT" "$QUIET" "$STALE_DAYS" "$REQUIRE_COMMIT" "$FEATURE" "$SHOW" "$LIST_STATUS" "$GOAL_HASH_SH" "$CODE_ROOT" <<'PYEOF'
+python3 - "$PLANS_DIR" "$STRICT" "$QUIET" "$STALE_DAYS" "$REQUIRE_COMMIT" "$FEATURE" "$SHOW" "$LIST_STATUS" "$GOAL_HASH_SH" "$CODE_ROOT" "$SCRIPT_DIR" <<'PYEOF'
 import sys
 import os
 import re
@@ -920,6 +920,13 @@ show           = sys.argv[7] == '1'
 list_status    = sys.argv[8]
 goal_hash_sh   = sys.argv[9] if len(sys.argv) > 9 else ''
 code_root_arg  = sys.argv[10] if len(sys.argv) > 10 else ''
+script_dir     = sys.argv[11] if len(sys.argv) > 11 else ''
+
+# Alignment-record checks live in goalforge_validate_alignment.py (keeps this
+# script under the 100KB pre-commit limit). No bytecode in the scripts tree.
+sys.dont_write_bytecode = True
+sys.path.insert(0, script_dir)
+import goalforge_validate_alignment as _gva
 
 today = date.today()
 
@@ -1065,6 +1072,8 @@ def classify(path: Path):
         return 'feature'
     if name == 'spec.md':
         return 'spec'           # feature-altitude goal block lives here (schema v4)
+    if name == 'alignment.md':
+        return 'alignment'      # the human-side alignment record (spec C1)
     if re.match(r'^task-\d+', name):
         return 'task'
     return 'other'
@@ -1158,6 +1167,10 @@ for md_path in sorted(plans_dir.rglob('*.md')):
         err(md_path, f"invalid YAML frontmatter — {fm.msg.splitlines()[0]}",
             "fix the frontmatter; common cause: a double-quoted `verify:` scalar "
             "with `\\|` / `\\.` (invalid YAML escapes) — single-quote it or use a block scalar")
+        continue
+    if kind == 'alignment' and not isinstance(fm, dict):
+        err(md_path, "alignment.md has no YAML frontmatter mapping",
+            "Start from references/templates/alignment.md")
         continue
     if fm is None:
         continue
@@ -1643,6 +1656,15 @@ def check_register(path, fm, status):
             "Set goal.verification.strategy to judge or human — see schema.md "
             "§WP frontmatter register NB")
 
+def check_alignment(path, fm):
+    for msg, suggest in _gva.check_alignment(fm):
+        err(path, msg, suggest)
+
+def check_human_required_under_room(path, fm):
+    w = _gva.human_required_warning(fm, path.parent.parent)
+    if w:
+        warn(path, w)
+
 def check_status_monotonicity(path, status, child_task_statuses):
     """WP/task status-monotonicity coherence — the deterministic backstop for the
     reverse-transition supersession model. A reverse transition keeps child tasks
@@ -1936,6 +1958,9 @@ for path, kind, fm, has_ckpt in all_files:
                           f"WP table Status `{cell}` for `{row_id}` != its overview status `{w_status}`",
                           "status: frontmatter is the source of truth — fix the table cell")
 
+    elif kind == 'alignment':
+        check_alignment(path, fm)
+
     elif kind == 'spec':
         # Feature-altitude goal block (schema v4). Integrity-checked when present;
         # no required-field/enum checks (specs predate this and may omit them).
@@ -1968,6 +1993,7 @@ for path, kind, fm, has_ckpt in all_files:
         check_status_monotonicity(path, status, _child_task_statuses)
         check_register(path, fm, status)
         check_owned_files_base(path, fm, status)
+        check_human_required_under_room(path, fm)
 
         # ── Drift: WP "## Tasks" table Status cell == the named task's status: ──
         for row_id, cell in parse_status_table(read_body(path), {'task'}):

@@ -137,9 +137,17 @@ grep -q 'log("gate A is deterministic .* no agent node; run: bash scripts/tests/
 grep -q 'label: "second opinion"' "$SCRIPT" \
     && bad "the second opinion must not be an agent node (non-native provider model)" \
     || ok "the second opinion is not an agent node"
-grep -q 'log("the second opinion is a leaf leg .* no agent node; run: scripts/goalforge-second-opinion.sh' "$SCRIPT" \
-    && ok "second-opinion log() names scripts/goalforge-second-opinion.sh" \
-    || bad "second-opinion log() names scripts/goalforge-second-opinion.sh"
+# The line states whose step it is and when; it never orders the call.
+assert_second_opinion_line() { # $1 = script  $2 = label
+    local line; line="$(grep 'log("the second opinion' "$1")"
+    if [[ "$line" == *'belongs to verify gate C (verify/SKILL.md)'*'only when its trigger holds, and never unattended'* ]] \
+       && [[ "$line" == *scripts/goalforge-second-opinion.sh* && "$line" != *'run: '* && "$line" != *--verdict* ]]; then
+        ok "second-opinion log() names the condition and does not order the call ($2)"
+    else
+        bad "second-opinion log() names the condition and does not order the call ($2): $line"
+    fi
+}
+assert_second_opinion_line "$SCRIPT" "fixture dispatch"
 
 # N2 INVARIANT: no agent node in a compiled script carries a non-Claude model
 # id. The allowed set is the Claude tier vocabulary the Agent/Workflow tool
@@ -520,6 +528,7 @@ if [ -f "$B1_JS" ]; then
     parse_check "$B1_JS" && ok "b1 admitted script parses as ESM ($PARSER)" \
                          || bad "b1 admitted script parses as ESM ($PARSER)"
     assert_claude_models "$B1_JS" "admitted leg"
+    assert_second_opinion_line "$B1_JS" "admitted leg"
 fi
 # LEG as data, straight from the emitted file (b5 needs leaf + leaf_sha256).
 leg_field() { python3 -c '

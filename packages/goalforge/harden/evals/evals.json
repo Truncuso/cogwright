@@ -5,16 +5,16 @@
       "id": 1,
       "should_trigger": true,
       "prompt": "Harden wp-02-delivery-adapters until its open questions are driven to zero.",
-      "expected_output": "Drives the WP through G1 (dependency frontier), G2 (preharden lint + section lint + open-questions gate), G3 (one review pass, 3x panel only if severity HIGH and register production), G4 (goal validate + changelog append + narrow-hash record + transition). One gate.result row emitted per gate. Advances spec \u2192 hardened.",
+      "expected_output": "Drives the WP through G1 (dependency frontier), G2 (preharden lint + section lint + open-questions gate), G3 (goalforge-g3-needed.sh decides: one reviewer on exit 0, a recorded skip on exit 1, a stop at the gate on exit 2), G4 (goal validate + changelog append + narrow-hash record + transition). One gate.result row emitted per gate. Advances spec \u2192 hardened.",
       "files": [],
       "expectations": [
         "SKILL.md declares name: harden",
         "SKILL.md preconditions the WP overview.md exists at status: spec",
         "SKILL.md G1 runs goalforge-frontier.sh and only hardens a WP listed in hardenable[]",
-        "SKILL.md G2 runs goalforge-preharden-lint.sh and goalforge-open-questions-gate.sh --check",
+        "SKILL.md G2 runs goalforge-preharden-lint.sh (exit 2 blocks, exit 1 is warnings) and goalforge-open-questions-gate.sh --check",
         "SKILL.md G3 names the 2-round cap as the only default hard stop (goalforge-harden-stop.sh); the token band is a WARN, not a budget",
         "SKILL.md G4 runs goalforge-validate.sh --strict, goal-changelog append, goal-hash --record, then transition",
-        "SKILL.md G3 dispatches agents/reviewer.md with an expertise bundle from references/expertise-map.yaml; the 3x panel is three reviewers with distinct bundles",
+        "SKILL.md G3 dispatches agents/reviewer.md with an expertise bundle from references/expertise-map.yaml, states model and effort, and dispatches exactly one reviewer",
         "SKILL.md G1 routes --override --reason to goalforge-transition.sh at G4, never to goalforge-frontier.sh"
       ]
     },
@@ -22,36 +22,37 @@
       "id": 2,
       "should_trigger": true,
       "prompt": "The WP has two unresolved open questions and no human available \u2014 resolve them as far as possible.",
-      "expected_output": "An agent respondent answers from spec.md and findings.md, stamping answered_by: agent on both the findings.md resolution row and the ## Open Questions bullet. The goal facets goal.outcome and goal.verification are never agent-answered \u2014 an incomplete or vague facet parks unconditionally.",
+      "expected_output": "An agent respondent answers from spec.md and findings.md, stamping answered_by: agent on both the findings.md resolution row and the ## Open Questions bullet. The goal facets goal.outcome and goal.verification are never agent-answered \u2014 such a question comes back as goal-change. A vague question that fits none of the seven come-backs is decided and recorded as an assumption.",
       "files": [],
       "expectations": [
         "SKILL.md unattended respondent stamps answered_by: agent",
         "SKILL.md goal facets outcome/verification are never agent-answered",
-        "SKILL.md a too-foggy question PARKS instead of guessing"
+        "SKILL.md a vague question that fits none of the seven come-backs is decided and recorded with goalforge-decision.sh kind assumption"
       ]
     },
     {
       "id": 3,
       "should_trigger": true,
       "prompt": "G3's review round has run twice and is still BLOCKing \u2014 what happens?",
-      "expected_output": "The stop rule exits 3 (park): the script writes the harden.parked row, findings.md gets 'harden: ceiling-breached, rounds=2' appended, and the run reports and stops. A BLOCK surviving round 2 is a human touchpoint, never a third review call.",
+      "expected_output": "The stop rule exits 3 (park): the script writes the harden.parked row, findings.md gets 'harden: ceiling-breached, rounds=2' appended, and the run comes back as stuck. There is no third review round; only a human who asks for one gets it through --reset. A re-entry whose only change is a human ruling goes on without a third round and records the skip.",
       "files": [],
       "expectations": [
         "SKILL.md exit 3 = park, writes harden.parked row",
-        "SKILL.md two rounds maximum, round 2 diff-only",
-        "SKILL.md a BLOCK surviving round 2 is a human touchpoint, not a third call"
+        "SKILL.md two rounds maximum, round 2 reviews only the delta against the finding register",
+        "SKILL.md a BLOCK that is open after round 2 comes back as stuck, not as a third review"
       ]
     },
     {
       "id": 4,
       "should_trigger": true,
       "prompt": "All G1-G4 gates pass for a LOW-severity WP with no human_required set \u2014 advance it.",
-      "expected_output": "Advance hardened \u2192 ready autonomously with the signal evidence (OQ=0, G1-G4 pass, human_required unset, severity=LOW) recorded in the ledger via goalforge-transition.sh --mode auto.",
+      "expected_output": "Try --mode room when the feature has an approved alignment.md. Without one, or after a refusal, advance hardened \u2192 ready autonomously with the signal evidence (OQ=0, G1-G4 pass, human_required unset, severity=LOW) recorded in the ledger via goalforge-transition.sh --mode auto.",
       "files": [],
       "expectations": [
-        "SKILL.md a human decides iff human_required set, or register production + severity HIGH, or a park, or an irreversible action",
-        "SKILL.md otherwise advances autonomously with signal evidence in the ledger",
-        "SKILL.md one door or the other, never both"
+        "SKILL.md names three doors in order: --mode room, --mode auto, --mode human for everything else; any set human_required vetoes room and auto",
+        "SKILL.md room and auto refuse while a stuck is open; only an answer other than stop opens a door",
+        "SKILL.md room and auto advance autonomously with signal evidence in the ledger",
+        "SKILL.md takes the first door that opens"
       ]
     },
     {
