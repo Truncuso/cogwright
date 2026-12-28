@@ -13,11 +13,13 @@ vendor model IDs. The per-stage `model`/`effort`/`provider`/`endpoint`/
 `egress` actually dispatched are configured in `references/dispatch.yaml`,
 whose stage keys equal the roles below.
 
-- **tier** — the `low`/`medium`/`high` band from `ROLE_TIER[role][profile]`.
+- **tier** — the `low`/`medium`/`high`/`sonnet-medium`/`opus-medium` band from `ROLE_TIER[role][profile]`.
 - **model** — the concrete model class via `COMPLEXITY_MODEL`
-  (`low → sonnet`, `medium → opus`, `high → opus`).
+  (`low → sonnet`, `medium → opus`, `high → opus`, `sonnet-medium → sonnet`,
+  `opus-medium → opus`).
 - **effort** — the derived dispatch effort via `tier_to_dispatch`
-  (`low → low`, `medium → low`, `high → high`).
+  (`low → low`, `medium → low`, `high → high`, `sonnet-medium → medium`,
+  `opus-medium → medium`).
 
 Blast radius (auth / schema / migration / exported API / 3+ files) is detected
 deterministically and forces the `high` tier (→ `opus` @ `high`) for every role
@@ -43,6 +45,9 @@ downgraded.
 | panel | high / opus / high | high / opus / high |
 | integration-review | medium / opus / low | high / opus / high |
 | second_opinion | low / sonnet / low | low / sonnet / low |
+| capture | low / sonnet / low | low / sonnet / low |
+| spec | medium / opus / low | medium / opus / low |
+| decompose | opus-medium / opus / medium | opus-medium / opus / medium |
 
 ## Register-conditioned rows
 
