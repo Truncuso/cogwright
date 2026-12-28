@@ -81,7 +81,7 @@ Premise check: a referenced symbol, file, or invariant that does not exist is a
 When you believe the WP is complete, run `goal.verification.command` exactly as written, plus
 repo lint and type check, and record the run as one gate A row, pass or fail. A test written
 first that fails as intended, and a worker's own inner runs, get no row. Write the `red` lines, the worker's or your own, to
-`<wp>/findings.md`: per behaviour the command and the failing output seen before the code, or why there is none. Gate C reads them.
+`<wp>/findings.md` under `## Red`: per behaviour the command and the failing output seen before the code, or why there is none. Gate C reads them.
 `<wp-id>` is the name of the WP directory; the row must carry it, otherwise `goalforge-stuck.sh` cannot count the row.
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-trace-emit" --feature-dir <PLANS_ROOT>/<feature> \

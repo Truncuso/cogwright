@@ -74,13 +74,14 @@ ONE full review pass on the cumulative diff, in a **fresh context**, with a **mo
 `${CLAUDE_PLUGIN_ROOT}/references/expertise-map.yaml`. It reads the diff, not the plan files, for the Gate B concern
 classes of `${CLAUDE_PLUGIN_ROOT}/references/lens-ownership.md`. A CRITICAL or HIGH finding writes `result: fail`; MEDIUM
 and LOW go to the register only.
-- **Removed tests:** list each test that the diff deletes, narrows, loosens or skips. For each one the briefs of gates B and C name the file and commit
-  that hold its record, or the row in `trace-events.jsonl` with the human's later reply, or say that there is none (`references/test-design.md` section 4).
+- **Removed and changed tests:** before you write the briefs of gates B and C, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 4.
+  List each test that the diff deletes, narrows, loosens, skips or gives a new expected result. For each one both briefs name the file and commit
+  that hold its record or approved text, or the row in `trace-events.jsonl` with the human's later reply, or say that there is none.
 
 ## Gate C — goal judge
 
 Judge the diff against the WP `goal:` object by dispatching `${CLAUDE_PLUGIN_ROOT}/agents/evaluation-expert.md`, which owns the
-binary rubric. Its brief names the plans root, quotes the `red` lines from `<wp>/findings.md` and leaves out the implementer's own assessment. Any FAIL is a not-met verdict and writes `result: fail`.
+binary rubric. Its brief names the plans root, quotes the `red` lines from `<wp>/findings.md` (`## Red`) and leaves out the implementer's own assessment. Any FAIL is a not-met verdict and writes `result: fail`.
 
 **Second opinion.** It is triggered when the WP is `register: production` with `severity: HIGH` or `CRITICAL`,
 or the verdict is borderline (the judge could not fully settle a behavior) or flipped (it differs from the

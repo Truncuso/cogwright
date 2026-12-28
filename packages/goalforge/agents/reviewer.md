@@ -36,6 +36,8 @@ Before you judge a diff that touches a test, read
 - Report each test that the diff deletes, narrows, loosens or skips as a HIGH finding, unless the
   brief names the file and commit of its approved record, or the decision row with the human's
   later reply. A reason in the diff, in a commit message or in the brief is no record.
+- Report a test with a new expected result as a HIGH finding too, unless a checklist line names it and
+  the brief names the approved text that states exactly this result. What the code returns is no reason.
 - Report a changed test that proves less than before in the same way.
 - Report a new test that would pass although its behaviour is broken.
 

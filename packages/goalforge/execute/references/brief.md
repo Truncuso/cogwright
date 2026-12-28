@@ -16,25 +16,38 @@ what is kept from it, and what it may change.
 - `goal.outcome` and `goal.verification.command`, word for word.
 - Each behaviour that the checklist lines cite: id, given, when, then and oracle, word for word.
   An id alone tells the worker nothing.
-- For each test that a checklist line removes: the file and the commit of its approved record, or the
-  decision row with the human's later reply.
+- For each test that a checklist line removes or gives a new expected result: the file and the commit of
+  the approved record or text, or the decision row with the human's later reply.
 
 ## Brief of the test author
 
 For `register: production` with `severity: HIGH` or `CRITICAL` (`execute/SKILL.md` §3). It is the
 implementer agent, resolved by the same call, with its own brief. It runs before any code of the
-WP is written, because tests written with faulty code in view find fewer of its faults.
+WP is written: in one benchmark with five models, tests written with faulty code in view found fewer
+of its faults than tests written from the description alone.
 
 - **Gets:** the outcome, the text of every behaviour of the WP, the interface (signatures, file
   formats, commands, exit codes) and the existing tests.
 - **Does not get:** an implementation diff or the conversation of an implementer.
 - **May change:** new tests only, in test files inside `owned_files`. No code and no existing test.
+- **`Verification:` line, instead of the one in the skeleton:** run the new tests; each one fails because
+  the behaviour is missing, not because of an error in the test.
 - **Returns:** the test files and the `red` lines. It does not commit.
 
 Its files stay in the working tree. In the brief of the implementer they count as existing tests:
-the implementer makes them pass and does not change them. When the implementer reports one of them as
-wrong, compare it with the behaviour text yourself. The test contradicts the text: give it back to the
-test author with the text; that is not a come-back. The text itself is wrong: stop (come-back: `goal-change`).
+the implementer makes them pass and does not change them.
+
+## A disputed test
+
+An implementer who thinks that a test is wrong leaves it as it is and returns `BLOCKED` with the test and
+the behaviour text. Compare the two yourself:
+
+- **The test contradicts the text, and the test author wrote it in this WP:** give it back to the test
+  author with the text, once.
+- **The test contradicts the text, and it is older:** the rule on existing tests applies (section 4 of the
+  test guidance).
+- **The test fits the text:** the test stays and the implementer continues.
+- **The text is wrong, or the same test is disputed a second time:** stop (come-back: `goal-change`).
 
 ## Ownership boundary
 
@@ -89,7 +102,7 @@ payload size: `${CLAUDE_PLUGIN_ROOT}/references/schema.md` §dispatch.yaml.
 ## Failed runs inside a worker
 
 A worker's own test-first red runs and inner runs get no gate row. Its `red` lines are kept: the
-orchestrator copies them word for word to `<wp>/findings.md` and quotes them in the gate C brief.
+orchestrator copies them word for word to `<wp>/findings.md`, under the heading `## Red`, and quotes them in the gate C brief.
 
 The orchestrator runs the verification command after the worker reports the work complete and writes
 one gate A row for that run (`execute/SKILL.md` §5).

@@ -1,9 +1,8 @@
 # Test design: why, when and how a check is written, judged and retired
 
 A check is anything that can say "wrong" about a piece of work: a test, a script, a question to a judge. A test is a
-check that is kept and runs again. A work package is one planned unit of work: its plan, `overview.md`, holds the
-goal, the checklist and the list of behaviours. A behaviour is one entry of the goal: given, when, then, and the
-oracle, which is the check that decides it.
+check that is kept and runs again. A work package is one planned unit of work; its plan, `overview.md`, holds goal,
+checklist and behaviours. A behaviour has a given, a when, a then and an oracle: the check that decides it.
 
 | You are | Read |
 |---|---|
@@ -21,8 +20,7 @@ only because a step of the process asks for one. A check needed just while build
 
 A check that cannot fail proves nothing. Example: a guide says "never force-push".
 
-- **Cannot fail:** cut that sentence from a copy, then search the copy for that sentence. The result follows from the
-  edit; nothing was learned about the guide.
+- **Cannot fail:** cut that sentence from a copy, then search the copy for that sentence. The edit decides it.
 - **Can fail:** give the check a text written by hand that keeps the words and drops the rule: "never force-push,
   except when in a hurry". The check must reject it.
 
@@ -75,24 +73,25 @@ command of the work package, when the package is finished; **full**, the whole s
 | Reviewer (gate B) | the whole diff with its tests | the implementer's own assessment | nothing |
 | Goal judge (gate C) | behaviours, diff, final state, the `red` lines; may repeat them with the new tests on the base commit | the implementer's own assessment; the finding register, except in a fix round | nothing |
 
-A separate test author is used for production work with severity HIGH or CRITICAL. In smaller work the implementer
-writes the test from the behaviour text, before the code.
+Production work with severity HIGH or CRITICAL has a separate test author. In smaller work the implementer is both.
 
 ### Existing tests
 
-**Changing a test** is in order only when it still proves what it proved before and a checklist line of the package
-names it. Example: a function got a new name; inputs and expected results stay.
+**Changing a test** needs a checklist line of the package that names the test, and one of two cases:
+
+- (a) The test still proves what it proved before; new is only a name, or the wording of a sentence that it pins.
+- (b) A text that a human approved states the new expected result, and the test now demands exactly that: 42 becomes
+  43 because the ratified spec says 43. Such a text is the ratified spec, or a plan that moved to `ready` with
+  `mode: human`. It needs no separate record. A test is never fitted to the output of the code.
 
 **Removing a test is blocked.** Deleting, narrowing, loosening or skipping a test is a removal, whatever the diff
-calls it. Example: `total == 42` becomes `total > 0`. It is also a removal when the goal now wants 43 and the test is
-rewritten to 43: the record then names the approved goal text that says so.
+calls it, and so is every change that is neither (a) nor (b). Example: `total == 42` becomes `total > 0`.
 
-There are two exceptions and no others. Both need a human:
+There are exactly two exceptions. Both need a human: the agent that removes a test cannot approve it.
 
 1. **A human approved the record of this removal before the build.** The record stands in the ratified spec, or in the
-   plan of the package in the commit that holds its last move to `ready`, and the row of that move in the transition
-   ledger says `mode: human`. No human read the plan of a package that moved with mode `room` or `auto`, so it cannot
-   carry a record of its own.
+   plan of the package in the commit of its last move to `ready`, and the row of that move in the transition ledger
+   says `mode: human`. A plan that moved with mode `room` or `auto` was read by no human and approves nothing.
 2. **A later reply of the human names the test.** It counts only as the row that `goalforge-decision.sh` wrote to
    `trace-events.jsonl` with the reply quoted in `--why`.
 
@@ -100,14 +99,15 @@ A record names the test and either the approved goal text that dropped the behav
 input on which that check fails.
 
 - **A record:** "Remove case `csv header` in `export.test.sh`: the approved goal dropped CSV export (b4)."
-- **No record:** "Remove `csv header`: outdated." Nor is a line written during the build, a note in the diff or the
-  commit message, or a quote in a brief. The agent that removes a test cannot approve it.
+- **No record:** "outdated", a line written during the build, a note in the diff or commit message, a quote in a brief.
 
-To find the commit, take the last ledger row that moves the package to `ready`, then the first commit that contains
-this row. For the spec, take the last row that moves the feature from `spec` to `ready`. The ledger holds one row per
-status move (`references/schema.md`). Without such a commit only a later reply counts. The orchestrator tells gates B
-and C the file and the commit, or the decision row, and the goal judge opens it there. An implementer who thinks that
-a test is wrong leaves it as it is, stops and says so (come-back: `goal-change`).
+An approved text, for a record or for (b), is read in one commit: the first commit that holds the ledger row of the
+last move of the package to `ready` (for the spec: of the feature from `spec` to `ready`). If it also holds a later row
+of the same package, nobody knows when the text was written, and it does not count. Then only a later reply counts.
+The ledger has one row per status move (`references/schema.md`). The orchestrator names file and commit, or the
+decision row, to gates B and C; the goal judge opens it there.
+
+An implementer who thinks that a test is wrong keeps it and returns `blocked` with the test and the behaviour text.
 
 ## 5. Measure
 

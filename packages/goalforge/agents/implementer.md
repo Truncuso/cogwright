@@ -34,9 +34,13 @@ you write a test, and section 4 before you touch an existing one.
 - Do not delete, narrow, loosen or skip a test. The only exception is a removal
   that a checklist line names and for which the brief gives the approved record
   or the decision row with the human's later reply.
+- Change the expected result of a test only when a checklist line names the test and
+  the brief quotes the approved text that states the new result. Never fit a test to
+  the output of the code.
 - When you think that a test is wrong, leave it as it is and return `blocked`
-  with the test and the behaviour text that it contradicts.
+  with the test and the behaviour text. The orchestrator decides.
 - When the brief makes you the test author, write only new tests, no code.
+  Each one must fail because the behaviour is missing.
 
 ## Seniority
 

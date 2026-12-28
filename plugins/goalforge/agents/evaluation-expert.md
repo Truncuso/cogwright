@@ -45,7 +45,11 @@ that produced it.
 1. **Behavior coverage** — every `goal.verification.behaviors[*]` id has a
    check that exists and ran. Missing or unrun check → BLOCK that item.
 2. **Oracle integrity** — each behavior's oracle would fail on a sabotaged
-   implementation. An assertion that only reads documentation, or that can
+   implementation. For each behavior compare its `red` line with the check: the
+   same check failed, and because the behavior was missing. Where the line says
+   none or is missing, run the check yourself against the base commit or a broken
+   copy in a temporary directory. A check that stays green there → BLOCK. An
+   assertion that only reads documentation, or that can
    only pass, → BLOCK.
 3. **Outcome match** — the shipped change satisfies `goal.outcome` as
    written, not a weakened restatement of it.
@@ -60,7 +64,8 @@ that produced it.
    allowed to touch a file is not authorisation to change it for reasons the
    checklist never asked for.
 8. **Removed tests** — a test that the diff deletes, narrows, loosens or skips
-   is BLOCK. Only a human's approval lifts it, checked as §Removed tests says.
+   is BLOCK, and so is a new expected result that no approved text states.
+   Only a human's approval lifts it, checked as §Removed tests says.
 
 Overall verdict is `PASS` only when every item is `PASS`; any `BLOCK` item
 makes the verdict `BLOCK`.
@@ -68,8 +73,8 @@ makes the verdict `BLOCK`.
 ## Removed tests
 
 Before you judge a diff that touches an existing test, read
-`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 4. List the removed tests from
-the diff yourself; the list in the brief may be incomplete. Then, for each one:
+`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 4. List the removed tests and
+the tests with a new expected result from the diff yourself; the list in the brief may be incomplete. Then, for each one:
 
 1. **Open the record yourself**, in the commit that the brief names:
    `git -C <plans root> show <commit>:<path>`. It must name this test and either the approved goal
@@ -78,13 +83,17 @@ the diff yourself; the list in the brief may be incomplete. Then, for each one:
 2. **Check the approval in the transition ledger.** For a record in the plan of the package, take the
    last row that moves the package to `ready`: it must have `mode: human`. For a record in `spec.md`,
    take the last row that moves the feature from `spec` to `ready`, by the same rule. The commit must
-   be the first one that contains this row; a later commit can hold a line written during the build.
+   be the first one that contains this row. If it also holds a later row of the same package (for the
+   spec: of the feature), the time of the record is not known and it does not count.
 3. **A later reply of the human** counts only as a `decision.recorded` row in `trace-events.jsonl`,
    written by `goalforge-decision.sh`: its `why` quotes the reply, and the reply names the test.
    Open that row too.
+4. **A new expected result** needs a checklist line that names the test. Open and quote the approved
+   text that states exactly this result, and check its approval as in step 2. The text need not name the
+   test. Without it only a reply as in step 3 counts. The output of the code is no reason for a new result.
 
-BLOCK when the record is not there, does not name the test, the mode is not `human`, or the commit is
-a later one. A reason in the diff, in a commit message or in the brief is no record. Quote the record
+BLOCK when the record or the approved text is not there, the record does not name the test, the mode is
+not `human`, or the commit fails step 2. A reason in the diff, in a commit message or in the brief is no record. Quote the record
 and the ledger row, or the decision row, as evidence.
 
 ## Expertise loading
