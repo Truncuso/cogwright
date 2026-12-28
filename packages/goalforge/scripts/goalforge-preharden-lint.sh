@@ -68,9 +68,15 @@
 #       the WP, and every backticked file-shaped token (contains `/` or ends in
 #       .md/.sh/.py/.json/.yaml/.yml/.txt/.toml) must exist under the WP dir or
 #       one of its ancestors. An unresolved token is an ERROR.
+#   V9  a production goal with `strategy: deterministic` (schema_version 6 and
+#       higher) without `goal.verification.behaviors`, or with a behaviour whose
+#       `oracle` is empty. WARN-only, never ERROR. The frontmatter is read with
+#       PyYAML, so block and flow values count; frontmatter that cannot be read
+#       gives an INFO line instead of a warning.
 #
 # Usage: goalforge-preharden-lint.sh <wp-dir> | --self-test
-# Exit: 0 clean; 1 findings (WARN lines on stdout, gate-consumable);
+# Exit: 0 clean; 1 findings (WARN lines on stdout, gate-consumable; V9 is
+#       always one of these);
 #       2 usage/internal error, OR an ERROR — V5 (schema-6 command-shape or
 #       section-lint failure), V7 (a verify block naming an unresolvable
 #       revision), V8 (an unresolved placeholder or missing named artifact) or
@@ -308,6 +314,55 @@ lint_wp_behaviors() {
            && ! printf '%s' "$atext" | grep -qiE "$V6_FIXTURE_TOKENS"; then
             warn V6 "$base: $bid: oracle resolves against a live corpus root with no shipped fixture root"
         fi
+    done <<EOF
+$rows
+EOF
+}
+
+# V9 helper — one line per missing part of a production deterministic goal.
+# Exit 1 when the frontmatter cannot be read (or PyYAML is absent).
+missing_oracles() {
+    python3 - "$1" 2>/dev/null <<'PY'
+import sys
+import yaml
+lines = open(sys.argv[1], encoding='utf-8').read().split('\n')
+if lines[0].strip() != '---':
+    sys.exit(1)
+end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+if end is None:
+    sys.exit(1)
+fm = yaml.safe_load('\n'.join(lines[1:end]))
+if not isinstance(fm, dict):
+    sys.exit(1)
+goal = fm.get('goal')
+ver = goal.get('verification') if isinstance(goal, dict) else None
+schema = str(fm.get('schema_version'))
+if not (schema.isdigit() and int(schema) >= 6 and fm.get('register') == 'production'
+        and isinstance(ver, dict) and ver.get('strategy') == 'deterministic'):
+    sys.exit(0)
+rows = ver.get('behaviors')
+if not isinstance(rows, list) or not rows:
+    print('goal.verification.behaviors is missing or empty: no behaviour says what the command proves')
+    sys.exit(0)
+for n, row in enumerate(rows, 1):
+    row = row if isinstance(row, dict) else {}
+    oracle = row.get('oracle')
+    if oracle is None or not str(oracle).strip():
+        print(f"behaviour {row.get('id') or f'number {n}'} has an empty oracle: name the check that decides it")
+PY
+}
+
+# V9 — behaviors with oracles on a production deterministic goal. WARN channel only.
+lint_wp_oracles() {
+    local ov="$1/overview.md" base rows line
+    [ -f "$ov" ] || return 0
+    base="$(basename -- "$1")"
+    if ! rows="$(missing_oracles "$ov")"; then
+        echo "INFO [V9] $base: SKIP frontmatter not readable with PyYAML, behaviors not checked"
+        return 0
+    fi
+    while IFS= read -r line; do
+        [ -z "$line" ] || warn V9 "$base: $line"
     done <<EOF
 $rows
 EOF
@@ -624,6 +679,9 @@ EOF
 
     # V6 — heuristic live-corpus-root lint (WARN channel).
     lint_wp_behaviors "$wp"
+
+    # V9 — behaviors with oracles (WARN channel).
+    lint_wp_oracles "$wp"
 
     # V7 — static revision check (never runs a gate); V8 — resolve constraint
     # referents (ERROR channel); PI — path-idiom lint over the WP's docs.

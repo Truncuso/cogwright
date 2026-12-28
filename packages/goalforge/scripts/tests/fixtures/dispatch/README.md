@@ -18,6 +18,8 @@ writable copy `cp -r`s it into its own `mktemp -d` root.
 | `dispatch-nonnative-implement.yaml` | b3 | the `implement` row moved onto a non-native provider with a provider-shaped model id — the compiler must exit 2 rather than emit `agent({model: "glm-5.3:cloud"})` (R3-1) |
 | `expertise-compile.yaml` | b3 | hermetic `expertise-map.yaml` for the compiler's `--expertise` seam (the live map is sibling-owned data) |
 | `wp-compile.md` | b3 | WP overview with 11 checklist items in three `{files:}` groups (A 4, B 4 disjoint from A, C 3 overlapping A), `parallel: true` |
+| `wp-two-behaviors.md` | workflow-compile | `wp-compile.md` with a second behaviour: group B cites only f2, group C cites both; one text has two lines, which stay indented in the prompt |
+| `wp-unknown-behavior.md` | workflow-compile | known-bad: a checklist item cites a behaviour id that `behaviors` does not hold; the compiler must exit 2, name the id and write no script |
 | `spec-no-egress.md` | b6 | feature spec with no `egress:` — the stage row's class stands |
 | `spec-egress-diff-only.md` | b6 | narrowing override, applied |
 | `spec-egress-full.md` | b6 | widening override, ignored with a WARN row |

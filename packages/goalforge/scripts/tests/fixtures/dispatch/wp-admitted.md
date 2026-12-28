@@ -15,6 +15,12 @@ goal:
   verification:
     strategy: deterministic
     command: "bash fixtures/admission/verify.sh"
+    behaviors:
+      - id: b1
+        given: "this fixture and an admitting table"
+        when: "goalforge-workflow-compile.py runs"
+        then: "the implement leg is the admitted leaf"
+        oracle: "goalforge-workflow-compile.test.sh"
 ---
 
 Fixture WP for the wp-08 admitted-execution cases in

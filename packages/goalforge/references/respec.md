@@ -152,6 +152,13 @@ are skipped entirely (a WP whose status moved since is not touched). The apply
 makes no status write and no transition, and prints a JSON report naming the
 superseded and reharden WPs.
 
+The report key `checks_to_revisit` holds one object per superseded or reharden
+WP: `{"wp": "<slug>", "command": "<goal.verification.command>", "oracles": ["<text>"]}`.
+For each, decide which tests to keep, change or retire
+(`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` sections 4 and 6). A WP
+without a readable goal is listed with an empty command and no oracles. On a
+rerun of the applied state the list is empty.
+
 **Reharden gate (`goalforge-transition.sh`).** A transition, not an apply,
 check. Inside its flock section, transition.sh re-reads the WP's status and
 applies the rule of the WP's `schema_version`. At `schema_version >= 6` it

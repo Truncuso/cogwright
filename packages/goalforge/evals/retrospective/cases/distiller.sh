@@ -11,6 +11,8 @@
 #   (d) absent/empty log → explicit empty report, exit 0 (zero-breakage)
 #   (e) propose-only: a run mutates ONLY improvement-report.md (tree-diff)
 #   (f) torn-tail: an unparseable trailing line distills identically
+#   (g) escaped defects written with goalforge-issue reach the report and are
+#       routed to the test guidance
 #   plus the distiller's own hermetic --self-test.
 #
 # Usage: distiller.sh   (exit 0 iff all assertions hold)
@@ -102,6 +104,37 @@ chk "zero-byte log → empty report" "grep -qF 'No issues recorded' '$FD4/$REPOR
 "$RETRO" "$FD" --since 3
 chk "since=3 keeps skill-defect (seq 3)" "grep -qE '\| 3 \| skill-defect' '$FD/$REPORT'"
 chk "since=3 drops retry-wall (seq 0)" "! grep -qE '\| 0 \| retry-wall' '$FD/$REPORT'"
+
+# (g) escaped defects: recorded with goalforge-issue, listed, routed to the test guidance
+FD5="$TMP/feat-escaped"
+mkdir -p "$FD5"
+issue() { "$SCRIPTS/goalforge-issue" --feature-dir "$FD5" --wp wp-01 --kind "$1" --summary "$2" 2>/dev/null; }
+issue escaped-defect "total is wrong for an empty list"
+issue spec-gap "rounding is not specified"
+issue escaped-defect "export drops the last row"
+kinds() { jq -rs 'map(.kind) | join(" ")' "$FD5/$LOG"; }
+chk "all three issues are in the trace" "[ \"\$(kinds)\" = 'escaped-defect spec-gap escaped-defect' ]"
+before="$(cat "$FD5/$LOG")"
+issue escaped-defekt "a kind outside the list"
+chk "a kind outside the list writes no row" "[ \"\$before\" = \"\$(cat '$FD5/$LOG')\" ]"
+
+"$RETRO" "$FD5"
+sed -n '/^## Issues Chased/,/^## Routed/p' "$FD5/$REPORT" > "$TMP/chased.md"
+for s in "total is wrong for an empty list" "export drops the last row"; do
+  chk "Issues Chased lists the escaped defect: $s" "grep -qE '^\| [0-9]+ \| escaped-defect \| wp-01 \| $s \|' '$TMP/chased.md'"
+done
+# routed <report> <kind> <target>: the kind's row under Routed Proposals names the target
+routed() { sed -n '/^## Routed Proposals/,$p' "$1" | grep -F "| $2 | " | grep -qF -- "$3"; }
+chk "escaped-defect routes to the test guidance" "routed '$FD5/$REPORT' escaped-defect references/test-design.md"
+chk "spec-gap keeps its target" "routed '$FD5/$REPORT' spec-gap 'durable fact → \`.memory/\` or a rule'"
+# known-bad: without its routing row the kind falls back to the general rule
+mkdir -p "$TMP/noroute"
+cp "$SCRIPTS/goalforge-trace-read" "$TMP/noroute/"
+sed '/^    "escaped-defect": /d' "$RETRO" > "$TMP/noroute/goalforge-retrospect"
+chk "known-bad: the routing row is gone from the copy" "! cmp -s '$RETRO' '$TMP/noroute/goalforge-retrospect'"
+python3 "$TMP/noroute/goalforge-retrospect" "$FD5"
+chk "known-bad: the copy lists the kind without the test guidance" \
+  "routed '$FD5/$REPORT' escaped-defect learning-routing.md && ! routed '$FD5/$REPORT' escaped-defect references/test-design.md"
 
 # distiller's own hermetic self-test
 "$RETRO" --self-test >/dev/null 2>&1 ; rc=$?

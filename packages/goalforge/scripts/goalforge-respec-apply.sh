@@ -31,7 +31,8 @@
 # Every date written is RATIFIED date=, never the wall clock. `ambiguous` keys
 # are reported, never acted on. On the applied state the WP steps are skipped
 # entirely: a rerun is an exit-0 no-op that writes nothing. No status write, no
-# transition. Prints a JSON report on stdout.
+# transition. Prints a JSON report on stdout; its checks_to_revisit lists command
+# and oracles of each WP of steps 1 and 2, read before the first write.
 set -euo pipefail
 
 FEATURE_DIR="${1:-}"
@@ -44,6 +45,8 @@ fi
 python3 - "$FEATURE_DIR" "$PROPOSAL_DIR" <<'PY'
 import fcntl, hashlib, json, os, re, sys, tempfile
 from pathlib import Path
+
+import yaml
 
 feature = Path(sys.argv[1]).resolve()
 proposal = Path(sys.argv[2]).resolve()
@@ -275,11 +278,32 @@ def wp_plan():
     return plan
 
 
+def check_of(wp_name, text, end):
+    """{wp, command, oracles} from the WP's goal block; empty fields when it has
+    no readable goal, so the WP is still listed."""
+    try:
+        node = yaml.safe_load("\n".join(text.split("\n")[1:end]))
+    except (yaml.YAMLError, ValueError):  # ValueError: an impossible date
+        node = None
+    for key in ("goal", "verification"):
+        node = node.get(key) if isinstance(node, dict) else None
+    node = node if isinstance(node, dict) else {}
+    rows = node.get("behaviors")
+    rows = rows if isinstance(rows, list) else []
+    return {
+        "wp": wp_name,
+        "command": str(node.get("command") or ""),
+        "oracles": [str(b["oracle"]) for b in rows if isinstance(b, dict) and b.get("oracle")],
+    }
+
+
 superseded, reharden, other = [], [], []
 if state == "unapplied":
     plan = wp_plan()
 else:
     plan = []  # applied: the spec copy is the last step, so the WP steps already ran
+revisit = [check_of(ov.parent.name, text, end) for ov, text, end, fm, status, ids, hit in plan
+           if status in ("verified", "ready")]
 
 for ov, text, end, fm, status, ids, hit in plan:
     wp = ov.parent
@@ -350,6 +374,7 @@ print(json.dumps({
     "superseded": superseded,
     "reharden": reharden,
     "other_affected": other,
+    "checks_to_revisit": revisit,
     "ambiguous": diff.get("ambiguous") or [],
     "spec_written": state == "unapplied",
 }))

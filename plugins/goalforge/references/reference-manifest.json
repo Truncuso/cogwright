@@ -279,6 +279,10 @@
     },
     {
       "from": "references/retrospective.md",
+      "path": "references/test-design.md"
+    },
+    {
+      "from": "references/retrospective.md",
       "path": "references/trace-events.md"
     },
     {

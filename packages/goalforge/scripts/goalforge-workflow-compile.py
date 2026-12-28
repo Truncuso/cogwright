@@ -74,6 +74,7 @@ CLI:
 
 Exit codes: 0 compiled (the script path plus a one-line invocation hint on
 stdout); 2 usage, unreadable input, no or malformed frontmatter, no checklist item, an
+item citing an id that `goal.verification.behaviors` does not hold, an
 unresolvable dispatch row, or a non-native implement row that is not admitted
 (missing admission, egress incoherent, unloadable table, HEAD binding).
 """
@@ -165,11 +166,13 @@ pick_agent = _load_pick_agent()
 class ChecklistItem:
     """One `- [ ] Tn <text> {files: a, b} [b1]` row."""
 
-    def __init__(self, item_id: str, text: str, files: list[str], line: str) -> None:
+    def __init__(self, item_id: str, text: str, files: list[str], line: str,
+                 behaviors: list[str]) -> None:
         self.id = item_id
         self.text = text
         self.files = files
         self.line = line
+        self.behaviors = behaviors
 
     @property
     def file_set(self) -> frozenset[str]:
@@ -191,7 +194,8 @@ def parse_checklist(text: str) -> list[ChecklistItem]:
         if m is None:
             continue
         files = [f.strip() for f in m.group("files").split(",") if f.strip()]
-        items.append(ChecklistItem(m.group("id"), m.group("text"), files, stripped))
+        cited = re.findall(r"[^\[\],\s]+", m.group("behaviors") or "")
+        items.append(ChecklistItem(m.group("id"), m.group("text"), files, stripped, cited))
     return items
 
 
@@ -249,16 +253,36 @@ def js(value: str) -> str:
     return json.dumps(value)
 
 
+def prompt_text(value: object) -> str:
+    """One goal value for a prompt; further lines are indented, so that they never
+    read as a line of the compiler."""
+    if value is None or not str(value).strip():
+        return "(none)"
+    return "\n      ".join(str(value).strip().splitlines())
+
+
 def batch_prompt(
-    node: list[ChecklistItem], wp_name: str, persona: str, expertise: list[str]
+    node: list[ChecklistItem], wp_name: str, persona: str, expertise: list[str],
+    frontmatter: dict,
 ) -> str:
+    goal = frontmatter.get("goal")
+    outcome = goal.get("outcome") if isinstance(goal, dict) else None
+    behaviors = goal_behaviors(frontmatter)
+    cited = dict.fromkeys(b for item in node for b in item.behaviors)
     lines = [
         f"You are ONE implementer batch for work package {wp_name}.",
         f"Persona: {persona}",
         f"Expertise refs: {', '.join(expertise) if expertise else '(none)'}",
+        f"Goal outcome: {prompt_text(outcome)}",
+        f"Verification command: {prompt_text(verification_command(frontmatter))}",
         "Implement exactly these checklist items, verbatim as written:",
     ]
     lines += [f"  {item.line}" for item in node]
+    lines.append("Behaviors these items cite:" if cited else "Behaviors these items cite: (none)")
+    for behavior_id in cited:
+        lines.append(f"  {behavior_id}")
+        lines += [f"    {key}: {prompt_text(behaviors[behavior_id].get(key))}"
+                  for key in ("given", "when", "then", "oracle")]
     lines += [
         "Touch only the paths in the {files:} sets above.",
         "Run the work package verification command before returning.",
@@ -585,6 +609,28 @@ def verification_command(frontmatter: dict) -> str:
     return ""
 
 
+def goal_behaviors(frontmatter: dict) -> dict[str, dict]:
+    """The WP's `goal.verification.behaviors` rows by id."""
+    goal = frontmatter.get("goal")
+    verification = goal.get("verification") if isinstance(goal, dict) else None
+    rows = verification.get("behaviors") if isinstance(verification, dict) else None
+    if not isinstance(rows, list):
+        return {}
+    return {str(row["id"]): row for row in rows if isinstance(row, dict) and row.get("id")}
+
+
+def refuse_unknown_behaviors(frontmatter: dict, items: list[ChecklistItem]) -> None:
+    """Every id an item cites must be a behaviour of the goal. Raises ``ValueError``."""
+    known = goal_behaviors(frontmatter)
+    unknown = [f"{item.id} cites {b!r}" for item in items for b in item.behaviors
+               if b not in known]
+    if unknown:
+        raise ValueError(
+            f"unknown behavior id: {'; '.join(unknown)} — goal.verification.behaviors "
+            f"holds {', '.join(known) or 'none'}"
+        )
+
+
 def compile_script(
     frontmatter: dict, items: list[ChecklistItem], dispatch: dict, module,
     expertise_map: dict, overview: Path,
@@ -592,6 +638,7 @@ def compile_script(
     wp_name = str(frontmatter.get("name") or "unnamed-wp")
     is_parallel = bool(frontmatter.get("parallel"))
     touched = sorted({f for item in items for f in item.files})
+    refuse_unknown_behaviors(frontmatter, items)
 
     impl_row = module.stage_row(dispatch, "implement")
     refuse_advisor_only(str(impl_row.get("model")))
@@ -619,7 +666,7 @@ def compile_script(
                         phase_name="batches",
                         model=batch["model"],
                         effort=batch["effort"],
-                        prompt=batch_prompt(node, wp_name, persona, expertise),
+                        prompt=batch_prompt(node, wp_name, persona, expertise, frontmatter),
                         indent="      ",
                     )
                     for node in stage
@@ -632,7 +679,7 @@ def compile_script(
                         phase_name="batches",
                         model=batch["model"],
                         effort=batch["effort"],
-                        prompt=batch_prompt(stage[0], wp_name, persona, expertise),
+                        prompt=batch_prompt(stage[0], wp_name, persona, expertise, frontmatter),
                         indent="    ",
                     )
                 )
@@ -644,7 +691,7 @@ def compile_script(
                     phase_name="batches",
                     model=batch["model"],
                     effort=batch["effort"],
-                    prompt=batch_prompt(node, wp_name, persona, expertise),
+                    prompt=batch_prompt(node, wp_name, persona, expertise, frontmatter),
                     indent="    ",
                 )
             )
