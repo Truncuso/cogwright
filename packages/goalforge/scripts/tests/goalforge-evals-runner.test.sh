@@ -8,6 +8,9 @@
 # b13  log folder; a test file sees neither the strict switch nor the folder
 # b14  the names test runs no child suite; no test starts the real evals/run.sh
 #      or a whole child suite of the real package
+# b16  cases of one test file as jobs: same lines with 1 and 8, none lost;
+#      pool.sh in a caller with set -e
+# b17  the wayfind mutation runner reports each mutation in the order of its list
 # b20  a skipped or repeated file and an empty search are a FAIL
 #
 # Every run is in a package of stubs in a temp dir, never in the real package:
@@ -309,30 +312,184 @@ names_run "$W/names.loop.sh" b14.loop && [ -s "$W/b14.loop.ran" ]
 verdict $? "b14: known-bad: the names test with the old loop starts one" "$W/b14.loop"
 # starts_real_runner <test file>...: prints each line that starts evals/run.sh or a
 # child suite of the package that holds the test file, by path or by a variable
-# with that path. A call with --case runs one case and not the suite: allowed.
+# with that path. Two suites read --case and then run one case: that command is
+# allowed, and only that one, not the rest of its line.
+CASE_SUITES='(trace-substrate|retrospective)/'
 starts_real_runner() {
-  local f roots runners
+  local f roots path runners allowed
+  # suite_vars <suite folder>: the variables of $f that hold the path of such a run.sh
+  suite_vars() {
+    sed -nE "s#^ *(\w+=|for \w+ in )\"?\\$\{?$path/$1run\.sh\"?(; *do.*)?\$#\1#p" "$f" | sed -E 's/^for //; s/( in |=)$//' | paste -sd '|'
+  }
   for f in "$@"; do
     roots="$(grep -v mktemp "$f" | sed -nE 's/^ *(\w+)="?\$\(cd .*/\1/p' | paste -sd '|')"
-    runners="$(sed -nE "s#^ *(\w+=|for \w+ in )\"?\\$\{?(${roots:-none})\}?\"?(/[^ \";]+)?/evals/([^ \";/]+/)?run\.sh\"?(; *do.*)?\$#\1#p" "$f" | sed -E 's/^for //; s/( in |=)$//' | paste -sd '|')"
-    grep -HnE "^[^#]*\b(bash|sh|exec|source) +\"?\\$\{?((${roots:-none})\}?\"?(/[^ \"]+)?/evals/([^ \"/]+/)?run\.sh|(${runners:-none})\}?(\"|[ ;)]|\$))" "$f" | grep -vE '(run\.sh|\$\{?\w+\}?)"? --case ' || true
+    path="(${roots:-none})\}?\"?(/[^ \";]+)?/evals"
+    runners="$(suite_vars '([^ ";/]+/)?')"
+    allowed="$(suite_vars "$CASE_SUITES")"
+    sed -E "s#\"?\\$\{?($path/${CASE_SUITES}run\.sh|(${allowed:-none})\}?)\"? +--case #one_case #g" "$f" \
+      | grep -nE "^[^#]*\b(bash|sh|exec|source) +([-+][^ ]+ +([a-z]+ +)?)*\"?\\$\{?($path/([^ \"/]+/)?run\.sh|(${runners:-none})\}?(\"|[ ;)]|\$))" \
+      | sed "s#^#$f:#" || true
   done
 }
-starts_real_runner "$PKG"/evals/*.test.sh "$PKG"/hooks/tests/*.test.sh "$PKG"/scripts/tests/*.test.sh >"$W/b14.scan" 2>&1
+# scan_package <package>: every file that evals/run.sh starts
+scan_package() { starts_real_runner "$1"/{evals,hooks/tests,scripts/tests}/*.test.sh "$1"/*/evals/run.sh "$1"/evals/*/run.sh 2>&1; }
+scan_package "$PKG" >"$W/b14.scan"
 cmp -s /dev/null "$W/b14.scan"
 verdict $? "b14: no test file starts the evals/run.sh or a child suite of the real package" "$W/b14.scan"
 # The same small test file with three starts; %s keeps them out of the scan of this file.
 SAMPLE='PKG="$(cd "$(dirname "$0")/../.." && pwd)"\nRUNNER="$PKG/evals/run.sh"\nT="$(mktemp -d)"\n%s\n'
-sample() { printf "$SAMPLE" "bash $1" >"$W/sample"; starts_real_runner "$W/sample" 2>&1 | wc -l; }
+sample() { printf "$SAMPLE" "bash $*" >"$W/sample"; starts_real_runner "$W/sample" 2>&1 | wc -l; }
 sample '"$PKG/evals/run.sh"' | grep -qx 1 && sample '"$RUNNER" --suites-only' | grep -qx 1
 verdict $? "b14: known-bad: a start by path and one by variable are found"
 sample '"$PKG/spec/evals/run.sh"' | grep -qx 1 && sample '"$PKG/evals/sib/run.sh" >"$T/out"' | grep -qx 1 \
   && sample $':\nfor s in "$PKG"/*/evals/run.sh; do bash "$s"; done' | grep -qx 1
 verdict $? "b14: known-bad: a start of a child suite by path and one in a loop are found"
-sample '"$PKG/evals/sib/run.sh" --case e' | grep -qx 0 && sample '"$RUNNER" --case e' | grep -qx 0
+sample '-x "$PKG/evals/run.sh"' | grep -qx 1 && sample '-euo pipefail "$RUNNER"' | grep -qx 1
+verdict $? "b14: known-bad: a start with bash options is found"
+sample '"$PKG/evals/run.sh" --case e' | grep -qx 1 && sample '"$RUNNER" --case e' | grep -qx 1 \
+  && sample '"$PKG/evals/sib/run.sh" --case e' | grep -qx 1
+verdict $? "b14: known-bad: --case does not excuse evals/run.sh or a suite that does not read it"
+sample '"$PKG/evals/trace-substrate/run.sh" --case e; bash' '"$RUNNER"' | grep -qx 1 \
+  && sample '"$RUNNER"; bash' '"$PKG/evals/retrospective/run.sh" --case e' | grep -qx 1 \
+  && sample '"$PKG/evals/trace-substrate/run.sh"; echo --case e' | grep -qx 1
+verdict $? "b14: known-bad: --case excuses no other command of its line"
+sample '"$PKG/evals/trace-substrate/run.sh" --case e' | grep -qx 0 && sample '-x "$PKG/evals/retrospective/run.sh" --case e' | grep -qx 0 \
+  && sample $':\nSUITE="$PKG/evals/trace-substrate/run.sh"\nbash "$SUITE" --case e' | grep -qx 0
 verdict $? "b14: control: one case of a child suite is allowed"
 sample '"$T/pkg/evals/run.sh"' | grep -qx 0
 verdict $? "b14: control: a start in a copy in a temp dir is allowed"
+make_fixture "$W/b14-child"
+stub "$W/b14-child" hooks/tests/x.test.sh
+sample '"$PKG/evals/run.sh"' >/dev/null
+for f in alpha/evals/run.sh evals/sib/run.sh; do cp "$W/sample" "$W/b14-child/$f"; done
+scan_package "$W/b14-child" >"$W/b14.child"
+diff <(printf "$W/b14-child/%s\n" alpha/evals/run.sh evals/sib/run.sh) <(cut -d: -f1 "$W/b14.child") >/dev/null
+verdict $? "b14: known-bad: a start in each kind of child suite is found" "$W/b14.child"
+
+# ── b16: cases of one test file as jobs ─────────────────────────────────────
+cat >"$W/small.test.sh" <<'EOF'
+# small.test.sh <pool.sh> <empty folder> <case>...
+set -uo pipefail
+PASS=0; FAIL=0; STARTED=0; SEEN=0
+POOL_PASS=0; POOL_FAIL=0; POOL_LOST=0
+ok()  { echo "  PASS: $1"; PASS=$((PASS+1)); }
+bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
+why() { echo "      - $1"; }
+slow()   { sleep 0.5; ok "slow ends last and is printed first"; }
+mixed()  { ok "mixed, first line"; why "a detail"; bad "mixed, second line"; }
+killed() { ok "killed, before its end"; kill -KILL $BASHPID; }
+silent() { echo "no result line"; }
+code()   { ok "code, before its end"; return 3; }
+good()   { ok "good"; }
+. "$1" && pool_init "$GOALFORGE_CASE_JOBS" "$2" || exit 9
+ok "a check of the caller"
+for c in "${@:3}"; do STARTED=$((STARTED+1)); pool_run "$STARTED" "case $c" "$c"; done
+pool_wait
+show() { SEEN=$((SEEN+1)); pool_print_checks "$@"; }
+pool_each show
+if [ "$POOL_LOST" -eq 0 ] && [ "$SEEN" -eq "$STARTED" ]; then ok "every started case gave a result"
+else bad "every started case gave a result ($STARTED started, $SEEN reported, $POOL_LOST lost)"; fi
+echo "Results: $((PASS+POOL_PASS)) passed, $((FAIL+POOL_FAIL)) failed"
+[ "$((FAIL+POOL_FAIL))" -eq 0 ]
+EOF
+cat >"$W/small.want" <<'EOF'
+  PASS: a check of the caller
+  PASS: slow ends last and is printed first
+  PASS: mixed, first line
+      - a detail
+  FAIL: mixed, second line
+  PASS: killed, before its end
+  FAIL: case killed: no result (exit none)
+no result line
+  FAIL: case silent: no result (exit 0)
+  PASS: code, before its end
+  FAIL: case code: no result (exit 3)
+  PASS: good
+  FAIL: every started case gave a result (6 started, 6 reported, 3 lost)
+Results: 6 passed, 5 failed
+EOF
+small() { # <jobs> <tag> <case>...
+  capture "$W/small.$2" env GOALFORGE_CASE_JOBS="$1" timeout 30 bash "$W/small.test.sh" "$PKG/evals/lib/pool.sh" "$W/small.$2.d" "${@:3}"
+}
+for jobs in 1 8; do
+  small $jobs $jobs slow mixed killed silent code good
+  [ "$(rc "$W/small.$jobs")" = 1 ] && diff "$W/small.want" "$W/small.$jobs" >/dev/null
+  verdict $? "b16: $jobs job(s): the lines of the cases in their order, a FAIL for each case without a result, exit 1" "$W/small.$jobs"
+done
+small 8 clean slow good
+[ "$(rc "$W/small.clean")" = 0 ] && diff - "$W/small.clean" >/dev/null <<'EOF'
+  PASS: a check of the caller
+  PASS: slow ends last and is printed first
+  PASS: good
+  PASS: every started case gave a result
+Results: 4 passed, 0 failed
+EOF
+verdict $? "b16: control: the same file without the bad cases exits 0" "$W/small.clean"
+cat >"$W/set-e-driver.sh" <<'EOF'
+set -euo pipefail
+. "$1"
+pool_init 2 "$2"
+killed() { sleep 0.3; kill -KILL $BASHPID; }
+pool_run 1 seven bash -c 'sleep 1; exit 7'
+pool_run 2 killed killed # ends first: only its shell itself fails, that of seven may write 7 and end with 0
+pool_run 3 good true # waits for the end of killed
+pool_wait
+show() { echo "$1 $2"; }
+pool_each show
+pool_run 4 sleeper sleep 30
+kill() { builtin kill "$@"; return 1; } # as for a process that has just ended
+pool_stop
+echo "the caller is still running"
+EOF
+capture "$W/set-e" timeout 5 bash "$W/set-e-driver.sh" "$PKG/evals/lib/pool.sh" "$W/set-e.d"
+[ "$(rc "$W/set-e")" = 0 ] && diff - "$W/set-e" >/dev/null <<'EOF'
+seven 7
+killed none
+good 0
+the caller is still running
+EOF
+verdict $? "b16: pool.sh in a caller with set -e: failed jobs keep their codes and do not end the caller" "$W/set-e"
+
+# ── b17: the wayfind mutation runner ────────────────────────────────────────
+Y="$W/wayfind/evals"
+mkdir -p "$Y" "$W/evals"
+cp -r "$PKG/evals/lib" "$W/evals/lib"
+cp "$PKG/wayfind/evals/mutate.sh" "$Y/mutate.sh"
+sed -n "/^MUTATIONS=(/,/^)/s/^  '\([^|]*\)|.*/\1/p" "$Y/mutate.sh" >"$W/mutations"
+# This run.sh finds every mutation but $MISSED. Its first call ends last, so a
+# report in the order of the ends is not the order of the list.
+cat >"$Y/run.sh" <<'EOF'
+mkdir "$FIRST" 2>/dev/null && sleep 0.5
+sed 's/.*/FAIL [&]/' "$LIST" | grep -vxF "FAIL [${MISSED:-}]"
+exit 1
+EOF
+mutate() { # <tag> <script> [VAR=value]...
+  capture "$W/b17.$1" env -u WAYFIND_MUTATE_JOBS FIRST="$W/b17.$1.first" LIST="$W/mutations" \
+    SKILL_MD="$PKG/wayfind/SKILL.md" "${@:3}" timeout 60 bash "$Y/$2"
+}
+# mutate_is <output file> <exit code> [failed mutation]...: all others are ok, in the order of the list
+mutate_is() {
+  local failed
+  failed="$(printf '%s\n' "${@:3}")"
+  [ "$(rc "$1")" = "$2" ] && [ "$(sed -nE 's/^FAIL \[mutate:([^]]*)\]:.*/\1/p' "$1" "$1.err")" = "$failed" ] \
+    && diff <(grep -vxF "$failed" "$W/mutations") <(sed -nE 's/^ok +\[mutate:(.*)\]$/\1/p' "$1") >/dev/null
+}
+mutate one mutate.sh WAYFIND_MUTATE_JOBS=1
+[ "$(wc -l <"$W/mutations")" = 29 ] && mutate_is "$W/b17.one" 0
+verdict $? "b17: 1 job: the 29 mutations are ok in the order of the list" "$W/b17.one"
+mutate default mutate.sh
+mutate_is "$W/b17.default" 0 && cmp -s "$W/b17.one" "$W/b17.default"
+verdict $? "b17: the default number of jobs gives the same lines" "$W/b17.default"
+sed '/^run_one() {$/a [ "$1" != doc-fog-precision ] || kill -KILL $BASHPID' "$Y/mutate.sh" >"$Y/mutate-killed.sh"
+if cmp -s "$Y/mutate.sh" "$Y/mutate-killed.sh"; then verdict 1 "anchor line missing in wayfind/evals/mutate.sh: run_one() {"; fi
+mutate killed mutate-killed.sh
+mutate_is "$W/b17.killed" 1 doc-fog-precision
+verdict $? "b17: a killed job: exit 1, its mutation failed, the 28 others are ok" "$W/b17.killed"
+grep -vF 'No pre-slicing' "$PKG/wayfind/SKILL.md" >"$W/no-marker.md"
+mutate vacuous mutate.sh SKILL_MD="$W/no-marker.md" MISSED=doc-fog-precision
+mutate_is "$W/b17.vacuous" 1 doc-fog-precision doc-no-pre-slicing \
+  && cat "$W/b17.vacuous" "$W/b17.vacuous.err" | grep -q '^FAIL \[mutate:doc-no-pre-slicing\]:.*vacuous'
+verdict $? "b17: an undetected mutation and one without its marker line: exit 1, both failed, the second is called vacuous" "$W/b17.vacuous"
 
 # ── b20: every file once, no empty search ───────────────────────────────────
 V="$W/b20"

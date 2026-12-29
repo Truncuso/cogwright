@@ -57,8 +57,10 @@ ok()  { echo "  PASS: $1"; PASS=$((PASS+1)); }
 bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 why() { echo "      - $1"; }
 
+# shellcheck source=/dev/null
+source "$SD/../../evals/lib/pool.sh" || exit 2
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+trap 'pool_stop; rm -rf "$T"' EXIT
 
 manifest() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
 fresh() {  # $1 = fixture root (tree|partial) -> prints a new temp plans root
@@ -338,25 +340,48 @@ walkback_path_case() {  # $1 apply SUT
   (cd "$r" && [[ -d "$p" ]]) || { why "walk-back: WP argument '$p' does not exist from the apply's cwd"; return 1; }
 }
 
+# The lock holder is a live process: the kernel lists no waiter in /proc/locks for a lock
+# whose process has ended.
+hold_lock() {  # $1 lock file
+  local line=""
+  coproc HOLD { exec flock "$1" bash -c 'echo held; read -r _'; }
+  HOLDER=$!; exec {HELD}<&"${HOLD[0]}" {RELEASE}>&"${HOLD[1]}"
+  read -r -t 5 line <&"$HELD"
+  [[ "$line" == held ]] || { why "holder did not take the lock"; return 1; }
+}
+release_lock() {
+  (echo >&"$RELEASE") 2>/dev/null  # a holder that has ended must not end this shell with SIGPIPE
+  exec {HELD}<&- {RELEASE}>&-
+  wait "$HOLDER"
+}
+queued() {  # $1 lock file, $2 number of processes that must wait for it
+  local ino seen
+  ino="$(stat -c %i "$1")"
+  for _ in {1..100}; do
+    seen="$(grep -c -- "-> FLOCK .*:$ino " /proc/locks 2>/dev/null)"
+    [[ "$seen" -ge "$2" ]] && return 0
+    sleep 0.05
+  done
+  why "queue not seen: ${seen:-0} of $2 waiting after 100 tries"; return 1
+}
+
 # M1-r2: two applies of two ratified proposals on one base, released at once
 # from a lock the test holds, serialize: exactly one writes, the other refuses
 # on the base-state check. Three trials; any lost revision is red.
 race_trial() {  # $1 apply SUT
-  local sut="$1" r a b ra rb ino i win lose n
+  local sut="$1" r a b ra rb lock seen=1 win lose n
   r="$(fresh tree)"; a="$r/feat/$PROP_REL"; b="$r/feat/respec/2026-09-01-race-b"
   cp -a "$a" "$b"
   printf '\nrace b\n' >>"$b/proposed-spec.md"
   sed -i "s/ sha256=[0-9a-f]* / sha256=$(sha256sum <"$b/proposed-spec.md" | cut -d' ' -f1) /" "$b/RATIFIED"
-  exec 8>"$r/feat/.sdd-transitions.lock"; flock 8
-  bash "$sut" "$r/feat" "$a" >/dev/null 2>"$T/race-a.err" 8>&- & ra=$!
-  bash "$sut" "$r/feat" "$b" >/dev/null 2>"$T/race-b.err" 8>&- & rb=$!
-  ino="$(stat -c %i "$r/feat/.sdd-transitions.lock")"
-  for i in $(seq 100); do  # both applies queued on the lock the test holds
-    [[ "$(grep -c -- "-> FLOCK .*:$ino " /proc/locks 2>/dev/null)" -ge 2 ]] && break
-    sleep 0.05
-  done
-  flock -u 8; exec 8>&-
+  lock="$r/feat/.sdd-transitions.lock"
+  hold_lock "$lock" || { release_lock; return 1; }
+  bash "$sut" "$r/feat" "$a" >/dev/null 2>"$T/race-a.err" & ra=$!
+  bash "$sut" "$r/feat" "$b" >/dev/null 2>"$T/race-b.err" & rb=$!
+  queued "$lock" 2 || seen=0  # both applies wait for the lock the test holds
+  release_lock
   wait "$ra"; ra=$?; wait "$rb"; rb=$?
+  [[ "$seen" == 1 ]] || return 1
   if [[ "$ra" -eq 0 && "$rb" -ne 0 ]]; then win="$a"; lose="$T/race-b.err"
   elif [[ "$rb" -eq 0 && "$ra" -ne 0 ]]; then win="$b"; lose="$T/race-a.err"
   else why "race: not exactly one apply exited 0 (a rc=$ra, b rc=$rb): a lost revision"; return 1; fi
@@ -537,28 +562,29 @@ reharden_msg_case() {  # $1 transition SUT
 # on the lock the test holds must see a status flip and a respec file written
 # while it waited.
 inlock_trial() {  # $1 transition, $2 feature dir, $3 edit made while queued
-  local ino i pid
-  exec 8>"$2/.sdd-transitions.lock"; flock 8
-  bash "$1" "$2/wp-01-a" executing >"$T/inlock.out" 2>&1 8>&- & pid=$!
-  ino="$(stat -c %i "$2/.sdd-transitions.lock")"
-  for i in $(seq 100); do
-    [[ "$(grep -c -- "-> FLOCK .*:$ino " /proc/locks 2>/dev/null)" -ge 1 ]] && break
-    sleep 0.05
-  done
+  local lock="$2/.sdd-transitions.lock" pid prc
+  seen=1
+  hold_lock "$lock" || { seen=0; release_lock; return 1; }
+  bash "$1" "$2/wp-01-a" executing >"$T/inlock.out" 2>&1 & pid=$!
+  queued "$lock" 1 || seen=0
   eval "$3"
-  flock -u 8; exec 8>&-
-  wait "$pid" && { why "in-lock: ready -> executing not refused after: $3"; return 1; }
+  release_lock
+  wait "$pid"; prc=$?
+  [[ "$seen" == 1 ]] || return 1
+  [[ "$prc" -eq 0 ]] && { why "in-lock: ready -> executing not refused after: $3"; return 1; }
   return 0
 }
 inlock_case() {  # $1 transition SUT
-  local c tr f rc=0
+  # A trial sets seen=0 when nothing waited for the lock. The status then proves
+  # nothing, and an "in-lock" message would count as a hit for a lock mutant.
+  local c tr f seen rc=0
   c="$(pkg_mirror goalforge-transition.sh "$1")"; tr="$c/scripts/goalforge-transition.sh"
   f="$(gate_fx "$(gate_row 2026-09-01T10:00:00Z hardened ready)")"
   inlock_trial "$tr" "$f" 'gate_ev "$f/wp-01-a/reharden/2026-09-02-respec-q.md" 2026-09-01T10:00:00Z' || rc=1
-  grep -qx 'status: ready' "$f/wp-01-a/overview.md" || { why "in-lock respec file: status moved off ready"; rc=1; }
+  [[ "$seen" == 0 ]] || grep -qx 'status: ready' "$f/wp-01-a/overview.md" || { why "in-lock respec file: status moved off ready"; rc=1; }
   f="$(gate_fx "$(gate_row 2026-09-01T10:00:00Z hardened ready)")"
   inlock_trial "$tr" "$f" 'sed -i "s/^status: ready$/status: hardened/" "$f/wp-01-a/overview.md"' || rc=1
-  grep -qx 'status: hardened' "$f/wp-01-a/overview.md" || { why "in-lock status flip: the write overwrote the flipped status"; rc=1; }
+  [[ "$seen" == 0 ]] || grep -qx 'status: hardened' "$f/wp-01-a/overview.md" || { why "in-lock status flip: the write overwrote the flipped status"; rc=1; }
   return "$rc"
 }
 
@@ -672,27 +698,36 @@ b6_case() {
 }
 
 # ── live run ─────────────────────────────────────────────────────────────────
+# The cases run side by side. job keeps a call; the calls start at the end of the
+# file, when the mutant files are made. Each has its own T, so none share a file.
+CALLS=()
+job() { CALLS+=("${*@Q}"); }
+own_t() { T="$(mktemp -d "$T/job.XXXXXX")" && mkdir "$T/home" || return 1; "$@"; }
+live() {  # $1 FAIL text, $2 PASS text, rest = the case command
+  local failed="$1" passed="$2"; shift 2
+  if "$@"; then ok "$passed"; else bad "$failed"; fi
+}
 echo "=== goalforge-respec.test.sh ==="
-b1_case "$RESPEC_DIFF" && ok "b1 diff buckets over every pair; fixture tree untouched" || bad "b1 diff buckets"
-b2_live && ok "b2 documentation literal list (L1-L4, N1-N3, R1, S1)" || bad "b2 documentation literal list"
-b3_case "$RESPEC_APPLY" && ok "b3 apply effects, no status write, rerun + post-flip no-op, re-supersede, partial resumed, block-list slice" || bad "b3 apply effects"
-b4_case "$STATE_MACHINE_MD" && ok "b4 feature edge table (vestigial all-any route column) + policy prose (F1-F3)" || bad "b4 feature edge table + policy prose"
-smoke_case "$SMOKE" && ok "b4 goalforge-smoke.sh walks draft -> spec -> ready -> completed (feature ledger read back)" || bad "b4 smoke walk"
-transition_case "$RESPEC_TRANSITION_SUT" && ok "b4 transition.sh draft -> completed legs: only no spec.md + exactly one WP + that WP verified; each unmet condition named" || bad "b4 transition.sh draft -> completed legs"
-fourcell_case "$RESPEC_TRANSITION_SUT" && ok "b4 transition.sh refuses a four-cell Feature row as an edge_lookup error" || bad "b4 four-cell Feature row"
-selftest_case "$RESPEC_TRANSITION_SUT" && ok "b4 goalforge-transition.sh --self-test rc 0" || bad "b4 transition --self-test"
+job live "b1 diff buckets" "b1 diff buckets over every pair; fixture tree untouched" b1_case "$RESPEC_DIFF"
+job live "b2 documentation literal list" "b2 documentation literal list (L1-L4, N1-N3, R1, S1)" b2_live
+job live "b3 apply effects" "b3 apply effects, no status write, rerun + post-flip no-op, re-supersede, partial resumed, block-list slice" b3_case "$RESPEC_APPLY"
+job live "b4 feature edge table + policy prose" "b4 feature edge table (vestigial all-any route column) + policy prose (F1-F3)" b4_case "$STATE_MACHINE_MD"
+job live "b4 smoke walk" "b4 goalforge-smoke.sh walks draft -> spec -> ready -> completed (feature ledger read back)" smoke_case "$SMOKE"
+job live "b4 transition.sh draft -> completed legs" "b4 transition.sh draft -> completed legs: only no spec.md + exactly one WP + that WP verified; each unmet condition named" transition_case "$RESPEC_TRANSITION_SUT"
+job live "b4 four-cell Feature row" "b4 transition.sh refuses a four-cell Feature row as an edge_lookup error" fourcell_case "$RESPEC_TRANSITION_SUT"
+job live "b4 transition --self-test" "b4 goalforge-transition.sh --self-test rc 0" selftest_case "$RESPEC_TRANSITION_SUT"
 for v in "${VARIANTS[@]}"; do
-  b5_case "$RESPEC_APPLY" "$v" && ok "b5 apply refuses $v, tree byte-identical" || bad "b5 apply refuses $v"
+  job live "b5 apply refuses $v" "b5 apply refuses $v, tree byte-identical" b5_case "$RESPEC_APPLY" "$v"
 done
-race_case "$RESPEC_APPLY" && ok "M1-r2 two applies on one base released together: exactly one writes, the other refuses (3 trials)" || bad "M1-r2 apply race"
-reharden_record_case "$RESPEC_APPLY" && ok "M1-l7 apply records the WP's last -> ready ts as since_ready_ts:" || bad "M1-l7 since_ready_ts record"
-revisit_case "$RESPEC_APPLY" && ok "revisit: the report lists command and oracles of each superseded or rehardened WP; empty when none is touched and on a rerun" || bad "revisit: checks_to_revisit"
-reharden_gate_case "$RESPEC_TRANSITION_SUT" && ok "H1-r2/H1-l8 transition refuses ready -> executing|implemented|verified until a -> ready row follows the max recorded ts over every file; re-harden recovers" || bad "H1-r2 reharden gate"
-reharden_msg_case "$RESPEC_TRANSITION_SUT" && ok "L1-l9 a valueless reharden file refuses naming since_ready_ts: none (no -> ready row) or the latest -> ready ts" || bad "L1-l9 reharden gate message"
-inlock_case "$RESPEC_TRANSITION_SUT" && ok "M1-l8 a transition queued on the lock sees a respec file and a status flip written while it waited" || bad "M1-l8 in-lock re-read"
-respec6_case "$RESPEC_TRANSITION_SUT" && ok "L0-1 b1 schema 6: respec gate refuses executing|implemented|verified from every FROM until a later from: hardened -> ready row; schema 5 and unversioned keep the ready-only rule" || bad "L0-1 b1 schema-6 respec gate"
-walkback_path_case "$RESPEC_APPLY" && ok "L0-1 b3 apply walk-back command names the resolved WP directory, which exists from the apply's cwd" || bad "L0-1 b3 walk-back path"
-b6_case "$RESPEC_APPLY" && ok "b6 ratified apply writes the proposal and one outcome row" || bad "b6 ratified apply"
+job live "M1-r2 apply race" "M1-r2 two applies on one base released together: exactly one writes, the other refuses (3 trials)" race_case "$RESPEC_APPLY"
+job live "M1-l7 since_ready_ts record" "M1-l7 apply records the WP's last -> ready ts as since_ready_ts:" reharden_record_case "$RESPEC_APPLY"
+job live "revisit: checks_to_revisit" "revisit: the report lists command and oracles of each superseded or rehardened WP; empty when none is touched and on a rerun" revisit_case "$RESPEC_APPLY"
+job live "H1-r2 reharden gate" "H1-r2/H1-l8 transition refuses ready -> executing|implemented|verified until a -> ready row follows the max recorded ts over every file; re-harden recovers" reharden_gate_case "$RESPEC_TRANSITION_SUT"
+job live "L1-l9 reharden gate message" "L1-l9 a valueless reharden file refuses naming since_ready_ts: none (no -> ready row) or the latest -> ready ts" reharden_msg_case "$RESPEC_TRANSITION_SUT"
+job live "M1-l8 in-lock re-read" "M1-l8 a transition queued on the lock sees a respec file and a status flip written while it waited" inlock_case "$RESPEC_TRANSITION_SUT"
+job live "L0-1 b1 schema-6 respec gate" "L0-1 b1 schema 6: respec gate refuses executing|implemented|verified from every FROM until a later from: hardened -> ready row; schema 5 and unversioned keep the ready-only rule" respec6_case "$RESPEC_TRANSITION_SUT"
+job live "L0-1 b3 walk-back path" "L0-1 b3 apply walk-back command names the resolved WP directory, which exists from the apply's cwd" walkback_path_case "$RESPEC_APPLY"
+job live "b6 ratified apply" "b6 ratified apply writes the proposal and one outcome row" b6_case "$RESPEC_APPLY"
 
 # ── known-bad self-check: each copy must turn its case red ───────────────────
 red() {  # $1 label, [--why <substring>], rest = the case command; RESPEC_TEST_VERBOSE=1 shows why
@@ -710,95 +745,127 @@ red() {  # $1 label, [--why <substring>], rest = the case command; RESPEC_TEST_V
   [[ -n "${RESPEC_TEST_VERBOSE:-}" ]] && printf '%s\n' "$out"
   return 0
 }
-echo "--- known-bad self-check ---"
-for k in b1a-diff-raw b1b-diff-ambiguous-resolved b1c-diff-keys-only; do red "$k" b1_case "$KB/$k.sh"; done
+KNOWN_BAD=$((${#CALLS[@]}+1))  # the line in front of its result is printed with the results
+for k in b1a-diff-raw b1b-diff-ambiguous-resolved b1c-diff-keys-only; do job red "$k" b1_case "$KB/$k.sh"; done
 L=("$SPEC_SKILL_MD" "$RUN_SKILL_MD" "$README_MD" "$PKG_SKILL_MD" "$COMMANDS_SPEC_MD" "$CHAIN_YAML" "$RESPEC_MD")
 for k in b2a-spec-no-gotcha b2b-spec-two-gates b2c-spec-unattended-ratifies b2d-spec-277; do
-  red "$k" b2_case "$KB/$k.md" "${L[@]:1}"
+  job red "$k" b2_case "$KB/$k.md" "${L[@]:1}"
 done
-red b2e-run-no-s1 b2_case "${L[0]}" "$KB/b2e-run-no-s1.md" "${L[@]:2}"
-red b2f-readme-n2 b2_case "${L[0]}" "${L[1]}" "$KB/b2f-readme-n2.md" "${L[@]:3}"
+job red b2e-run-no-s1 b2_case "${L[0]}" "$KB/b2e-run-no-s1.md" "${L[@]:2}"
+job red b2f-readme-n2 b2_case "${L[0]}" "${L[1]}" "$KB/b2f-readme-n2.md" "${L[@]:3}"
 for k in b3a-apply-archive b3b-apply-transition b3c-apply-double-note b3d-apply-rerun-refused \
          b3e-apply-early-exit b3f1-apply-wallclock-reharden b3f2-apply-wallclock-note; do
-  red "$k" b3_case "$KB/$k.sh"
+  job red "$k" b3_case "$KB/$k.sh"
 done
-red b3g-apply-no-t9-skip --why "third run on the applied state" b3_case "$KB/b3g-apply-no-t9-skip.sh"
-red b3g2-apply-reharden-in-applied --why "third run on the applied state" b3_case "$KB/b3g2-apply-reharden-in-applied.sh"
-red b3h-apply-no-by-rewrite --why "superseded_by: is not the second proposal" b3_case "$KB/b3h-apply-no-by-rewrite.sh"
-red b3i-apply-second-h2 --why "## Supersession headings" b3_case "$KB/b3i-apply-second-h2.sh"
-red b3j-apply-flow-only --why "block-list run: report .superseded" b3_case "$KB/b3j-apply-flow-only.sh"
-for k in "$KB"/b4[a-e]-*.md; do red "$(basename "$k" .md)" b4_case "$k"; done
-red b4f-smoke-draft-completed smoke_case "$KB/b4f-smoke-draft-completed.sh"
+job red b3g-apply-no-t9-skip --why "third run on the applied state" b3_case "$KB/b3g-apply-no-t9-skip.sh"
+job red b3g2-apply-reharden-in-applied --why "third run on the applied state" b3_case "$KB/b3g2-apply-reharden-in-applied.sh"
+job red b3h-apply-no-by-rewrite --why "superseded_by: is not the second proposal" b3_case "$KB/b3h-apply-no-by-rewrite.sh"
+job red b3i-apply-second-h2 --why "## Supersession headings" b3_case "$KB/b3i-apply-second-h2.sh"
+job red b3j-apply-flow-only --why "block-list run: report .superseded" b3_case "$KB/b3j-apply-flow-only.sh"
+for k in "$KB"/b4[a-e]-*.md; do job red "$(basename "$k" .md)" b4_case "$k"; done
+job red b4f-smoke-draft-completed smoke_case "$KB/b4f-smoke-draft-completed.sh"
 # b4g/b4h are one-edit copies of the live transition.sh: b4g drops the
 # exactly-one-WP check, b4h drops the sole-WP-verified check. b4e-sm-row-draft-
 # completed drops the verified condition from the F1 prose (two-condition edge).
-red b4g-transition-ignore-route --why "leg two-wps:" transition_case "$KB/b4g-transition-ignore-route.sh"
-red b4h-transition-missing-route-fast --why "leg wp-implemented:" transition_case "$KB/b4h-transition-missing-route-fast.sh"
-red b4i-transition-four-cell-any --why "leg four-cell:" fourcell_case "$KB/b4i-transition-four-cell-any.sh"
+job red b4g-transition-ignore-route --why "leg two-wps:" transition_case "$KB/b4g-transition-ignore-route.sh"
+job red b4h-transition-missing-route-fast --why "leg wp-implemented:" transition_case "$KB/b4h-transition-missing-route-fast.sh"
+job red b4i-transition-four-cell-any --why "leg four-cell:" fourcell_case "$KB/b4i-transition-four-cell-any.sh"
 # b4j/b4k are frozen pre-wp-11 transition copies whose route-scoped check sits
 # inside `ROUTE != any`; over the all-any table they take every draft -> completed.
-red b4j-transition-no-spec-check --why "leg spec-present:" transition_case "$KB/b4j-transition-no-spec-check.sh"
-red b4k-transition-raw-route --why "leg zero-wps:" transition_case "$KB/b4k-transition-raw-route.sh"
+job red b4j-transition-no-spec-check --why "leg spec-present:" transition_case "$KB/b4j-transition-no-spec-check.sh"
+job red b4k-transition-raw-route --why "leg zero-wps:" transition_case "$KB/b4k-transition-raw-route.sh"
 for k in b4g-transition-ignore-route b4h-transition-missing-route-fast b4j-transition-no-spec-check b4k-transition-raw-route; do
-  fast_leg_case "$KB/$k.sh" >/dev/null && ok "known-bad keeps the fast-shape leg green: $k" || bad "known-bad breaks the fast-shape leg: $k"
+  job live "known-bad breaks the fast-shape leg: $k" "known-bad keeps the fast-shape leg green: $k" fast_leg_case "$KB/$k.sh"
 done
-red b4l-sm-unqualified-path-claim --why "F3" b4_case "$KB/b4l-sm-unqualified-path-claim.md"
+job red b4l-sm-unqualified-path-claim --why "F3" b4_case "$KB/b4l-sm-unqualified-path-claim.md"
 KB5=(b5a-apply-absent-pass b5b-apply-default-date b5c-apply-default-diff-sha b5d-apply-default-base-sha
      b5e-apply-no-sha-bind b5f-apply-no-changelog-check b5g-apply-no-diff-bind b5h-apply-any-base)
-for i in "${!KB5[@]}"; do red "${KB5[$i]} on ${VARIANTS[$i]}" b5_case "$KB/${KB5[$i]}.sh" "${VARIANTS[$i]}"; done
+for i in "${!KB5[@]}"; do job red "${KB5[$i]} on ${VARIANTS[$i]}" b5_case "$KB/${KB5[$i]}.sh" "${VARIANTS[$i]}"; done
 for v in "${INFLIGHT[@]}"; do
-  red "b5i-apply-no-inflight on $v" --why "$v: apply exited 0" b5_case "$KB/b5i-apply-no-inflight.sh" "$v"
+  job red "b5i-apply-no-inflight on $v" --why "$v: apply exited 0" b5_case "$KB/b5i-apply-no-inflight.sh" "$v"
 done
 for v in 09-inflight-hardened 10-inflight-executing 11-inflight-implemented; do
-  red "b5i2-apply-inflight-in-loop on $v" --why "$v: tree changed" b5_case "$KB/b5i2-apply-inflight-in-loop.sh" "$v"
+  job red "b5i2-apply-inflight-in-loop on $v" --why "$v: tree changed" b5_case "$KB/b5i2-apply-inflight-in-loop.sh" "$v"
 done
-red "b5j-apply-slice-skip on 15-unparseable-slice" --why "15-unparseable-slice: apply exited 0" b5_case "$KB/b5j-apply-slice-skip.sh" 15-unparseable-slice
-red "b5k-apply-inflight-any-slice on b3" --why "first run exited non-zero" b3_case "$KB/b5k-apply-inflight-any-slice.sh"
-red "b5k-apply-inflight-any-slice on b6" --why "ratified apply exited non-zero" b6_case "$KB/b5k-apply-inflight-any-slice.sh"
-red "b5l-apply-no-ambiguous-dropped on 14-inflight-renumber" --why "14-inflight-renumber: apply exited 0" b5_case "$KB/b5l-apply-no-ambiguous-dropped.sh" 14-inflight-renumber
+job red "b5j-apply-slice-skip on 15-unparseable-slice" --why "15-unparseable-slice: apply exited 0" b5_case "$KB/b5j-apply-slice-skip.sh" 15-unparseable-slice
+job red "b5k-apply-inflight-any-slice on b3" --why "first run exited non-zero" b3_case "$KB/b5k-apply-inflight-any-slice.sh"
+job red "b5k-apply-inflight-any-slice on b6" --why "ratified apply exited non-zero" b6_case "$KB/b5k-apply-inflight-any-slice.sh"
+job red "b5l-apply-no-ambiguous-dropped on 14-inflight-renumber" --why "14-inflight-renumber: apply exited 0" b5_case "$KB/b5l-apply-no-ambiguous-dropped.sh" 14-inflight-renumber
 # Patch-sized mutants of the live files, made at test time (no frozen copies).
 sed '/^current = sha(SPEC)$/d; /^lock_fd = os.open/i current = sha(SPEC)' "$RESPEC_APPLY" >"$T/m-lock-late.sh"
-red m-apply-sha-before-lock --why "race:" race_case "$T/m-lock-late.sh"
+job red m-apply-sha-before-lock --why "race:" race_case "$T/m-lock-late.sh"
 sed 's/fcntl\.flock(lock_fd, fcntl\.LOCK_EX)/fcntl.flock(lock_fd, fcntl.LOCK_SH)/' "$RESPEC_APPLY" >"$T/m-lock-sh.sh"
-red m-apply-lock-shared --why "race:" race_case "$T/m-lock-sh.sh"
+job red m-apply-lock-shared --why "race:" race_case "$T/m-lock-sh.sh"
 sed '/^fcntl\.flock(lock_fd, fcntl\.LOCK_EX)$/a fcntl.flock(lock_fd, fcntl.LOCK_UN)' "$RESPEC_APPLY" >"$T/m-lock-early-unlock.sh"
-red m-apply-unlock-after-lock-ex --why "race:" race_case "$T/m-lock-early-unlock.sh"
+job red m-apply-unlock-after-lock-ex --why "race:" race_case "$T/m-lock-early-unlock.sh"
 sed 's/\.split("#", 1)\[0\]//' "$RESPEC_APPLY" >"$T/m-raw-status.sh"
-red m-apply-raw-status --why "16-inflight-status-comment: apply exited 0" b5_case "$T/m-raw-status.sh" 16-inflight-status-comment
+job red m-apply-raw-status --why "16-inflight-status-comment: apply exited 0" b5_case "$T/m-raw-status.sh" 16-inflight-status-comment
 sed 's/if status in ("verified", "ready")\]/if status == "verified"]/' "$RESPEC_APPLY" >"$T/m-revisit-verified.sh"
 cmp -s "$RESPEC_APPLY" "$T/m-revisit-verified.sh" && bad "not a mutant (sed matched nothing): m-apply-revisit-verified-only"
-red m-apply-revisit-verified-only --why "revisit verified and ready:" revisit_case "$T/m-revisit-verified.sh"
+job red m-apply-revisit-verified-only --why "revisit verified and ready:" revisit_case "$T/m-revisit-verified.sh"
 sed 's/back = "spec" if status == "hardened" else "ready"/back = "ready"/' "$RESPEC_APPLY" >"$T/m-hardened-ready.sh"
-red m-apply-hardened-to-ready --why "back to spec" b5_case "$T/m-hardened-ready.sh" 09-inflight-hardened
+job red m-apply-hardened-to-ready --why "back to spec" b5_case "$T/m-hardened-ready.sh" 09-inflight-hardened
 sed 's/if \[\[ -n "\$STALE_EV" \]\]; then/if false; then/' "$RESPEC_TRANSITION_SUT" >"$T/m-no-gate.sh"
-red m-transition-no-reharden-gate --why "not refused" reharden_gate_case "$T/m-no-gate.sh"
+job red m-transition-no-reharden-gate --why "not refused" reharden_gate_case "$T/m-no-gate.sh"
 sed 's/if t is not None and (since is None or t > since):/if t is not None:/' "$RESPEC_TRANSITION_SUT" >"$T/m-gate-ignores-recorded.sh"
-red m-transition-gate-ignores-recorded-ts --why "not refused" reharden_gate_case "$T/m-gate-ignores-recorded.sh"
+job red m-transition-gate-ignores-recorded-ts --why "not refused" reharden_gate_case "$T/m-gate-ignores-recorded.sh"
 sed 's/for ev in sorted(glob\.glob(os\.path\.join(wp_dir, "reharden", "\*-respec-\*"))):/for ev in sorted(glob.glob(os.path.join(wp_dir, "reharden", "*-respec-*")))[-1:]:/' "$RESPEC_TRANSITION_SUT" >"$T/m-gate-one-file.sh"
-red m-transition-gate-selects-one-file --why "not refused" reharden_gate_case "$T/m-gate-one-file.sh"
+job red m-transition-gate-selects-one-file --why "not refused" reharden_gate_case "$T/m-gate-one-file.sh"
 # b7: take-first-file comparator, and each no-value message branch forced on
 sed 's/if last is None or (t is not None and (since is None or t > since)):/if last is None:/' "$RESPEC_TRANSITION_SUT" >"$T/m-gate-take-first.sh"
-red m-transition-gate-take-first-file --why "2026-09-03-respec-unanswered.md" reharden_gate_case "$T/m-gate-take-first.sh"
+job red m-transition-gate-take-first-file --why "2026-09-03-respec-unanswered.md" reharden_gate_case "$T/m-gate-take-first.sh"
 # M1-v8: a later-sorted `none` file must not reset the tracked maximum
 sed 's/if last is None or (t is not None and (since is None or t > since)):/if last is None or (t is None or since is None or t > since):/' "$RESPEC_TRANSITION_SUT" >"$T/m-gate-none-resets.sh"
-red m-transition-gate-none-resets --why "2026-09-02-respec-a.md" reharden_gate_case "$T/m-gate-none-resets.sh"
+job red m-transition-gate-none-resets --why "2026-09-02-respec-a.md" reharden_gate_case "$T/m-gate-none-resets.sh"
 sed 's/^        if latest:$/        if True:/' "$RESPEC_TRANSITION_SUT" >"$T/m-msg-always-row.sh"
-red m-transition-msg-always-row-ts --why none reharden_msg_case "$T/m-msg-always-row.sh"
+job red m-transition-msg-always-row-ts --why none reharden_msg_case "$T/m-msg-always-row.sh"
 sed 's/^        if latest:$/        if False:/' "$RESPEC_TRANSITION_SUT" >"$T/m-msg-always-none.sh"
-red m-transition-msg-always-none --why "2026-09-03T10:00:00Z" reharden_msg_case "$T/m-msg-always-none.sh"
+job red m-transition-msg-always-none --why "2026-09-03T10:00:00Z" reharden_msg_case "$T/m-msg-always-none.sh"
 sed 's/if \[\[ "\$FROM_NOW" != "\$FROM" \]\]; then/if false; then/' "$RESPEC_TRANSITION_SUT" >"$T/m-no-from-reread.sh"
-red m-transition-no-in-lock-from-reread --why "in-lock" inlock_case "$T/m-no-from-reread.sh"
+job red m-transition-no-in-lock-from-reread --why "in-lock" inlock_case "$T/m-no-from-reread.sh"
+# A process that ends at once and never opens the lock file is never queued. The
+# case must say so, in words that the --why of no lock mutant above accepts.
+STANDIN="$T/standin.sh"  # in a job T is another folder
+echo 'exit 1' >"$STANDIN"
+job red standin-inlock --why "queue not seen" inlock_case "$T/standin.sh"
+job red standin-race --why "queue not seen" race_case "$T/standin.sh"
+off_target() {  # $1 --why text of the lock mutants, $2 case
+  local out
+  out="$(red probe --why "$1" "$2" "$STANDIN")"
+  if grep -qF "FAIL: known-bad red, but not on its target '$1'" <<<"$out"; then ok "a queue that was not seen is no hit for --why '$1' ($2)"
+  else bad "a queue that was not seen counts as a hit for --why '$1' ($2): $(head -1 <<<"$out")"; fi
+}
+job off_target "race:" race_case
+job off_target "in-lock" inlock_case
 # wp-02 L0-1: the schema-6 gate's three parts, each red on a case whose failure
 # text no later gate (wp-03 ready row, wp-04 verified) changes.
 s6_mutant() {  # $1 label, $2 sed expression over the live transition, $3 --why target
   sed "$2" "$RESPEC_TRANSITION_SUT" >"$T/$1.sh"
   if cmp -s "$RESPEC_TRANSITION_SUT" "$T/$1.sh"; then bad "not a mutant (sed matched nothing): $1"; return 0; fi
-  red "$1" --why "$3" respec6_case "$T/$1.sh"
+  job red "$1" --why "$3" respec6_case "$T/$1.sh"
 }
 s6_mutant m-transition-respec-ready-only 's/( "\$RESPEC_STRICT" == 1 || "\$FROM" == "ready" )/"$FROM" == "ready"/' "s6 from-executing -> implemented:"
 s6_mutant m-transition-respec-any-ready-row '/if strict and frm != "hardened":/d' "s6 shortcut ready -> executing:"
 s6_mutant m-transition-respec-no-schema-guard 's/(( 10#\$RESPEC_SV >= 6 ))/true/' "s6 schema 5 from-hardened -> executing:"
-red b6-apply-noop b6_case "$KB/b6-apply-noop.sh"
+job red b6-apply-noop b6_case "$KB/b6-apply-noop.sh"
+
+JOBS="${GOALFORGE_CASE_JOBS:-$(pool_jobs 8)}"
+if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || ! pool_init "$JOBS" "$T/pool"; then
+  echo "GOALFORGE_CASE_JOBS must be a whole number above 0 (got: $JOBS) and $T must be writable" >&2; exit 2
+fi
+STARTED=0; SEEN=0
+start() { STARTED=$((STARTED+1)); pool_run "$STARTED" "$1 $2" own_t "$@"; }
+for c in "${CALLS[@]}"; do eval "start $c"; done
+pool_wait
+show() {
+  SEEN=$((SEEN+1))
+  [[ "$SEEN" -ne "$KNOWN_BAD" ]] || echo "--- known-bad self-check ---"
+  pool_print_checks "$@"
+}
+pool_each show
+if [[ "$POOL_LOST" -eq 0 && "$SEEN" -eq "$STARTED" ]]; then ok "every started case gave a result"
+else bad "every started case gave a result ($STARTED started, $SEEN reported, $POOL_LOST lost)"; fi
+PASS=$((PASS+POOL_PASS)); FAIL=$((FAIL+POOL_FAIL))
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

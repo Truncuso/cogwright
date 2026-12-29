@@ -53,8 +53,10 @@ EOF
     printf '%s' "$wp"
 }
 
+# shellcheck source=/dev/null
+source "$SD/../../evals/lib/pool.sh" || exit 2
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+trap 'pool_stop; rm -rf "$T"' EXIT
 
 # ── known-bad: illegal transition (draft is not a legal target from spec) ────
 WPB="$(mkwp "$T/bad/feat-bad" wp-01-bad spec)"
@@ -124,10 +126,18 @@ set +e
 PKG="$(cd "$SD/../.." && pwd)"
 GOAL_HASH="$PKG/scripts/goalforge-goal-hash.sh"
 TRANSITION_SUT="${TRANSITION_SUT:-$TRANSITION}"
-OUT="$T/gate.err"
-mkdir -p "$T/home"
 
 why() { echo "      - $1"; }
+
+# The cases run side by side. job keeps a call; the calls start at the end of the
+# file, when the mutant files are made. Each has its own T, so none share a file.
+CALLS=()
+job() { CALLS+=("${*@Q}"); }
+own_t() { T="$(mktemp -d "$T/job.XXXXXX")" && mkdir "$T/home" || return 1; OUT="$T/gate.err"; "$@"; }
+live() {  # $1 FAIL text, $2 PASS text, rest = the case command
+    local failed="$1" passed="$2"; shift 2
+    if "$@"; then ok "$passed"; else bad "$failed"; fi
+}
 
 mirror() {  # $1 transition SUT -> prints its path inside a fresh package copy
     local c; c="$(mktemp -d "$T/pkg.XXXXXX")"
@@ -267,14 +277,14 @@ b18_case() {  # $1 transition
     return "$rc"
 }
 
-b17_case "$(mirror "$TRANSITION_SUT")" && ok "b17 human gate: schema-6 WP hardened|spec -> ready and feature spec -> ready need --mode human (exit 2); --override inert; schema 5, unversioned and '5 # c' exempt" || bad "b17 human gate"
-b18_case "$(mirror "$TRANSITION_SUT")" && ok "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset in every YAML form, task_type not migration, at hardened and spec" || bad "b18 auto-advance predicate"
+job live "b17 human gate" "b17 human gate: schema-6 WP hardened|spec -> ready and feature spec -> ready need --mode human (exit 2); --override inert; schema 5, unversioned and '5 # c' exempt" b17_case "$(mirror "$TRANSITION_SUT")"
+job live "b18 auto-advance predicate" "b18 auto-advance predicate: --mode auto passes only on severity LOW|MEDIUM, human_required unset in every YAML form, task_type not migration, at hardened and spec" b18_case "$(mirror "$TRANSITION_SUT")"
 sed 's/PRED_FAIL="$(auto_predicate_failures "$OVERVIEW")"/PRED_FAIL=""/' "$TRANSITION_SUT" >"$T/m-pred-true.sh"
-arm m-predicate-true "$T/m-pred-true.sh" b18_case \
+job arm m-predicate-true "$T/m-pred-true.sh" b18_case \
     "b18(c)@hardened b18(d)@hardened b18(e)@hardened b18(f)@hardened b18(g)@hardened b18(h)@hardened b18(c)@spec b18(d)@spec b18(e)@spec b18(f)@spec b18(g)@spec b18(h)@spec" \
     "b18(a)@hardened b18(b)@hardened b18(i)@hardened b18(a)@spec b18(b)@spec b18(i)@spec"
 sed 's/\.get("human_required"))$/.get("no_such_field"))/' "$TRANSITION_SUT" >"$T/m-pred-lines.sh"
-arm m-predicate-line-reader-only "$T/m-pred-lines.sh" b18_case \
+job arm m-predicate-line-reader-only "$T/m-pred-lines.sh" b18_case \
     "b18(j)@hardened b18(j)@spec" "b18(a)@hardened b18(g)@hardened b18(k)@hardened b18(a)@spec b18(g)@spec b18(k)@spec"
 
 # b25: --mode auto does not move a WP with an open stuck to ready; --mode human does.
@@ -314,9 +324,9 @@ b25_case() {  # $1 transition
     go "$tr" "$TD" ready --reason "walk back"; taken "b25(walk-back)" "$TD" ready || rc=1
     return "$rc"
 }
-b25_case "$(mirror "$TRANSITION_SUT")" && ok "b25 open stuck: --mode auto refuses hardened|spec -> ready while a stuck is open, answered with stop, or the log is corrupt (exit 2), --override inert; an answer, --mode human and a walk-back pass" || bad "b25 open stuck"
+job live "b25 open stuck" "b25 open stuck: --mode auto refuses hardened|spec -> ready while a stuck is open, answered with stop, or the log is corrupt (exit 2), --override inert; an answer, --mode human and a walk-back pass" b25_case "$(mirror "$TRANSITION_SUT")"
 sed 's/OPEN_RC=\$?/OPEN_RC=0/' "$TRANSITION_SUT" >"$T/m-stuck-unasked.sh"
-arm m-stuck-unasked "$T/m-stuck-unasked.sh" b25_case \
+job arm m-stuck-unasked "$T/m-stuck-unasked.sh" b25_case \
     "b25(open)@hardened b25(override)@hardened b25(stop)@hardened b25(corrupt)@hardened b25(open)@spec b25(stop)@spec b25(corrupt)@spec b25(schema5)" \
     "b25(answered)@hardened b25(human)@hardened b25(none)@hardened b25(answered)@spec b25(human)@spec b25(walk-back)"
 
@@ -374,7 +384,7 @@ b23_case() {  # $1 transition
                'harden re-entry (references/respec.md §Re-entry)' '!its latest move into spec or hardened' || rc=1
     return "$rc"
 }
-b23_case "$(mirror "$TRANSITION_SUT")" && ok "b23 ready-row gate: schema-6 -> executing|implemented|verified needs a -> ready row after the latest move into spec or hardened (exit 2); ledger order, not ts; schema 5 and unversioned exempt; respec refusal first" || bad "b23 ready-row gate"
+job live "b23 ready-row gate" "b23 ready-row gate: schema-6 -> executing|implemented|verified needs a -> ready row after the latest move into spec or hardened (exit 2); ledger order, not ts; schema 5 and unversioned exempt; respec refusal first" b23_case "$(mirror "$TRANSITION_SUT")"
 B23_IDS="b23(i) b23(ii) b23(iii) b23(iv) b23(v) b23(vi) b23(vii) b23(viii) b23(ix) b23(x) b23(xi) b23(six) b23(xii)"
 b23_arm() {  # $1 label, $2 mutant SUT, $3 ids that must go red, [$4 ids left unasserted]
     local id green=""
@@ -382,15 +392,15 @@ b23_arm() {  # $1 label, $2 mutant SUT, $3 ids that must go red, [$4 ids left un
     arm "$1" "$2" b23_case "$3" "$green"
 }
 sed 's/if \[\[ -n "\$NO_READY_ROW" \]\]; then/if false; then/' "$TRANSITION_SUT" >"$T/m-rr-none.sh"
-b23_arm m-ready-row-deleted "$T/m-rr-none.sh" "b23(i) b23(ii) b23(iii) b23(iv) b23(v) b23(vi) b23(vii) b23(six)"
+job b23_arm m-ready-row-deleted "$T/m-rr-none.sh" "b23(i) b23(ii) b23(iii) b23(iv) b23(v) b23(vi) b23(vii) b23(six)"
 sed 's/r\[0\] > pre\[0\]/r[1] > pre[1]/' "$TRANSITION_SUT" >"$T/m-rr-ts.sh"
 # (viii) and (ix) build their ready row and the move before it with real
 # transitions, often in the same second, so a ts compare may refuse them too.
-b23_arm m-ready-row-ts-compare "$T/m-rr-ts.sh" "b23(x)" "b23(viii) b23(ix)"
+job b23_arm m-ready-row-ts-compare "$T/m-rr-ts.sh" "b23(x)" "b23(viii) b23(ix)"
 sed 's/"\$KIND" == "wp" \&\& "\$RESPEC_STRICT" == 1 \&\& "\$TO" =~/"$KIND" == "wp" \&\& "$TO" =~/' "$TRANSITION_SUT" >"$T/m-rr-noschema.sh"
-b23_arm m-ready-row-no-schema-guard "$T/m-rr-noschema.sh" "b23(xi)"
+job b23_arm m-ready-row-no-schema-guard "$T/m-rr-noschema.sh" "b23(xi)"
 sed 's/PRED_FAIL="$(auto_predicate_failures "$OVERVIEW")"/PRED_FAIL="severity"/' "$TRANSITION_SUT" >"$T/m-pred-false.sh"
-b23_arm m-predicate-false "$T/m-pred-false.sh" "b23(viii)"
+job b23_arm m-predicate-false "$T/m-pred-false.sh" "b23(viii)"
 python3 - "$TRANSITION_SUT" "$T/m-rr-first.sh" <<'PY'
 # move the ready-row block (its marker comment up to the TS= line) above the respec gate
 import sys
@@ -406,7 +416,7 @@ except StopIteration:
     pass
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
 PY
-b23_arm m-ready-row-before-respec "$T/m-rr-first.sh" "b23(xii)"
+job b23_arm m-ready-row-before-respec "$T/m-rr-first.sh" "b23(xii)"
 
 # ══ b24: a feature made from the shipped template gets the human gate ═══════
 TEMPLATE="$PKG/references/templates/feature-overview.md"
@@ -422,7 +432,7 @@ b24_case() {  # $1 transition
     go "$tr" "$FD" ready --mode human && taken "b24(b)" "$FD" ready human false || rc=1
     return "$rc"
 }
-b24_case "$(mirror "$TRANSITION_SUT")" && ok "b24 template feature: schema_version 6, validates --strict at draft, spec -> ready refused without --mode human, taken with it" || bad "b24 template feature"
+job live "b24 template feature" "b24 template feature: schema_version 6, validates --strict at draft, spec -> ready refused without --mode human, taken with it" b24_case "$(mirror "$TRANSITION_SUT")"
 
 # ══ b13: verified precondition (references/state-machine.md §Policy) ════════
 # At schema_version >= 6, -> verified needs a wp.status_changed -> implemented
@@ -528,7 +538,7 @@ b13_case() {  # $1 transition
     sed -i '3d' "$FD/trace-events.jsonl" && go "$tr" "$TD" verified && taken "b13(xxv)allow" "$TD" verified || rc=1
     return "$rc"
 }
-b13_case "$(mirror "$TRANSITION_SUT")" && ok "b13 verified precondition: schema-6 -> verified needs the newest gate.result of A, B and C after the newest implemented row by seq to be pass and status implemented (exit 2, full refusal text); --override needs --mode human and is recorded; schema 5 and unversioned exempt; corrupt trace or non-integer seq exit 1 naming the line and its repair" || bad "b13 verified precondition"
+job live "b13 verified precondition" "b13 verified precondition: schema-6 -> verified needs the newest gate.result of A, B and C after the newest implemented row by seq to be pass and status implemented (exit 2, full refusal text); --override needs --mode human and is recorded; schema 5 and unversioned exempt; corrupt trace or non-integer seq exit 1 naming the line and its repair" b13_case "$(mirror "$TRANSITION_SUT")"
 B13_IDS="b13(i) b13(ii) b13(iii) b13(iv) b13(v) b13(vi)@executing b13(vi)@ready b13(vii) b13(viii) b13(ix) b13(x) b13(xi) b13(xii)gates-first b13(xii)mirror b13(xiii)@schema5 b13(xiii)@schemanone b13(xiv) b13(xv) b13(xv)allow b13(xvi) b13(xvii) b13(xviii) b13(xix) b13(xx) b13(xxi) b13(xxii) b13(xxiii) b13(xxiv) b13(xxv)block b13(xxv)allow"
 b13_arm() {  # $1 label, $2 mutant SUT, $3 ids that must go red, [$4 ids left unasserted]
     local id green=""
@@ -536,32 +546,46 @@ b13_arm() {  # $1 label, $2 mutant SUT, $3 ids that must go red, [$4 ids left un
     arm "$1" "$2" b13_case "$3" "$green"
 }
 sed 's/rows = \[r for r in rows if r.get("wp") == wp\]/rows = rows/' "$TRANSITION_SUT" >"$T/m-vg-nowp.sh"
-b13_arm m-verified-no-wp-filter "$T/m-vg-nowp.sh" "b13(x)"
+job b13_arm m-verified-no-wp-filter "$T/m-vg-nowp.sh" "b13(x)"
 sed 's/ and r.get("result") == "pass"//' "$TRANSITION_SUT" >"$T/m-vg-noresult.sh"
-b13_arm m-verified-result-ignored "$T/m-vg-noresult.sh" "b13(xi)"
+job b13_arm m-verified-result-ignored "$T/m-vg-noresult.sh" "b13(xi)"
 sed 's/anchor = max(impl, key=/anchor = min(impl, key=/' "$TRANSITION_SUT" >"$T/m-vg-first.sh"
-b13_arm m-verified-first-anchor "$T/m-vg-first.sh" "b13(ix)"
+job b13_arm m-verified-first-anchor "$T/m-vg-first.sh" "b13(ix)"
 sed '/# ── verified gate/,/^    TS="\$(date -u/s/\["seq"\]/["ts"]/g' "$TRANSITION_SUT" >"$T/m-vg-ts.sh"
 # Fixture rows emitted in one second share a ts, so a ts compare may also
 # refuse, or name another letter in, the cases built without a pinned ts.
-b13_arm m-verified-ts-compare "$T/m-vg-ts.sh" "b13(xii)mirror" \
+job b13_arm m-verified-ts-compare "$T/m-vg-ts.sh" "b13(xii)mirror" \
     "b13(ii) b13(iii) b13(iv) b13(vii) b13(ix) b13(xi) b13(xv)allow b13(xix) b13(xx) b13(xxiv) b13(xxv)allow"
 sed 's/"\$KIND" == "wp" \&\& "\$RESPEC_STRICT" == 1 \&\& "\$TO" == "verified"/"$KIND" == "wp" \&\& "$TO" == "verified"/' "$TRANSITION_SUT" >"$T/m-vg-noschema.sh"
-b13_arm m-verified-no-schema-guard "$T/m-vg-noschema.sh" "b13(xiii)@schema5 b13(xiii)@schemanone"
+job b13_arm m-verified-no-schema-guard "$T/m-vg-noschema.sh" "b13(xiii)@schema5 b13(xiii)@schemanone"
 sed 's/^if not impl or max(moves, key=lambda r: r\["seq"\]).get("to") != "implemented":$/if not impl:/' "$TRANSITION_SUT" >"$T/m-vg-implonly.sh"
-b13_arm m-verified-anchor-impl-only "$T/m-vg-implonly.sh" "b13(xvi) b13(xvii)"
+job b13_arm m-verified-anchor-impl-only "$T/m-vg-implonly.sh" "b13(xvi) b13(xvii)"
 sed 's/^    if newest\[g\] != "pass":$/    if False:/' "$TRANSITION_SUT" >"$T/m-vg-anypass.sh"
-b13_arm m-verified-any-pass "$T/m-vg-anypass.sh" "b13(xix)"
+job b13_arm m-verified-any-pass "$T/m-vg-anypass.sh" "b13(xix)"
 sed 's/^bad = \[r for r in rows if type(r.get("seq")) is not int\]$/bad = []/' "$TRANSITION_SUT" >"$T/m-vg-noint.sh"
-b13_arm m-verified-no-int-check "$T/m-vg-noint.sh" "b13(xviii)"
+job b13_arm m-verified-no-int-check "$T/m-vg-noint.sh" "b13(xviii)"
 sed 's/^if frm != "implemented":$/if False:/' "$TRANSITION_SUT" >"$T/m-vg-nostatus.sh"
-b13_arm m-verified-no-status-check "$T/m-vg-nostatus.sh" "b13(xxi)"
+job b13_arm m-verified-no-status-check "$T/m-vg-nostatus.sh" "b13(xxi)"
 sed 's/^    if \[\[ "\$KIND" == "wp" \&\& "\$TO" == "verified" \&\& "\$OVERRIDE" == "true" .*; then$/    if false; then/' "$TRANSITION_SUT" >"$T/m-vg-overridenohuman.sh"
-b13_arm m-verified-override-no-human "$T/m-vg-overridenohuman.sh" "b13(xxii)"
+job b13_arm m-verified-override-no-human "$T/m-vg-overridenohuman.sh" "b13(xxii)"
 sed '/^ *msg += "; repair: correct or delete/d' "$TRANSITION_SUT" >"$T/m-vg-norepair.sh"
-b13_arm m-verified-no-repair-text "$T/m-vg-norepair.sh" "b13(xv) b13(xviii) b13(xxv)block"
+job b13_arm m-verified-no-repair-text "$T/m-vg-norepair.sh" "b13(xv) b13(xviii) b13(xxv)block"
 sed 's/^    for i, ln in enumerate(lines):$/    for i, ln in []:/' "$TRANSITION_SUT" >"$T/m-vg-noscan.sh"
-b13_arm m-verified-no-line-scan "$T/m-vg-noscan.sh" "b13(xv) b13(xviii) b13(xxv)block"
+job b13_arm m-verified-no-line-scan "$T/m-vg-noscan.sh" "b13(xv) b13(xviii) b13(xxv)block"
+
+JOBS="${GOALFORGE_CASE_JOBS:-$(pool_jobs 8)}"
+if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || ! pool_init "$JOBS" "$T/pool"; then
+    echo "GOALFORGE_CASE_JOBS must be a whole number above 0 (got: $JOBS) and $T must be writable" >&2; exit 2
+fi
+STARTED=0; SEEN=0
+start() { STARTED=$((STARTED+1)); pool_run "$STARTED" "$1 $2" own_t "$@"; }
+for c in "${CALLS[@]}"; do eval "start $c"; done
+pool_wait
+show() { SEEN=$((SEEN+1)); pool_print_checks "$@"; }
+pool_each show
+if [[ "$POOL_LOST" -eq 0 && "$SEEN" -eq "$STARTED" ]]; then ok "every started case gave a result"
+else bad "every started case gave a result ($STARTED started, $SEEN reported, $POOL_LOST lost)"; fi
+PASS=$((PASS+POOL_PASS)); FAIL=$((FAIL+POOL_FAIL))
 
 echo
 echo "goalforge-transition.test.sh: $PASS passed, $FAIL failed"
