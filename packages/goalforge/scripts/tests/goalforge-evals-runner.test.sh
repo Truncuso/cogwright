@@ -7,6 +7,7 @@
 # b9   strict mode: absent tools, unlisted gap and SKIP lines, stale list
 # b13  log folder; a test file sees neither the strict switch nor the folder
 # b14  the names test runs no child suite; no test starts the real evals/run.sh
+#      or a whole child suite of the real package
 # b20  a skipped or repeated file and an empty search are a FAIL
 #
 # Every run is in a package of stubs in a temp dir, never in the real package:
@@ -306,24 +307,30 @@ verdict $? "b14: the names test runs to its end and starts no child suite" "$W/b
 sed '/^echo "Results: /i for suite in "$PKG"/*/evals/run.sh; do bash "$suite"; done' "$PKG/$NAMES" >"$W/names.loop.sh"
 names_run "$W/names.loop.sh" b14.loop && [ -s "$W/b14.loop.ran" ]
 verdict $? "b14: known-bad: the names test with the old loop starts one" "$W/b14.loop"
-# starts_real_runner <test file>...: prints each line that starts evals/run.sh of
-# the package that holds the test file, by path or by a variable with that path.
+# starts_real_runner <test file>...: prints each line that starts evals/run.sh or a
+# child suite of the package that holds the test file, by path or by a variable
+# with that path. A call with --case runs one case and not the suite: allowed.
 starts_real_runner() {
   local f roots runners
   for f in "$@"; do
     roots="$(grep -v mktemp "$f" | sed -nE 's/^ *(\w+)="?\$\(cd .*/\1/p' | paste -sd '|')"
-    runners="$(sed -nE "s#^ *(\w+)=\"?\\$\{?(${roots:-none})\}?(/\.\.)*/evals/run\.sh\"?\$#\1#p" "$f" | paste -sd '|')"
-    grep -HnE "^[^#]*\b(bash|sh|exec|source) +\"?\\$\{?((${roots:-none})\}?\"?(/\.\.)*/evals/run\.sh|(${runners:-none})\}?(\"|[ ;)]|\$))" "$f" || true
+    runners="$(sed -nE "s#^ *(\w+=|for \w+ in )\"?\\$\{?(${roots:-none})\}?\"?(/[^ \";]+)?/evals/([^ \";/]+/)?run\.sh\"?(; *do.*)?\$#\1#p" "$f" | sed -E 's/^for //; s/( in |=)$//' | paste -sd '|')"
+    grep -HnE "^[^#]*\b(bash|sh|exec|source) +\"?\\$\{?((${roots:-none})\}?\"?(/[^ \"]+)?/evals/([^ \"/]+/)?run\.sh|(${runners:-none})\}?(\"|[ ;)]|\$))" "$f" | grep -vE '(run\.sh|\$\{?\w+\}?)"? --case ' || true
   done
 }
 starts_real_runner "$PKG"/evals/*.test.sh "$PKG"/hooks/tests/*.test.sh "$PKG"/scripts/tests/*.test.sh >"$W/b14.scan" 2>&1
 cmp -s /dev/null "$W/b14.scan"
-verdict $? "b14: no test file starts the evals/run.sh of the real package" "$W/b14.scan"
+verdict $? "b14: no test file starts the evals/run.sh or a child suite of the real package" "$W/b14.scan"
 # The same small test file with three starts; %s keeps them out of the scan of this file.
 SAMPLE='PKG="$(cd "$(dirname "$0")/../.." && pwd)"\nRUNNER="$PKG/evals/run.sh"\nT="$(mktemp -d)"\n%s\n'
 sample() { printf "$SAMPLE" "bash $1" >"$W/sample"; starts_real_runner "$W/sample" 2>&1 | wc -l; }
 sample '"$PKG/evals/run.sh"' | grep -qx 1 && sample '"$RUNNER" --suites-only' | grep -qx 1
 verdict $? "b14: known-bad: a start by path and one by variable are found"
+sample '"$PKG/spec/evals/run.sh"' | grep -qx 1 && sample '"$PKG/evals/sib/run.sh" >"$T/out"' | grep -qx 1 \
+  && sample $':\nfor s in "$PKG"/*/evals/run.sh; do bash "$s"; done' | grep -qx 1
+verdict $? "b14: known-bad: a start of a child suite by path and one in a loop are found"
+sample '"$PKG/evals/sib/run.sh" --case e' | grep -qx 0 && sample '"$RUNNER" --case e' | grep -qx 0
+verdict $? "b14: control: one case of a child suite is allowed"
 sample '"$T/pkg/evals/run.sh"' | grep -qx 0
 verdict $? "b14: control: a start in a copy in a temp dir is allowed"
 
