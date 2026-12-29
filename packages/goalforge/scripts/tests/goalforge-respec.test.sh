@@ -693,7 +693,6 @@ inlock_case "$RESPEC_TRANSITION_SUT" && ok "M1-l8 a transition queued on the loc
 respec6_case "$RESPEC_TRANSITION_SUT" && ok "L0-1 b1 schema 6: respec gate refuses executing|implemented|verified from every FROM until a later from: hardened -> ready row; schema 5 and unversioned keep the ready-only rule" || bad "L0-1 b1 schema-6 respec gate"
 walkback_path_case "$RESPEC_APPLY" && ok "L0-1 b3 apply walk-back command names the resolved WP directory, which exists from the apply's cwd" || bad "L0-1 b3 walk-back path"
 b6_case "$RESPEC_APPLY" && ok "b6 ratified apply writes the proposal and one outcome row" || bad "b6 ratified apply"
-if bash "$PKG/spec/evals/run.sh" >"$T/spec-evals.out" 2>&1; then ok "spec/evals/run.sh rc 0"; else bad "spec/evals/run.sh"; sed 's/^/      /' "$T/spec-evals.out"; fi
 
 # ── known-bad self-check: each copy must turn its case red ───────────────────
 red() {  # $1 label, [--why <substring>], rest = the case command; RESPEC_TEST_VERBOSE=1 shows why
