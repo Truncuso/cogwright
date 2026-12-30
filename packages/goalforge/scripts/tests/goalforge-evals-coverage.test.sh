@@ -41,13 +41,14 @@ stub() { # <path> <exit code>
   chmod +x "$1"
 }
 
-# A fixture package: a copy of evals/run.sh plus stub suites for the three
+# A fixture package: a copy of evals/run.sh and evals/lib plus stub suites for the three
 # discovery globs, the two strays, the excluded file (a stub that would fail if
 # run), one stub per gate-test glob, and the stub coverage test.
 make_fixture() {
   local t="$1"
   mkdir -p "$t/evals"
   cp "${2:-$RUNNER}" "$t/evals/run.sh"
+  cp -R "$PKG/evals/lib" "$t/evals/lib"
   stub "$t/alpha/evals/run.sh" 0
   stub "$t/beta/evals/run.sh" 0
   stub "$t/evals/sib/run.sh" 0

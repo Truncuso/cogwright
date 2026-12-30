@@ -80,9 +80,9 @@ birth state, not a transition: never call `goalforge-transition.sh` here.
 3. **One owner, backward deps.** `owned_files` sets are pairwise disjoint
    across WPs, every `{files: …}` is a subset of its own WP's `owned_files`,
    and no `depends_on` points at a later WP.
-4. **Hermetic oracle.** Every `behaviors[]` entry names the input its check runs
-   against, and that input ships as a fixture under the WP's `owned_files` —
-   never a live corpus root (`$HOME`, `$CLAUDE_CONFIG_DIR`); lint V6 WARNs.
+4. **Hermetic oracle.** Every `behaviors[]` entry names the input its check runs against, and that input ships as a fixture
+   under the WP's `owned_files` — never a live corpus root (`$HOME`, `$CLAUDE_CONFIG_DIR`); lint V6 WARNs. Before you choose
+   an oracle, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 2; before an item removes a test, section 4.
 
 A rule that needs a spec change surfaces to the user; never encode a guess.
 

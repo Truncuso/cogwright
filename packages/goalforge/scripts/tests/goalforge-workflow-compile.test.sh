@@ -22,7 +22,8 @@
 #                (4) an EMPTY --expertise map MUST empty the emitted
 #                "Expertise refs:" line — proof the compiler reads the seam and
 #                not the live, sibling-owned references/expertise-map.yaml; a
-#                missing --expertise path MUST exit 2.
+#                missing --expertise path MUST exit 2;
+#                (5) an unknown behaviour id MUST exit 2 and be named.
 #
 # Every model/effort and expertise value comes from a fixture under
 # fixtures/dispatch/ — never from references/dispatch.yaml or
@@ -207,6 +208,17 @@ else
     [ -f "$NN_SCRIPT" ] && assert_claude_models "$NN_SCRIPT" "non-native implement row"
 fi
 
+# --- known-bad: an item cites an unknown behaviour id ---
+for d in "$DISPATCH" "$NONNATIVE"; do
+    rm -rf "$T/unk"
+    python3 "$COMPILE" "$FIXTURES/wp-unknown-behavior.md" --dispatch "$d" --expertise "$EXPERTISE" \
+        --out "$T/unk" >/dev/null 2>"$T/unk.err"
+    URC=$?
+    L="an unknown behaviour id -> exit 2 naming it, no script ($(basename "$d"))"
+    if [ "$URC" -eq 2 ] && [ ! -e "$T/unk" ] && grep -qw f9 "$T/unk.err"; then ok "$L"
+    else bad "$L (exit $URC)"; cat "$T/unk.err"; fi
+done
+
 BATCHES=$(grep -c 'label: "batch-' "$SCRIPT")
 [ "$BATCHES" -eq 3 ] && ok "3 batch nodes (A, B, C)" || bad "3 batch nodes (got $BATCHES)"
 
@@ -219,6 +231,38 @@ REFS=$(grep -c 'Expertise refs: rules/common/coding-style.md' "$SCRIPT")
 [ "$REFS" -eq "$BATCHES" ] \
     && ok "every batch prompt names the resolved expertise refs" \
     || bad "every batch prompt names the resolved expertise refs (got $REFS of $BATCHES)"
+
+# --- batch prompts carry outcome, command and cited behaviours ---
+prompt_lacks() { # <script> <batch> <string>... -> prints those the prompt lacks
+    python3 - "$@" <<'PY'
+import json, re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r'label: "batch-%s \[.*?prompt: ("(?:\\.|[^"\\])*")' % sys.argv[2], src)
+prompt = json.loads(m.group(1)) if m else ""
+print("\n".join(s for s in sys.argv[3:] if s not in prompt))
+PY
+}
+GOAL_TEXT=("Goal outcome: The compiler turns this checklist into a Workflow script"
+           "Verification command: bash scripts/tests/goalforge-workflow-compile.test.sh")
+F1_TEXT=("given: this fixture" "when: goalforge-workflow-compile.py runs"
+         "then: group A and group B become parallel nodes"
+         "oracle: scripts/tests/goalforge-workflow-compile.test.sh")
+F2_TEXT=("given: a second behaviour" "when: only some items cite it" $'then: only their\n      batches carry it'
+         "oracle: the prompt text")
+for n in 1 2 3; do
+    LACKS="$(prompt_lacks "$SCRIPT" "$n" "${GOAL_TEXT[@]}" "${F1_TEXT[@]}")"
+    L="batch $n carries outcome, command and f1"
+    [ -z "$LACKS" ] && ok "$L" || bad "$L (lacks: $LACKS)"
+done
+python3 "$COMPILE" "$FIXTURES/wp-two-behaviors.md" --dispatch "$DISPATCH" --expertise "$EXPERTISE" \
+    --out "$T/two" >/dev/null
+cited_only() { # <batch> <expected missing strings> <label>
+    local lacks; lacks="$(prompt_lacks "$T/two/wp-fixture-compile.js" "$1" "${F1_TEXT[@]}" "${F2_TEXT[@]}")"
+    [ "$lacks" = "$2" ] && ok "$3" || bad "$3 (lacks: $lacks)"
+}
+cited_only 1 "$(printf '%s\n' "${F2_TEXT[@]}")" "a batch citing f1 carries only f1"
+cited_only 2 "$(printf '%s\n' "${F1_TEXT[@]}")" "a batch citing f2 carries only f2"
+cited_only 3 "" "a batch citing both carries both"
 
 SIZES=$(grep -o '\[[0-9]* items\]' "$SCRIPT" | grep -o '[0-9]*')
 BADSIZE=0

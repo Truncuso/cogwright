@@ -17,6 +17,9 @@
 #       WP, unparseable slice), tree byte-identical
 #   b6  ratified apply: spec.md == proposed-spec.md, one facet=outcome row more
 #
+#   revisit  the apply report lists command and oracles of each superseded or
+#       rehardened WP under checks_to_revisit
+#
 # Systems under test come from env overrides (default: the shipped path):
 #   RESPEC_DIFF RESPEC_APPLY SPEC_SKILL_MD RUN_SKILL_MD README_MD PKG_SKILL_MD
 #   COMMANDS_SPEC_MD CHAIN_YAML RESPEC_MD STATE_MACHINE_MD SMOKE
@@ -380,6 +383,59 @@ reharden_record_case() {  # $1 apply SUT
     || { why "record: reharden file does not record the last -> ready ts ($(grep '^since_ready_ts' "$ev" 2>/dev/null))"; return 1; }
 }
 
+# The apply report names the checks of every WP it supersedes or rehardens.
+revisits() {  # $1 label, $2 report, $3 expected checks_to_revisit
+  [[ "$(jq -S -c '.checks_to_revisit' <<<"$2" 2>/dev/null)" == "$(jq -S -c . <<<"$3")" ]] \
+    || { why "revisit $1: got $(jq -c '.checks_to_revisit' <<<"$2" 2>/dev/null)"; return 1; }
+}
+revisit_case() {  # $1 apply SUT
+  local r out rc=0
+  cat >"$T/goal-alpha.yaml" <<'YAML'
+goal:
+  outcome: "Each event is written."
+  verification:
+    strategy: deterministic
+    command: "bash tests/writer.sh"
+    behaviors:
+      - id: b1
+        oracle: "writer.sh, case order"
+      - id: b2
+        oracle: >-
+          writer.sh,
+          case full disk
+YAML
+  cat >"$T/goal-beta.yaml" <<'YAML'
+goal:
+  outcome: "Each event is read."
+  verification:
+    strategy: deterministic
+    command: "bash tests/reader.sh"
+    behaviors: [{id: b1, oracle: "reader.sh, case empty"}]
+YAML
+  r="$(fresh tree)"
+  sed -i "/^contract_slice:/r $T/goal-alpha.yaml" "$r/feat/wp-01-alpha/overview.md"
+  sed -i "/^contract_slice:/r $T/goal-beta.yaml" "$r/feat/wp-02-beta/overview.md"
+  out="$(bash "$1" "$r/feat" "$r/feat/$PROP_REL" 2>/dev/null)" || { why "revisit: apply exited non-zero"; rc=1; }
+  revisits "verified and ready" "$out" '[
+    {"wp": "wp-01-alpha", "command": "bash tests/writer.sh", "oracles": ["writer.sh, case order", "writer.sh, case full disk"]},
+    {"wp": "wp-02-beta", "command": "bash tests/reader.sh", "oracles": ["reader.sh, case empty"]}]' || rc=1
+  out="$(bash "$1" "$r/feat" "$r/feat/$PROP_REL" 2>/dev/null)" || { why "revisit: rerun exited non-zero"; rc=1; }
+  revisits "rerun" "$out" '[]' || rc=1
+
+  r="$(fresh tree)"
+  sed -i 's/^contract_slice: .*C2.*/contract_slice: [C1]/' "$r"/feat/wp-*/overview.md
+  out="$(bash "$1" "$r/feat" "$r/feat/$PROP_REL" 2>/dev/null)" || { why "revisit: untouched run exited non-zero"; rc=1; }
+  revisits "no WP names a changed key" "$out" '[]' || rc=1
+
+  # A WP without a readable goal is listed with empty fields, never left out.
+  r="$(fresh tree)"
+  sed -i '/^contract_slice:/a goal: [unclosed' "$r/feat/wp-01-alpha/overview.md"
+  out="$(bash "$1" "$r/feat" "$r/feat/$PROP_REL" 2>/dev/null)" || { why "revisit: unreadable-goal run exited non-zero"; rc=1; }
+  revisits "no readable goal" "$out" '[{"wp": "wp-01-alpha", "command": "", "oracles": []},
+    {"wp": "wp-02-beta", "command": "", "oracles": []}]' || rc=1
+  return "$rc"
+}
+
 # H1-r2 / M1-l7 / H1-l8: a ready WP does not move forward until a -> ready row
 # follows the max since_ready_ts: over every reharden/*-respec-* file; neither
 # mtime nor name order plays a part; a real re-harden recovers it.
@@ -630,13 +686,13 @@ for v in "${VARIANTS[@]}"; do
 done
 race_case "$RESPEC_APPLY" && ok "M1-r2 two applies on one base released together: exactly one writes, the other refuses (3 trials)" || bad "M1-r2 apply race"
 reharden_record_case "$RESPEC_APPLY" && ok "M1-l7 apply records the WP's last -> ready ts as since_ready_ts:" || bad "M1-l7 since_ready_ts record"
+revisit_case "$RESPEC_APPLY" && ok "revisit: the report lists command and oracles of each superseded or rehardened WP; empty when none is touched and on a rerun" || bad "revisit: checks_to_revisit"
 reharden_gate_case "$RESPEC_TRANSITION_SUT" && ok "H1-r2/H1-l8 transition refuses ready -> executing|implemented|verified until a -> ready row follows the max recorded ts over every file; re-harden recovers" || bad "H1-r2 reharden gate"
 reharden_msg_case "$RESPEC_TRANSITION_SUT" && ok "L1-l9 a valueless reharden file refuses naming since_ready_ts: none (no -> ready row) or the latest -> ready ts" || bad "L1-l9 reharden gate message"
 inlock_case "$RESPEC_TRANSITION_SUT" && ok "M1-l8 a transition queued on the lock sees a respec file and a status flip written while it waited" || bad "M1-l8 in-lock re-read"
 respec6_case "$RESPEC_TRANSITION_SUT" && ok "L0-1 b1 schema 6: respec gate refuses executing|implemented|verified from every FROM until a later from: hardened -> ready row; schema 5 and unversioned keep the ready-only rule" || bad "L0-1 b1 schema-6 respec gate"
 walkback_path_case "$RESPEC_APPLY" && ok "L0-1 b3 apply walk-back command names the resolved WP directory, which exists from the apply's cwd" || bad "L0-1 b3 walk-back path"
 b6_case "$RESPEC_APPLY" && ok "b6 ratified apply writes the proposal and one outcome row" || bad "b6 ratified apply"
-if bash "$PKG/spec/evals/run.sh" >"$T/spec-evals.out" 2>&1; then ok "spec/evals/run.sh rc 0"; else bad "spec/evals/run.sh"; sed 's/^/      /' "$T/spec-evals.out"; fi
 
 # ── known-bad self-check: each copy must turn its case red ───────────────────
 red() {  # $1 label, [--why <substring>], rest = the case command; RESPEC_TEST_VERBOSE=1 shows why
@@ -709,6 +765,9 @@ sed '/^fcntl\.flock(lock_fd, fcntl\.LOCK_EX)$/a fcntl.flock(lock_fd, fcntl.LOCK_
 red m-apply-unlock-after-lock-ex --why "race:" race_case "$T/m-lock-early-unlock.sh"
 sed 's/\.split("#", 1)\[0\]//' "$RESPEC_APPLY" >"$T/m-raw-status.sh"
 red m-apply-raw-status --why "16-inflight-status-comment: apply exited 0" b5_case "$T/m-raw-status.sh" 16-inflight-status-comment
+sed 's/if status in ("verified", "ready")\]/if status == "verified"]/' "$RESPEC_APPLY" >"$T/m-revisit-verified.sh"
+cmp -s "$RESPEC_APPLY" "$T/m-revisit-verified.sh" && bad "not a mutant (sed matched nothing): m-apply-revisit-verified-only"
+red m-apply-revisit-verified-only --why "revisit verified and ready:" revisit_case "$T/m-revisit-verified.sh"
 sed 's/back = "spec" if status == "hardened" else "ready"/back = "ready"/' "$RESPEC_APPLY" >"$T/m-hardened-ready.sh"
 red m-apply-hardened-to-ready --why "back to spec" b5_case "$T/m-hardened-ready.sh" 09-inflight-hardened
 sed 's/if \[\[ -n "\$STALE_EV" \]\]; then/if false; then/' "$RESPEC_TRANSITION_SUT" >"$T/m-no-gate.sh"

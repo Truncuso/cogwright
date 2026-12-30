@@ -95,12 +95,46 @@ else
     printf '%s\n' "$OUT" | sed 's/^/        /'
 fi
 
+# ── V9: a production deterministic goal needs behaviors, each with an oracle ─
+v9() {  # $1 wp, $2 want rc, $3... = strings the one V9 line must hold (none = no V9 line)
+    local wp="$1" want="$2" out rc line s; shift 2
+    out="$(bash "$LINT" "$FIX/$wp" 2>&1)"; rc=$?
+    line="$(printf '%s\n' "$out" | grep '\[V9\]')"
+    [ "$rc" -eq "$want" ] || { bad "$wp -> exit $want (rc=$rc): $out"; return; }
+    if [ $# -eq 0 ]; then
+        [ -z "$line" ] && ok "$wp -> exit $want, no V9 line" || bad "$wp -> no V9 line: $line"
+        return
+    fi
+    [ "$(printf '%s\n' "$line" | grep -c "^WARN \[V9\] $wp: ")" -eq 1 ] || { bad "$wp -> one WARN V9: $out"; return; }
+    for s in "$@"; do
+        printf '%s' "$line" | grep -qw -- "$s" || { bad "$wp -> WARN V9 names $s: $line"; return; }
+    done
+    ok "$wp -> exit $want, WARN V9 names $*"
+}
+v9 no-behaviors-wp 1 behaviors
+v9 empty-oracle-wp 1 b2 oracle
+v9 complete-behaviors-wp 0
+# One-edit copies of no-behaviors-wp: an empty list is as bad as a missing key;
+# another strategy, an older schema or a spike is out of scope.
+v9_copy() { mkdir -p "$FIX/$1"; sed "$2" "$FIX/no-behaviors-wp/overview.md" >"$FIX/$1/overview.md"; }
+v9_copy v9-empty-list 's/^    command: .*/&\n    behaviors: []/'
+v9_copy v9-judge      's/strategy: deterministic/strategy: judge/'
+v9_copy v9-schema5    's/^schema_version: 6/schema_version: 5/'
+v9_copy v9-spike      's/^register: production/register: spike/'
+v9 v9-empty-list 1 behaviors
+v9 v9-judge 0
+v9 v9-schema5 0
+v9 v9-spike 0
+grep -q '^#   V9 ' "$LINT" && sed -n '/^# Exit:/,/^# Offline/p' "$LINT" | grep -q 'V9' \
+    && ok "script header names V9 in its check list and its exit text" \
+    || bad "script header names V9 in its check list and its exit text"
+
 # ── existing P1/V1-V4 self-test must stay green (non-regression) ────────────
-if bash "$LINT" --self-test >/tmp/phl-selftest.out 2>&1; then
+if bash "$LINT" --self-test >"$FIX_TMP_ROOT/phl-selftest.out" 2>&1; then
     ok "existing --self-test (P1/V1-V4) stays green"
 else
     bad "existing --self-test (P1/V1-V4) stays green"
-    sed 's/^/        /' /tmp/phl-selftest.out
+    sed 's/^/        /' "$FIX_TMP_ROOT/phl-selftest.out"
 fi
 
 # ── V7/V8 + V2 git whitelist (wp-11 b2) ─────────────────────────────────────

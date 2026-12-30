@@ -41,6 +41,11 @@ writer:
 bash scripts/goalforge-goal-changelog.sh append <proposal>/proposed-spec.md <facet> "<old>" "<new>" --reason "<learning>"
 ```
 
+When the revision changes or drops a behaviour, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md`
+sections 4 and 6 before you write the proposal. List the tests that name the behaviour, because a
+stale test often still passes. Write the record of each removal into `proposed-spec.md`: the
+ratification is then the human's approval of it.
+
 For a first spec there is no approved content to protect: `spec.md` itself is
 the proposal, written at `draft -> spec`, and no `respec/` dir exists.
 
@@ -146,6 +151,13 @@ copy is the last step, so `applied` means the WP steps already ran, and they
 are skipped entirely (a WP whose status moved since is not touched). The apply
 makes no status write and no transition, and prints a JSON report naming the
 superseded and reharden WPs.
+
+The report key `checks_to_revisit` holds one object per superseded or reharden
+WP: `{"wp": "<slug>", "command": "<goal.verification.command>", "oracles": ["<text>"]}`.
+Before you decide for each which tests to keep, change or retire, read
+`${CLAUDE_PLUGIN_ROOT}/references/test-design.md` sections 4 and 6. A WP
+without a readable goal is listed with an empty command and no oracles. On a
+rerun of the applied state the list is empty.
 
 **Reharden gate (`goalforge-transition.sh`).** A transition, not an apply,
 check. Inside its flock section, transition.sh re-reads the WP's status and

@@ -55,6 +55,7 @@ KINDS = (
     "context-bloat",
     "spec-gap",
     "env-friction",
+    "escaped-defect",
 )
 
 

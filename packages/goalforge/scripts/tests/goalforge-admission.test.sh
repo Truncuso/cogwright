@@ -619,33 +619,94 @@ done
 
 # The py_compile gate is UNCONDITIONAL (ruff/pyright WARN-skip when absent), so
 # the listing is load-bearing there and a syntax error must redden run.sh
-# itself. The sabotage runs against a COPY of the whole package under $T and
-# invokes that copy's evals/run.sh (run.sh derives SKILL_DIR from its own
-# location): the tracked tree is never written to, so an interrupted or
-# concurrent run can no longer leave a syntax-error source file behind (V-4).
-# The nested run is guarded: the copy of this file it executes skips this case
-# rather than recursing.
-if [[ -n "${GOALFORGE_ADMISSION_NESTED:-}" ]]; then
-    echo "  SKIP: b8 py_compile sabotage (nested run)"
+# itself. Each case runs the full mode in its own COPY of the package under $T
+# (run.sh derives SKILL_DIR from its own location), so the tracked tree is never
+# written to (V-4). The test files of a copy are stubs: they leave a mark and
+# end after their first line, but keep their text, because run.sh searches some
+# of them. So nothing recurses, and the exit code tells about run.sh alone.
+#   same      the unchanged copy: exit 0
+#   broken    a syntax error in goalforge-admission.py: FAIL on the py_compile line
+#   subshell  the same, and run.sh calls run_gates in a subshell, which loses the
+#             count of its FAIL lines (known-bad for the count check)
+#   realtest  one test file is no stub (known-bad for the check of the marks)
+b8_pkg() { echo "$T/b8-$1/repo/packages/goalforge"; }
+b8_copy() { # <case> [test file that stays as it is]
+    local pkg f rel
+    pkg="$(b8_pkg "$1")"
+    mkdir -p "$(dirname "$pkg")"
+    cp -r "$PKG" "$pkg"
+    rm -rf "$pkg/scripts/__pycache__"
+    while IFS= read -r f; do
+        rel="${f#"$pkg"/}"
+        [[ "$rel" == "${2:-}" ]] || sed -i "1a echo '$rel' >>'$T/b8-$1.marks'; exit 0" "$f"
+    done < <(find "$pkg" -type f \( -name run.sh -o -name '*.test.sh' \) ! -path "$pkg/evals/run.sh")
+    rel=scripts/tests/test_goalforge_archive_sweep.py
+    printf 'with open("%s", "a") as marks:\n    marks.write("%s\\n")\n' "$T/b8-$1.marks" "$rel" >"$pkg/$rel"
+}
+b8_run() { # <case>
+    env -u SKILL_EVAL_EMIT -u GOALFORGE_EVAL_STRICT -u GOALFORGE_EVAL_LOG_DIR \
+        bash "$(b8_pkg "$1")/evals/run.sh" >"$T/b8-$1.out" 2>&1 </dev/null
+    echo $? >"$T/b8-$1.rc"
+}
+b8_rc() { cat "$T/b8-$1.rc"; }
+# The Results line counts exactly the FAIL lines that were printed.
+b8_counts() {
+    grep -qE "^=== Results: [0-9]+ passed, $(grep -c '^  FAIL: ' "$T/b8-$1.out") failed ===\$" "$T/b8-$1.out"
+}
+# Each reported test file left exactly one mark, and no other file left one.
+b8_marks() {
+    sed -nE 's/^  (PASS|FAIL): ([^ ]+(run\.sh|\.test\.sh|\.py))$/\2/p' "$T/b8-$1.out" | sort >"$T/b8-$1.reported"
+    grep -q '^hooks/tests/' "$T/b8-$1.reported" && diff "$T/b8-$1.reported" <(sort "$T/b8-$1.marks")
+}
+
+REALTEST=scripts/tests/goalforge-goal-changelog.test.sh
+for c in same broken subshell; do b8_copy "$c"; done
+b8_copy realtest "$REALTEST"
+for c in broken subshell; do
+    python3 "$MUTATE" syntax-error "$PKG/scripts/goalforge-admission.py" \
+        "$(b8_pkg "$c")/scripts/goalforge-admission.py" 2>"$T/mut.err" \
+        || bad "b8 $c: mutation anchor missing ($(cat "$T/mut.err"))"
+done
+B8_SUB="$(b8_pkg subshell)/evals/run.sh"
+sed 's/^\( *\)run_gates$/\1( run_gates )/' "$RUN_SH" >"$B8_SUB"
+for c in same broken subshell realtest; do b8_run "$c" & done
+wait
+
+if [[ "$(b8_rc same)" -eq 0 ]] && b8_counts same && ! grep -q '^  FAIL: ' "$T/b8-same.out"; then
+    ok "b8 control: run.sh exits 0 in the unchanged copy and counts no FAIL"
 else
-    SBX="$T/pkg"
-    rm -rf "$SBX"
-    cp -r "$PKG" "$SBX"
-    rm -rf "$SBX/scripts/__pycache__"
-    if python3 "$MUTATE" syntax-error "$PKG/scripts/goalforge-admission.py" \
-               "$SBX/scripts/goalforge-admission.py" 2>"$T/mut.err"; then
-        GOALFORGE_ADMISSION_NESTED=1 bash "$SBX/evals/run.sh" >"$T/nested.out" 2>&1
-        NRC=$?
-        # V-7: the oracle is the FAILING py_compile check line, not the mere
-        # mention of py_compile (which run.sh prints either way).
-        if [[ "$NRC" -ne 0 ]] && grep -q '^  FAIL: python3 -m py_compile' "$T/nested.out"; then
-            ok "b8 py_compile sabotage: a syntax error in goalforge-admission.py fails run.sh's py_compile gate (exit $NRC)"
-        else
-            bad "b8 py_compile sabotage: run.sh's py_compile gate stayed green with a broken goalforge-admission.py (exit $NRC)"
-        fi
+    bad "b8 control: the unchanged copy fails (exit $(b8_rc same)): $(grep -A3 '^  FAIL: ' "$T/b8-same.out" | head -n 20)"
+fi
+# V-7: the oracle is the FAILING py_compile check line, not the mere mention of
+# py_compile (which run.sh prints either way).
+if [[ "$(b8_rc broken)" -ne 0 ]] && grep -q '^  FAIL: python3 -m py_compile' "$T/b8-broken.out"; then
+    ok "b8 py_compile sabotage: a syntax error in goalforge-admission.py fails run.sh's py_compile gate (exit $(b8_rc broken))"
+else
+    bad "b8 py_compile sabotage: run.sh's py_compile gate stayed green with a broken goalforge-admission.py (exit $(b8_rc broken))"
+fi
+if b8_counts broken; then
+    ok "b8 count: with the syntax error the Results line counts exactly the printed FAIL lines"
+else
+    bad "b8 count: $(grep -c '^  FAIL: ' "$T/b8-broken.out") FAIL lines printed, but $(grep '^=== Results' "$T/b8-broken.out")"
+fi
+if cmp -s "$RUN_SH" "$B8_SUB"; then
+    bad "b8 known-bad subshell: anchor line missing in evals/run.sh: run_gates"
+elif grep -q '^  FAIL: python3 -m py_compile' "$T/b8-subshell.out" && ! b8_counts subshell; then
+    ok "b8 known-bad subshell: a run.sh that loses the count of run_gates fails the count check"
+else
+    bad "b8 known-bad subshell: the count check did not see the lost FAIL lines"
+fi
+for c in same broken; do
+    if b8_marks "$c" >"$T/marks.diff"; then
+        ok "b8 marks: $c: every test file that ran was a stub and ran once ($(wc -l <"$T/b8-$c.reported") files)"
     else
-        bad "b8 py_compile sabotage: mutation anchor missing ($(cat "$T/mut.err"))"
+        bad "b8 marks: $c: reported files and marks differ: $(head -n 10 "$T/marks.diff")"
     fi
+done
+if ! b8_marks realtest >"$T/marks.diff" && [[ "$(grep '^[<>]' "$T/marks.diff")" == "< $REALTEST" ]]; then
+    ok "b8 known-bad realtest: the check of the marks names the one test file that is no stub"
+else
+    bad "b8 known-bad realtest: the check of the marks should name $REALTEST: $(head -n 10 "$T/marks.diff")"
 fi
 
 echo

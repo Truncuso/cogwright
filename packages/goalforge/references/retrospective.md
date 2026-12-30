@@ -53,6 +53,7 @@ distiller builds no ranking branch for it yet.
 | `context-bloat` | The context window filled with low-signal material — over-broad reads, unpruned output, redundant reloads — degrading the session. |
 | `spec-gap` | The spec/WP was ambiguous, under-specified, or contradictory and forced a guess or a clarification round-trip. |
 | `env-friction` | Environment/tooling friction — sandbox denials, missing deps, path/permission issues, policy blocks — that slowed the work. |
+| `escaped-defect` | A review, CI or a user found a defect that got past the checks. `summary` says what it was, which check should have caught it, and the check added or why there is none. |
 
 ## Evidence-pointer convention
 
@@ -81,6 +82,11 @@ skill-defect threshold). Indicative mapping (the rule is authoritative):
 | `skill-defect` | `/skill-improve` once it recurs ≥2× (per the rule) |
 | `spec-gap` | durable fact → `.memory/` or a rule |
 | `tool-failure`, `env-friction` | tooling idea → `plans/ideas/` (tooling tag) |
+| `escaped-defect` | change to `references/test-design.md` (exception, see below) |
+
+**Exception:** `escaped-defect` does not follow `learning-routing.md`. It
+proposes a change to the test guidance, `references/test-design.md`, because the
+missed check is what has to improve. A human decides on the change.
 
 All proposals are **propose-only** and human-gated + eval-gated per the
 Auto-Research / Auto-Improve Contract — the retrospective layer never edits

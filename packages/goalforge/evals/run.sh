@@ -13,6 +13,20 @@
 # harness_sha, ts, commit_sha) as its last stdout line. When SKILL_EVAL_EMIT
 # names an executable, the row's fields are also passed to it (its output goes
 # to stderr, its exit code is ignored). --suites-only prints no row.
+#
+# The test files run side by side (evals/lib/pool.sh), the biggest first; the
+# results are printed in the order of discovery. Before the Results line stand
+# the time and the slowest files. A file without a verdict and a search that
+# finds no file are a FAIL. TERM and INT stop all jobs: exit 143 and 130, no
+# Results line and no row. Exit 2: the run could not start. Needs bash 5.
+#
+#   GOALFORGE_EVAL_JOBS        files at a time; default: CPU count, at most 12
+#   GOALFORGE_EVAL_FILE_LIMIT  seconds after which a file gets a WARN line; default 180
+#   GOALFORGE_EVAL_STRICT      1: an absent ruff or pyright is a FAIL, and so is a
+#                              gap: or SKIP line that GAPS_ALLOWED does not list
+#   GOALFORGE_EVAL_LOG_DIR     folder that keeps the output of every test file and
+#                              the check lines of this file; must hold no old logs
+#   SKILL_EVAL_EMIT_TIMEOUT    seconds for SKILL_EVAL_EMIT; default 30
 
 set -uo pipefail
 
@@ -21,34 +35,208 @@ set -uo pipefail
 EMIT_BIN="${SKILL_EVAL_EMIT:-}"
 unset SKILL_EVAL_EMIT
 
+# The same for these two: a nested run.sh would turn red or overwrite the logs.
+STRICT="${GOALFORGE_EVAL_STRICT:-}"
+LOG_DIR="${GOALFORGE_EVAL_LOG_DIR:-}"
+unset GOALFORGE_EVAL_STRICT GOALFORGE_EVAL_LOG_DIR
+
 SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL_MD="$SKILL_DIR/SKILL.md"
 PASS=0
 FAIL=0
 
+# shellcheck source=/dev/null
+source "$SKILL_DIR/evals/lib/pool.sh" || exit 2
+JOBS="${GOALFORGE_EVAL_JOBS:-$(pool_jobs 12)}"
+FILE_LIMIT="${GOALFORGE_EVAL_FILE_LIMIT:-180}"
+EMIT_TIMEOUT="${SKILL_EVAL_EMIT_TIMEOUT:-30}"
+for number in "$JOBS" "$FILE_LIMIT" "$EMIT_TIMEOUT"; do
+  [[ "$number" =~ ^[1-9][0-9]*$ ]] && continue
+  echo "GOALFORGE_EVAL_JOBS, GOALFORGE_EVAL_FILE_LIMIT and SKILL_EVAL_EMIT_TIMEOUT must be whole numbers above 0, got: $number" >&2
+  exit 2
+done
+
+if [ -n "$LOG_DIR" ]; then
+  mkdir -p "$LOG_DIR" || exit 2
+  if compgen -G "$LOG_DIR/*.out" >/dev/null; then
+    echo "log folder holds old logs: $LOG_DIR" >&2
+    exit 2
+  fi
+fi
+
+RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/goalforge-run-sh.XXXXXX")" || exit 2
+trap 'rm -rf "$RUN_TMP"' EXIT
+stop_run() {
+  local rel
+  trap '' TERM INT
+  # Results are printed at the end, so this is the only trace of a file that hangs.
+  for rel in "${QUEUE[@]}"; do
+    [ -s "$RUN_TMP/jobs/${KEY[$rel]}.rc" ] || echo "stopped without a verdict: $rel" >&2
+  done
+  pool_stop
+  exit "$1"
+}
+trap 'stop_run 143' TERM
+trap 'stop_run 130' INT
+if ! pool_init "$JOBS" "$RUN_TMP/jobs"; then
+  echo "cannot write to $RUN_TMP" >&2
+  exit 2
+fi
+
 check() {
   local desc="$1"
   local result="$2"
+  local line
   if [ "$result" = "pass" ]; then
-    echo "  PASS: $desc"
+    line="  PASS: $desc"
     PASS=$((PASS + 1))
   else
-    echo "  FAIL: $desc"
+    line="  FAIL: $desc"
     FAIL=$((FAIL + 1))
   fi
+  echo "$line"
+  [ -z "$LOG_DIR" ] || echo "$line" >>"$LOG_DIR/evals__run.sh.out"
 }
 
-run_test_file() {
-  local f="$1" label="$2"
-  if bash "$f" >/tmp/goalforge-run-sh-$$.out 2>&1; then
-    check "$label" "pass"
-    # a passing suite's ungated checks stay visible
-    grep -E '^[[:space:]]*gap:' "/tmp/goalforge-run-sh-$$.out" | sed 's/^[[:space:]]*/        /'
+# ── test files: queue, start, report ────────────────────────────────────────
+# The run_* functions below only fill the queue; run_queue starts the files and
+# prints. So all files share one pool, and a slow file of one section does not
+# hold up the next section. Each file is named by its path below the package.
+QUEUE=()          # in the order of discovery
+declare -A KEY    # path -> place in QUEUE
+REPORTED=()       # paths with a printed verdict
+TIMES=()          # "<seconds> <path>"
+EMPTY_SEARCHES=()
+NEXT_TEXT=0
+
+queue_file() {
+  [ -z "${KEY[$1]:-}" ] || return 0  # two patterns can find the same file
+  KEY[$1]=${#QUEUE[@]}
+  QUEUE+=("$1")
+}
+
+# Queues what a pattern finds below the package, without the EXCLUDED files.
+queue_search() {
+  local f rel before=${#QUEUE[@]}
+  for f in "$SKILL_DIR"/$1; do
+    [ -f "$f" ] || continue  # a glob with no match stays literal
+    rel="${f#"$SKILL_DIR"/}"
+    is_excluded "$rel" || queue_file "$rel"
+  done
+  [ "${#QUEUE[@]}" -gt "$before" ] || EMPTY_SEARCHES+=("$1")
+}
+
+# Text that belongs in front of the result of the file queued next.
+text_file() { echo "$RUN_TMP/text.${#QUEUE[@]}"; }
+
+# Prints the kept text up to the given place in the queue.
+print_text() {
+  while [ "$NEXT_TEXT" -le "$1" ]; do
+    [ ! -f "$RUN_TMP/text.$NEXT_TEXT" ] || cat "$RUN_TMP/text.$NEXT_TEXT"
+    NEXT_TEXT=$((NEXT_TEXT + 1))
+  done
+}
+
+start_test_file() {
+  local shell=bash
+  [[ "$1" != *.py ]] || shell=python3
+  pool_run "${KEY[$1]}" "$1" "$shell" "$SKILL_DIR/$1"
+}
+
+report_test_file() { # called by pool_each
+  local rel="$1" code="$2" seconds="$3" out="$4" line
+  print_text "${KEY[$rel]}"
+  REPORTED+=("$rel")
+  TIMES+=("$seconds $rel")
+  [ -z "$LOG_DIR" ] || cp "$out" "$LOG_DIR/${rel//\//__}.out"
+  # a passing suite's ungated checks stay visible
+  grep -E '^[[:space:]]*(gap:|SKIP)' "$out" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' >"$RUN_TMP/gaps"
+  if [ "$code" = 0 ]; then
+    check "$rel" "pass"
+    sed 's/^/        /' "$RUN_TMP/gaps"
   else
-    check "$label" "fail"
-    sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
+    check "$rel" "fail"
+    [ "$code" != none ] || echo "        no verdict: the job ended without an exit code"
+    sed 's/^/        /' "$out"
   fi
-  rm -f "/tmp/goalforge-run-sh-$$.out"
+  [ "$STRICT" = 1 ] || return 0
+  while IFS= read -r line; do
+    gap_allowed "$rel" "$line" || check "strict: $rel: $line" "fail"
+  done <"$RUN_TMP/gaps"
+}
+
+# The biggest files start first: a long one that starts last would run alone.
+run_queue() {
+  local rel
+  for rel in "${QUEUE[@]}"; do
+    printf '%s %s\n' "$(wc -c 2>/dev/null <"$SKILL_DIR/$rel" || echo 0)" "$rel"
+  done | sort -k1,1nr >"$RUN_TMP/order"
+  while read -r _ rel; do
+    start_test_file "$rel"
+  done <"$RUN_TMP/order"
+  pool_wait
+  pool_each report_test_file
+  print_text "${#QUEUE[@]}"
+}
+
+# A lost job must not look like a green run. The paths are compared, not their
+# number: one file lost and another run twice gives the right number.
+check_discovery() {
+  local pattern want got missing twice why
+  for pattern in "${EMPTY_SEARCHES[@]}"; do
+    check "search found no file: $pattern" "fail"
+  done
+  want="$(printf '%s\n' "${QUEUE[@]}" | sort)"
+  got="$(printf '%s\n' "${REPORTED[@]}" | sort)"
+  if [ -n "$want" ] && [ "$want" = "$got" ]; then
+    check "every discovered file has one verdict" "pass"
+    return
+  fi
+  missing="$(comm -23 <(echo "$want") <(echo "$got") | paste -sd ' ')"
+  twice="$(comm -13 <(echo "$want") <(echo "$got") | sort -u | paste -sd ' ')"
+  why="${missing:+missing: $missing}${missing:+${twice:+; }}${twice:+twice: $twice}"
+  check "every discovered file has one verdict ($why)" "fail"
+}
+
+print_times() {
+  local entry seconds rel
+  echo "time: $SECONDS s, $JOBS jobs"
+  printf '%s\n' "${TIMES[@]}" | LC_ALL=C sort -rn | head -n 5 | sed 's/^/slowest: /'
+  for entry in "${TIMES[@]}"; do
+    seconds="${entry%% *}"
+    rel="${entry#* }"
+    # seconds have one decimal, so without the point they are tenths
+    [ "$((10#${seconds/./}))" -le $((FILE_LIMIT * 10)) ] \
+      || echo "WARN: $rel took $seconds s (limit $FILE_LIMIT s)"
+  done
+}
+
+# ── strict mode ──────────────────────────────────────────────────────────────
+# Lines that strict mode accepts: `<path>|<text>|<reason>`. The text is a fixed
+# part of the line, because some lines hold a temporary path.
+GAPS_ALLOWED=(
+  "evals/pass-rate-row.test.sh|b7 baseline comparison skipped|compared only when a baseline is asked for"
+  "evals/retrospective/run.sh|no installed handoff skill|that skill is not part of this package"
+)
+
+gap_allowed() { # <path> <line>
+  local entry text
+  for entry in "${GAPS_ALLOWED[@]}"; do
+    text="${entry#*|}"
+    [ "${entry%%|*}" = "$1" ] && [[ "$2" == *"${text%%|*}"* ]] && return 0
+  done
+  return 1
+}
+
+check_strict() {
+  local tool entry
+  [ "$STRICT" = 1 ] || return 0
+  for tool in ruff pyright; do
+    command -v "$tool" >/dev/null 2>&1 || check "strict: $tool is not installed" "fail"
+  done
+  for entry in "${GAPS_ALLOWED[@]}"; do
+    [ -f "$SKILL_DIR/${entry%%|*}" ] || check "strict: GAPS_ALLOWED names a missing file: ${entry%%|*}" "fail"
+  done
 }
 
 # ── eval suite discovery (L0-4) ──────────────────────────────────────────────
@@ -68,42 +256,44 @@ is_excluded() {
 }
 
 run_discovered_suites() {
-  local entry path f rel
-  echo "[ discovered eval suites (child, sibling, evals/*.test.sh) ]"
-  for entry in "${EXCLUDED[@]}"; do
-    path="${entry%%|*}"
-    if [ -f "$SKILL_DIR/$path" ]; then
-      echo "  EXCLUDED: $path (${entry#*|})"
-    else
-      check "EXCLUDED entry names a missing file: $path" "fail"
-    fi
-  done
-  for f in "$SKILL_DIR"/*/evals/run.sh "$SKILL_DIR"/evals/*/run.sh "$SKILL_DIR"/evals/*.test.sh; do
-    [ -e "$f" ] || continue  # a glob with no match stays literal
-    rel="${f#"$SKILL_DIR"/}"
-    [ "$rel" = "evals/run.sh" ] && continue
-    is_excluded "$rel" && continue
-    run_test_file "$f" "$rel"
-  done
-  echo ""
+  local entry path
+  {
+    echo "[ discovered eval suites (child, sibling, evals/*.test.sh) ]"
+    for entry in "${EXCLUDED[@]}"; do
+      path="${entry%%|*}"
+      if [ -f "$SKILL_DIR/$path" ]; then
+        echo "  EXCLUDED: $path (${entry#*|})"
+      else
+        check "EXCLUDED entry names a missing file: $path" "fail"
+      fi
+    done
+  } >>"$(text_file)"
+  queue_search '*/evals/run.sh'
+  queue_search 'evals/*/run.sh'
+  queue_search 'evals/*.test.sh'
+  echo "" >>"$(text_file)"
 }
 
 # b3: every gate sabotage-test pair (hooks/tests, scripts/tests), by glob.
 run_gate_tests() {
-  local f
-  for f in "$SKILL_DIR"/hooks/tests/*.test.sh "$SKILL_DIR"/scripts/tests/*.test.sh; do
-    [ -f "$f" ] || continue
-    run_test_file "$f" "${f#"$SKILL_DIR"/}"
-  done
+  echo "[ b3: gate sabotage-test pairs (hooks/tests, scripts/tests) ]" >>"$(text_file)"
+  queue_search 'hooks/tests/*.test.sh'
+  queue_search 'scripts/tests/*.test.sh'
+  queue_file scripts/tests/test_goalforge_archive_sweep.py
+  echo "" >>"$(text_file)"
 }
 
 if [ "${1:-}" = "--suites-only" ]; then
   echo "=== goalforge package eval harness (--suites-only) ==="
   echo ""
   run_discovered_suites   # suites-only
-  echo "[ eval coverage test ]"
-  run_test_file "$SKILL_DIR/scripts/tests/goalforge-evals-coverage.test.sh" "scripts/tests/goalforge-evals-coverage.test.sh"
+  echo "[ eval coverage test ]" >>"$(text_file)"
+  queue_file scripts/tests/goalforge-evals-coverage.test.sh
+  run_queue
+  check_strict
+  check_discovery
   echo ""
+  print_times
   echo "=== Results: $PASS passed, $FAIL failed ==="
   [ "$FAIL" -eq 0 ] && exit 0 || exit 1
 fi
@@ -115,7 +305,7 @@ echo ""
 # No test may write into the checked-in evals/fixtures/ tree; the lint tests
 # emit gate.result rows and must copy their fixtures to a temp dir first.
 FIXTURE_DIR="$SKILL_DIR/evals/fixtures"
-FIXTURE_MANIFEST_BEFORE="$(mktemp)"
+FIXTURE_MANIFEST_BEFORE="$RUN_TMP/fixtures.before"
 fixture_manifest() {
   ( cd "$FIXTURE_DIR" 2>/dev/null && find . -type f | sort | xargs -r sha256sum ) 2>/dev/null
 }
@@ -324,7 +514,8 @@ echo ""
 # each `<= 125` assertion site with the ceiling raised by one.
 echo "[ stage-report conformance tests ]"
 
-SR_TMP="$(mktemp -d)"
+SR_TMP="$RUN_TMP/stage-report"
+mkdir "$SR_TMP"
 
 # Extract ONLY the fenced bash blocks of a markdown file.
 bash_blocks() {
@@ -427,88 +618,73 @@ grep -q '^## Overflow rule$' "$SKILL_DIR/references/templates/stage-report.md" \
   && check "references/templates/stage-report.md states the overflow rule" "pass" \
   || check "references/templates/stage-report.md states the overflow rule" "fail"
 
-rm -rf "$SR_TMP"
-
 echo ""
 
-# ── discovered eval suites (child, sibling, evals/*.test.sh) ────────────────
+# ── discovered eval suites and gate sabotage-test pairs ─────────────────────
 # A red suite must turn this top-level harness red too.
 run_discovered_suites
-
-# ── b3: every gate sabotage-test pair exits clean (discovered by glob) ──────
-echo "[ b3: gate sabotage-test pairs (hooks/tests, scripts/tests) ]"
-
 run_gate_tests
-
-if python3 "$SKILL_DIR/scripts/tests/test_goalforge_archive_sweep.py" >/tmp/goalforge-run-sh-$$.out 2>&1; then
-  check "scripts/tests/test_goalforge_archive_sweep.py" "pass"
-else
-  check "scripts/tests/test_goalforge_archive_sweep.py" "fail"
-  sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
-fi
-rm -f "/tmp/goalforge-run-sh-$$.out"
-
-echo ""
+run_queue
 
 # ── b3: package-level lint/type/compile gates ────────────────────────────────
-echo "[ b3: package lint/type/compile gates ]"
+GATE_OUT="$RUN_TMP/gate.out"
 
-if python3 -m py_compile "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-plan-index.py" "$SKILL_DIR/scripts/goalforge-admission.py" 2>/tmp/goalforge-run-sh-$$.out; then
-  check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "pass"
-else
-  check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "fail"
-  sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
-fi
-rm -f "/tmp/goalforge-run-sh-$$.out"
+run_gates() {
+  echo "[ b3: package lint/type/compile gates ]"
 
-if bash -n "$SKILL_DIR/scripts/goalforge-status.sh" 2>/tmp/goalforge-run-sh-$$.out; then
-  check "bash -n goalforge-status.sh" "pass"
-else
-  check "bash -n goalforge-status.sh" "fail"
-  sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
-fi
-rm -f "/tmp/goalforge-run-sh-$$.out"
-
-if python3 "$SKILL_DIR/scripts/goalforge-pick-agent.py" --test-tiers >/tmp/goalforge-run-sh-$$.out 2>&1; then
-  check "python3 goalforge-pick-agent.py --test-tiers" "pass"
-else
-  check "python3 goalforge-pick-agent.py --test-tiers" "fail"
-  sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
-fi
-rm -f "/tmp/goalforge-run-sh-$$.out"
-
-if command -v ruff >/dev/null 2>&1; then
-  if ruff check --select F,E9,B "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-admission.py" >/tmp/goalforge-run-sh-$$.out 2>&1; then
-    check "ruff check --select F,E9,B goalforge-pick-agent.py goalforge-admission.py" "pass"
+  if python3 -m py_compile "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-plan-index.py" "$SKILL_DIR/scripts/goalforge-admission.py" 2>"$GATE_OUT"; then
+    check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "pass"
   else
-    check "ruff check --select F,E9,B goalforge-pick-agent.py goalforge-admission.py" "fail"
-    sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
+    check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "fail"
+    sed 's/^/        /' "$GATE_OUT"
   fi
-  rm -f "/tmp/goalforge-run-sh-$$.out"
-else
-  echo "  WARN: ruff not installed -- skipping ruff gate"
-fi
 
-if command -v pyright >/dev/null 2>&1; then
-  PYRIGHT_CFG="/tmp/goalforge-run-sh-pyrightconfig-$$.json"
-  cat > "$PYRIGHT_CFG" <<'EOF'
+  if bash -n "$SKILL_DIR/scripts/goalforge-status.sh" 2>"$GATE_OUT"; then
+    check "bash -n goalforge-status.sh" "pass"
+  else
+    check "bash -n goalforge-status.sh" "fail"
+    sed 's/^/        /' "$GATE_OUT"
+  fi
+
+  if python3 "$SKILL_DIR/scripts/goalforge-pick-agent.py" --test-tiers >"$GATE_OUT" 2>&1; then
+    check "python3 goalforge-pick-agent.py --test-tiers" "pass"
+  else
+    check "python3 goalforge-pick-agent.py --test-tiers" "fail"
+    sed 's/^/        /' "$GATE_OUT"
+  fi
+
+  if command -v ruff >/dev/null 2>&1; then
+    if ruff check --select F,E9,B "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-admission.py" >"$GATE_OUT" 2>&1; then
+      check "ruff check --select F,E9,B goalforge-pick-agent.py goalforge-admission.py" "pass"
+    else
+      check "ruff check --select F,E9,B goalforge-pick-agent.py goalforge-admission.py" "fail"
+      sed 's/^/        /' "$GATE_OUT"
+    fi
+  else
+    echo "  WARN: ruff not installed -- skipping ruff gate"
+  fi
+
+  if command -v pyright >/dev/null 2>&1; then
+    PYRIGHT_CFG="$RUN_TMP/pyrightconfig.json"
+    cat > "$PYRIGHT_CFG" <<'EOF'
 {
   "reportUnreachable": "warning",
   "reportUnusedVariable": "warning"
 }
 EOF
-  if pyright -p "$PYRIGHT_CFG" "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-admission.py" >/tmp/goalforge-run-sh-$$.out 2>&1; then
-    check "pyright (reportUnreachable/reportUnusedVariable=warning) goalforge-pick-agent.py goalforge-admission.py" "pass"
+    if pyright -p "$PYRIGHT_CFG" "$SKILL_DIR/scripts/goalforge-pick-agent.py" "$SKILL_DIR/scripts/goalforge-admission.py" >"$GATE_OUT" 2>&1; then
+      check "pyright (reportUnreachable/reportUnusedVariable=warning) goalforge-pick-agent.py goalforge-admission.py" "pass"
+    else
+      check "pyright (reportUnreachable/reportUnusedVariable=warning) goalforge-pick-agent.py goalforge-admission.py" "fail"
+      sed 's/^/        /' "$GATE_OUT"
+    fi
   else
-    check "pyright (reportUnreachable/reportUnusedVariable=warning) goalforge-pick-agent.py goalforge-admission.py" "fail"
-    sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out"
+    echo "  WARN: pyright not installed -- skipping pyright gate"
   fi
-  rm -f "$PYRIGHT_CFG" "/tmp/goalforge-run-sh-$$.out"
-else
-  echo "  WARN: pyright not installed -- skipping pyright gate"
-fi
 
-echo ""
+  echo ""
+}
+run_gates
 
 # ── b1/b2: trace replay BUILT at test time, not a static fixture ────────────
 # A static JSONL fixture never exercises goalforge-execute / goalforge-verify —
@@ -518,7 +694,7 @@ echo ""
 # throwaway temp feature dir, then assert over the PRODUCED file.
 echo "[ b1/b2: execute+verify trace replay (built at test time) ]"
 
-TMP_TRACE_DIR="$(mktemp -d)"
+TMP_TRACE_DIR="$RUN_TMP/trace"
 B_FEATURE_DIR="$TMP_TRACE_DIR/plans/wp01-trace-check"
 B_WP_DIR="$B_FEATURE_DIR/wp-01-example"
 mkdir -p "$B_WP_DIR"
@@ -542,17 +718,16 @@ EOF
   emit '{"type":"commit.linked","wp":"wp-01-example","commit":"deadbee","actor":"goalforge-execute"}'
   emit '{"type":"second_opinion.skipped","wp":"wp-01-example","reason":"headless_dispatch not present"}'
   emit '{"type":"wp.verified","wp":"wp-01-example","reason":"Gates A/B/C passed"}'
-) >/tmp/goalforge-run-sh-$$.out 2>&1 || true
+) >"$RUN_TMP/trace.out" 2>&1 || true
 
 B_TRACE="$B_FEATURE_DIR/trace-events.jsonl"
 
-if [ -f "$B_TRACE" ] && "$SKILL_DIR/scripts/goalforge-trace-read" "$B_TRACE" >/tmp/goalforge-run-sh-$$.out 2>&1; then
+if [ -f "$B_TRACE" ] && "$SKILL_DIR/scripts/goalforge-trace-read" "$B_TRACE" >"$RUN_TMP/trace.out" 2>&1; then
   check "produced trace-events.jsonl reads clean (strict schema_version parse)" "pass"
 else
   check "produced trace-events.jsonl reads clean (strict schema_version parse)" "fail"
-  sed 's/^/        /' "/tmp/goalforge-run-sh-$$.out" 2>/dev/null
+  sed 's/^/        /' "$RUN_TMP/trace.out" 2>/dev/null
 fi
-rm -f "/tmp/goalforge-run-sh-$$.out"
 
 COMMIT_LINKED_COUNT="$(grep -c '"type":"commit.linked"' "$B_TRACE" 2>/dev/null || echo 0)"
 [ "$COMMIT_LINKED_COUNT" -eq 1 ] \
@@ -584,8 +759,6 @@ else
   check "no task-*.md files under the temp plan dir" "pass"
 fi
 
-rm -rf "$TMP_TRACE_DIR"
-
 # b1 oracle over the LIVE (non-archived) plan tree, per spec.md: `! find plans
 # -name task-*.md` excluding plans/_archived and plans/archive.
 LIVE_TASK_FILES="$(find "$SKILL_DIR/../.." -path '*/plans/*' -name 'task-*.md' 2>/dev/null \
@@ -601,18 +774,21 @@ echo ""
 
 # ── b4: fixture manifest comparison ────────────────────────────────────────
 echo "[ b4: evals/fixtures/ immutability ]"
-FIXTURE_MANIFEST_AFTER="$(mktemp)"
+FIXTURE_MANIFEST_AFTER="$RUN_TMP/fixtures.after"
 fixture_manifest > "$FIXTURE_MANIFEST_AFTER"
-if diff -u "$FIXTURE_MANIFEST_BEFORE" "$FIXTURE_MANIFEST_AFTER" > /tmp/goalforge-fixture-diff-$$.out 2>&1; then
+if diff -u "$FIXTURE_MANIFEST_BEFORE" "$FIXTURE_MANIFEST_AFTER" > "$RUN_TMP/fixtures.diff" 2>&1; then
   check "evals/fixtures/ unchanged across the run (sha256 manifest)" "pass"
 else
   check "evals/fixtures/ unchanged across the run (sha256 manifest)" "fail"
   echo "        a fixture file changed, appeared, or vanished:"
-  sed 's/^/        /' /tmp/goalforge-fixture-diff-$$.out
+  sed 's/^/        /' "$RUN_TMP/fixtures.diff"
 fi
-rm -f "$FIXTURE_MANIFEST_BEFORE" "$FIXTURE_MANIFEST_AFTER" "/tmp/goalforge-fixture-diff-$$.out"
 
 echo ""
+check_strict
+check_discovery
+echo ""
+print_times
 echo "=== Results: $PASS passed, $FAIL failed ==="
 
 # ── pass-rate row (default mode only) ───────────────────────────────────────
@@ -636,11 +812,11 @@ fi
 
 # Forward before the row prints; the emitter's output goes to stderr so its
 # RATCHET-RAISE line cannot land after the row, and its exit code is ignored.
-# A hung emitter is cut off after 30 s (when timeout(1) exists) so a reporting
-# side channel can never block the eval run.
+# A hung emitter is cut off (when timeout(1) exists) so a reporting side channel
+# can never block the eval run.
 if [ -n "$EMIT_BIN" ] && [ -f "$EMIT_BIN" ] && [ -x "$EMIT_BIN" ]; then
   ROW_TMO=()
-  command -v timeout >/dev/null 2>&1 && ROW_TMO=(timeout 30)
+  command -v timeout >/dev/null 2>&1 && ROW_TMO=(timeout "$EMIT_TIMEOUT")
   ${ROW_TMO[@]+"${ROW_TMO[@]}"} "$EMIT_BIN" --skill packages/goalforge --pass-rate "$ROW_RATE" \
     --harness-sha "$ROW_HSHA" --skill-name goalforge --commit-sha "$ROW_COMMIT" >&2 2>&1 || true
 fi

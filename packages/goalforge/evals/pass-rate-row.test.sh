@@ -71,15 +71,19 @@ stub() { # <path> <exit code>
 
 pk() { echo "$1/repo/packages/goalforge"; }
 
-# A fixture package: <root>/repo/packages/goalforge with a copy of run.sh and
-# stub suites; the EXCLUDED file must exist or the run FAILs on it.
+# A fixture package: <root>/repo/packages/goalforge with a copy of run.sh, its
+# lib and stub suites, one for each folder that run.sh searches; the EXCLUDED file
+# must exist or the run FAILs on it.
 make_pkg() { # <root> [run.sh to copy]
   local p; p="$(pk "$1")"
   mkdir -p "$p/evals"
   cp "${2:-$RUNNER}" "$p/evals/run.sh"
+  cp -R "$PKG/evals/lib" "$p/evals/lib"
   stub "$p/evals/a.test.sh" 0
   stub "$p/evals/convert-canonical.test.sh" 0
   stub "$p/alpha/evals/run.sh" 0
+  stub "$p/evals/sib/run.sh" 0
+  stub "$p/hooks/tests/y.test.sh" 0
   stub "$p/scripts/tests/goalforge-evals-coverage.test.sh" 0
 }
 
@@ -310,8 +314,9 @@ else
   if [ -z "$MB" ] || ! git -C "$TOP" show "$MB:packages/goalforge/evals/run.sh" > "$WORK/run.base.sh" 2>/dev/null; then
     fail "b7: cannot take run.sh from the merge-base of HEAD and '$BASELINE'"
   else
-    # also mask bash's "run.sh: line N:" prefixes: the lines added to run.sh shift N
-    mask() { sed -e "s|$WORK|<TMP>|g" -e 's/run\.sh: line [0-9]*:/run.sh: line N:/' "$1"; }
+    # also mask bash's "run.sh: line N:" prefixes: the lines added to run.sh shift N;
+    # the time, slowest and WARN lines differ from run to run
+    mask() { sed -E -e '/^(time|slowest|WARN): /d' -e "s|$WORK|<TMP>|g" -e 's/run\.sh: line [0-9]*:/run.sh: line N:/' "$1"; }
     BP="$(pk "$PLAIN")/evals/run.sh"
     cp "$WORK/run.base.sh" "$BP"
     run_rs "$PLAIN" "$OUT/b7bd.out" "$OUT/b7.err" "-"; rc_bd=$?
@@ -346,15 +351,23 @@ E8="$WORK/emit-hang.sh"
 printf '#!/usr/bin/env bash\nsleep 120\n' > "$E8"; chmod +x "$E8"
 run_rs "$PLAIN" "$OUT/b8ref.out" "$OUT/b8ref.err" "-"; rc8ref=$?
 t8=$SECONDS
-run_rs "$PLAIN" "$OUT/b8.out" "$OUT/b8.err" "$E8"; rc8=$?
+SKILL_EVAL_EMIT_TIMEOUT=2 run_rs "$PLAIN" "$OUT/b8.out" "$OUT/b8.err" "$E8"; rc8=$?
 t8=$(( SECONDS - t8 ))
 if ! command -v timeout >/dev/null 2>&1; then
   echo "  gap: b8 skipped (no timeout(1) on this host; run.sh then waits on the emitter)"
-elif [ "$rc8" -eq "$rc8ref" ] && [ "$t8" -lt 100 ] && tail -n 1 "$OUT/b8.out" | is_row; then
+elif [ "$rc8" -eq "$rc8ref" ] && [ "$t8" -lt 25 ] && tail -n 1 "$OUT/b8.out" | is_row; then
   pass "b8: emitter cut off after ${t8}s; row still last, exit $rc8 unchanged"
 else
   fail "b8: hanging emitter: exit $rc8 (want $rc8ref), ${t8}s, last line: $(tail -n 1 "$OUT/b8.out")"
 fi
+# Without the variable the limit is 30 s. A stand-in for timeout(1) writes it down,
+# so the test need not wait for it.
+mkdir "$WORK/fake"
+printf '#!/bin/sh\necho "$1" >>"%s"\nshift\nexec "$@"\n' "$OUT/b8.limit" > "$WORK/fake/timeout"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/emit-quick.sh"; chmod +x "$WORK/fake/timeout" "$WORK/emit-quick.sh"
+PATH="$WORK/fake:$PATH" run_rs "$PLAIN" "$OUT/b8def.out" "$OUT/b8.err" "$WORK/emit-quick.sh"
+if grep -qx 30 "$OUT/b8.limit" 2>/dev/null; then pass "b8: without SKILL_EVAL_EMIT_TIMEOUT the emitter gets 30 s"
+else fail "b8: without SKILL_EVAL_EMIT_TIMEOUT the emitter gets 30 s (got: $(cat "$OUT/b8.limit" 2>/dev/null))"; fi
 
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

@@ -50,6 +50,7 @@ ROUTING_AUTHORITY = "rules/common/learning-routing.md"
 # Routing target per issue kind. This is the INDICATIVE projection of
 # `rules/common/learning-routing.md` (mirrored in references/retrospective.md);
 # the rule remains the cited authority — the report never claims to supersede it.
+# One stated exception: escaped-defect goes to the test guidance, not by that rule.
 ROUTING = {
     "retry-wall": "workflow/tooling idea → `plans/ideas/` (tooling tag)",
     "context-bloat": "workflow/tooling idea → `plans/ideas/` (tooling tag)",
@@ -59,6 +60,7 @@ ROUTING = {
     "spec-gap": "durable fact → `.memory/` or a rule",
     "tool-failure": "tooling idea → `plans/ideas/` (tooling tag)",
     "env-friction": "tooling idea → `plans/ideas/` (tooling tag)",
+    "escaped-defect": "change to `references/test-design.md` (exception to the routing rule)",
 }
 
 
