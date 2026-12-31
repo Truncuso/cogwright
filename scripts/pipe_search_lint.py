@@ -13,9 +13,13 @@ A search over the text, not a shell parser. A hit is
 Quotes and here-documents count too, because tests run such text with eval or as a
 script. A line that has to name the bad form in a string builds it from two parts.
 
-Not seen: options behind the pattern; commands or options out of a variable; a
-function defined in another file; other readers that stop early (head, sed q,
-awk exit, grep -l).
+Before the grep may stand an open { or (, an assignment, command, timeout N, and a
+path before its name.
+
+Not seen: options behind the pattern; commands or options out of a variable; other
+commands before the grep (env, nice, xargs, "read x;" in a group); a function
+defined in another file; other readers that stop early (head, sed q, awk exit,
+grep -l).
 
 Usage: pipe_search_lint.py <file>...
 Skips files that are not shell (*.sh, or a first line that names sh or bash).
@@ -30,15 +34,19 @@ import sys
 
 GAP = r"(?:[ \t]|\\?\n)"  # a pipe can go on in the next line
 QUOTED = r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'|;&<>(){}])+"""
+# What may stand before grep: an open group, an assignment, command, timeout, a path.
+BEFORE = rf"(?:[({{]{GAP}*)*(?:(?:command|timeout[ \t]+[\d.]+[smhd]?|\w+={QUOTED}?)[ \t]+)*(?:[\w./-]*/)?"
 # grep and its options, up to one that holds -q or -m; -e and the like take a value.
 EARLY_GREP = (
-    rf"(?:command[ \t]+)?(?P<grep>[ef]?grep)(?:{GAP}+(?:-[efABC][ \t]+{QUOTED}|-(?!-)[^\sqm]*|--(?!quiet|silent|max)\S+))*?"
+    rf"{BEFORE}(?P<grep>[ef]?grep)(?:{GAP}+(?:-[efABC][ \t]+{QUOTED}|-(?!-)[^\sqm]*|--(?!quiet|silent|max)\S+))*?"
     rf"{GAP}+(?:-(?!-)[^\s'\"efm]*q[^\s'\"]*|-(?!-)[^\s'\"ef]*m[ \t]*\d+|--(?:quiet|silent|max-count\S*))"
 )
 PIPE = rf"(?<!\|)\|&?{GAP}*"
 PIPED_GREP = re.compile(PIPE + EARLY_GREP)
-# The same grep with at most a pattern behind its options, then the end of the command.
-BARE_GREP = re.compile(rf"{EARLY_GREP}(?:[ \t]+-\S+)*(?:[ \t]+{QUOTED})?[ \t]*(?=[;&|}})\n]|$)")
+# The same grep with at most a pattern and output redirects behind its options, then
+# the end of the command.
+OUTPUT = rf"(?:[ \t]*(?:\d*|&)>>?(?:&\d|[ \t]*{QUOTED}))*"
+BARE_GREP = re.compile(rf"{EARLY_GREP}(?:[ \t]+-\S+)*(?:[ \t]+{QUOTED})?{OUTPUT}[ \t]*(?=[;&|}})\n]|$)")
 FUNCTION = re.compile(r"^([ \t]*)(?:function[ \t]+)?([\w-]+)[ \t]*\(\)[ \t]*\{(.*\}[ \t]*(?:#.*)?$|(?s:.*?)^\1\})", re.MULTILINE)
 COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
 SHEBANG = re.compile(r"#!.*\b(?:ba)?sh\b")

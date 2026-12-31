@@ -51,6 +51,15 @@ BAD_LINES=(
   'pipe-in-single-quotes=4'
   'group-as-source=4'
   'no-pipefail=3'
+  'pipe-into-function-stdout-redirect=4,5'
+  'pipe-into-function-stderr-redirect=4,5'
+  'pipe-into-function-both-redirects=4,5'
+  'pipe-into-function-env-prefix=4,5'
+  'pipe-env-prefix-grep=4'
+  'pipe-into-group=4'
+  'pipe-into-subshell=4'
+  'pipe-timeout-grep=4'
+  'pipe-grep-with-path=4'
 )
 
 new_tree() { # $1=tree — only the lint itself
@@ -121,10 +130,10 @@ done
 
 # A fixture that no check reads would prove nothing.
 bad_files=("$FIXTURES"/bad/*.sh)
-if [ "${#bad_files[@]}" -eq "${#BAD_LINES[@]}" ] && [ "$good_count" -eq 11 ]; then
+if [ "${#bad_files[@]}" -eq "${#BAD_LINES[@]}" ] && [ "$good_count" -eq 23 ]; then
   ok "every fixture is read"
 else
-  bad "every fixture is read (bad: ${#bad_files[@]} files, ${#BAD_LINES[@]} expected; good: $good_count files, 11 expected)"
+  bad "every fixture is read (bad: ${#bad_files[@]} files, ${#BAD_LINES[@]} expected; good: $good_count files, 23 expected)"
 fi
 
 echo "[ pipe-search: places, in a copy of the shipped tree ]"

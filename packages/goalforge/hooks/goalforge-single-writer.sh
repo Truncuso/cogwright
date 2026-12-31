@@ -137,24 +137,14 @@ is_scoped() {
 
 # Prints only the frontmatter region of $1 (the text strictly between the
 # leading `---` fence and the next `---` fence, exclusive of both fence
-# lines), or empty if no closed frontmatter block is found. Scoping
+# lines), or everything behind the first fence if there is no second one. One
+# awk, not a loop that appends: hooks.json gives the hook 5 s, and a hook that
+# runs out of time does not block. Scoping
 # status:/goal_approved_version: extraction to this region — rather than the
 # whole file/snippet — is what keeps a body line like "status: done (see
 # checkpoint)" from tripping the guard.
 extract_frontmatter() {
-    local text="$1" line started=0 out=""
-    while IFS= read -r line; do
-        if [ "$line" = "---" ]; then
-            if [ "$started" -eq 0 ]; then
-                started=1
-                continue
-            else
-                break
-            fi
-        fi
-        [ "$started" -eq 1 ] && out="${out}${line}"$'\n'
-    done <<< "$text"
-    printf '%s' "$out"
+    LC_ALL=C awk '$0 == "---" { if (seen++) exit; next } seen' <<<"$1"
 }
 
 # Prints the trimmed, unquoted value of the first `<field>:` line in $1
@@ -660,7 +650,7 @@ self_test() {
     local big_payload="$d/big-payload.json" big_fill
     mkdir -p "$d/sdd/plans/big/wp-01"
     big_fill="$(printf '%*s' 262144 '' | tr ' ' x)"
-    big_text() { # <status> — few long lines, because the hook appends line by line
+    big_text() { # <status> — few long lines; many short ones are case 14
         printf 'status: %s\n' "$1"
         printf 'note_%s: '"$big_fill"'\n' 1 2 3 4
     }
@@ -694,6 +684,56 @@ self_test() {
     command jq -n --arg fp "$big_file" \
         '{tool_name:"Edit", tool_input:{file_path:$fp, old_string:"status: hardened\nnote_1: x", new_string:"status: hardened\nnote_1: y"}}' > "$big_payload"
     big_case "1 MB frontmatter: Edit of another line -> exit 0" $'status: hardened\n' 1 silent
+
+    # 14) Many short lines: hooks.json gives the hook 5 s, and a hook that runs
+    #     out of time does not block. So its time must not grow with the square
+    #     of the lines. Run as a process under the same limit.
+    local lines_file="$d/sdd/plans/lines/wp-01/overview.md" lines_payload="$d/lines-payload.json"
+    local many_lines
+    mkdir -p "$d/sdd/plans/lines/wp-01"
+    many_lines="$(printf 'note_%s: x\n' {1..9999})"
+    lines_case() { # <label> <status line to edit> <its line number> <lines in the file> <numbers of the --- lines> <block|silent>
+        local out rc fences
+        command jq -n --arg fp "$lines_file" --arg old "$2" \
+            '{tool_name:"Edit", tool_input:{file_path:$fp, old_string:($old + "\n"), new_string:"status: ready\n"}}' > "$lines_payload"
+        fences="$(grep -nx -- '---' "$lines_file" | cut -d: -f1 | paste -sd, -)"
+        if [ "$(wc -l < "$lines_file")" -ne "$4" ] || [ "$(sed -n "$3p" "$lines_file")" != "$2" ] \
+            || [ "$(grep -cxF -- "$2" "$lines_file")" -ne 1 ] || [ "$fences" != "$5" ] \
+            || ! command jq -e --arg fp "$lines_file" --arg old "$2"$'\n' \
+                '.tool_input | .file_path == $fp and .old_string == $old and .new_string != $old' \
+                "$lines_payload" >/dev/null 2>&1; then
+            no "$1 (the case itself is broken: file or payload is not what it should be)"
+            return
+        fi
+        out="$(SDD_PLANS_DIR="$d/sdd/plans" timeout 5 bash "$SELF" < "$lines_payload" 2>&1)"; rc=$?
+        if [ "$rc" = 124 ]; then
+            no "$1 (rc=124: no answer within 5 s, the limit in hooks.json; the edit would go through)"
+        elif [ "$6" = block ]; then
+            { [ "$rc" = 2 ] && [[ "$out" == *"'status:'"* ]]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        else
+            { [ "$rc" = 0 ] && [ -z "$out" ]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        fi
+    }
+
+    printf -- '---\nstatus: hardened\n%s\n---\nbody\n' "$many_lines" > "$lines_file"
+    lines_case "10000 frontmatter lines, status first: Edit of the status -> exit 2 within 5 s" \
+        "status: hardened" 2 10003 1,10002 block
+
+    printf -- '---\n%s\nstatus: hardened\n---\nbody\n' "$many_lines" > "$lines_file"
+    lines_case "10000 frontmatter lines, status last: Edit of the status -> exit 2 within 5 s" \
+        "status: hardened" 10001 10003 1,10002 block
+
+    # 14b) No second fence: everything behind the first one counts as frontmatter.
+    printf -- '---\ntitle: Open\nstatus: hardened\nbody\n' > "$lines_file"
+    lines_case "frontmatter without a closing fence: Edit of the status -> exit 2" \
+        "status: hardened" 3 4 1 block
+
+    # 14c) A further --- line in the body opens no second frontmatter. The
+    #      frontmatter has no status of its own: only the first status line
+    #      counts, so one there would hide a body line that is read by mistake.
+    printf -- '---\ntitle: Rule\n---\nbody\n---\nstatus: something\n' > "$lines_file"
+    lines_case "status line behind a further --- in the body: Edit of it -> exit 0" \
+        "status: something" 6 6 1,3,5 silent
 
     echo ""
     echo "Results: $p passed, $f failed"
