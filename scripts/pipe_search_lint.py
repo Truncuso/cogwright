@@ -17,7 +17,7 @@ Behind the pipe, an open { or (, a plain assignment, command, timeout N and a pa
 may stand before the grep.
 
 Not seen: options behind the pattern; a whole command or options out of a variable; an
-assignment with ${...}; other commands before the grep (env, nice, xargs, "read x;"
+assignment, a path or a redirect with ${...}, a path in quotes; other commands before the grep (env, nice, xargs, "read x;"
 in a group); a function defined in another file; other readers that stop early
 (head, sed q, awk exit, grep -l).
 
