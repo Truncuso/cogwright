@@ -59,7 +59,14 @@ check "skill must present the proposal before ratifying" "present the proposal t
 check "feature-spec template marker documented" "<!-- Template: feature-spec v4 (frontmatter-first, flat layout) -->"
 
 # Guardrails (no WP files)
-check "no WP creation guardrail" "Never"
+NO_WPS="**Never** create WP folders or task files"
+check "no WP creation guardrail" "$NO_WPS"
+BAD_MD="$(mktemp)"; grep -vF -- "$NO_WPS" "$SKILL_MD" > "$BAD_MD"  # its other Never lines stay
+case "$(SKILL_MD="$BAD_MD" check "no WP creation guardrail" "$NO_WPS")" in
+  *"  FAIL: "*) echo "  PASS: known-bad: no WP creation guardrail"; PASS=$((PASS+1)) ;;
+  *) echo "  FAIL: known-bad: no WP creation guardrail (the check stayed green)"; FAIL=$((FAIL+1)) ;;
+esac
+rm -f "$BAD_MD"
 
 # Fixture existence
 FIXTURE="$SKILL_DIR/evals/fixtures/overview.md"

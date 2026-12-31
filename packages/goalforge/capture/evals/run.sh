@@ -22,6 +22,21 @@ check() {
   fi
 }
 
+# strict <desc> <literal> <sed edit>: the check on whitespace-joined text, so the
+# rule may wrap. The edit breaks the rule and leaves its loose words; the same
+# check must then fail.
+STRICT="$(mktemp -d)"
+trap 'rm -rf "$STRICT"' EXIT
+strict() {
+  tr -s '[:space:]' ' ' < "$SKILL_MD" > "$STRICT/good.md"
+  sed "$3" "$SKILL_MD" | tr -s '[:space:]' ' ' > "$STRICT/bad.md"
+  SKILL_MD="$STRICT/good.md" check "$1" "$2"
+  case "$(SKILL_MD="$STRICT/bad.md" check "$1" "$2")" in
+    *"  FAIL: "*) echo "  PASS: known-bad: $1"; PASS=$((PASS+1)) ;;
+    *) echo "  FAIL: known-bad: $1 (the check stayed green)"; FAIL=$((FAIL+1)) ;;
+  esac
+}
+
 # Ordering-aware check: assert $2 (first) appears on an earlier line than $3
 # (second) in SKILL.md — a bare substring match cannot catch a step landing in
 # the wrong order. Fails if either pattern is missing.
@@ -117,17 +132,21 @@ else
 fi
 
 # Guardrails
-check "never create WP folders guardrail" "Never"
-check "spec.md creation forbidden" "spec.md"
-check "stage_updated not applicable to feature overview" "stage_updated"
+strict "never create WP folders guardrail" "**Never** create WP folders or \`spec.md\`" \
+  '/\*\*Never\*\* create WP folders/d'
+strict "stage_updated not applicable to feature overview" "\`stage_updated:\` is not applicable to feature \`overview.md\`" \
+  's/is not applicable to feature/is required in feature/'
 
 # Slugification
 check "slugification example documented" "user-auth-revamp"
 
 # Route classification (Step 4c) + fast path
 check "route classifier invoked (goalforge-route.sh)" "goalforge-route.sh"
-check "route stamped as frontmatter data" "route:"
-check "borderline verdict confirms with the human" "borderline"
+strict "route is never written to the frontmatter" "**Never** write \`route:\` to frontmatter" \
+  's/\*\*Never\*\* write `route:`/**Always** write `route:`/'
+strict "borderline verdict confirms with the human" \
+  "**\`confidence: borderline\`** (weak/keyword-only or unclassifiable) — confirm with the human via" \
+  's/unclassifiable) — confirm$/unclassifiable) — go on, do not check/'
 check "fast-path runbook present" "Fast path"
 check "fast path delegates WP authoring to add-wp" "Add-WP mode"
 check "fast path never skips verification" "never skips verification"

@@ -23,7 +23,8 @@
 # capped at 8), each in its own $WORK/<case-name>/ dir; results are reported in
 # MUTATIONS order. A child that dies without a verdict counts as a failure.
 #
-# All paths resolve relative to THIS script (BASH_SOURCE), never cwd.
+# All paths resolve relative to THIS script (BASH_SOURCE), never cwd. Needs
+# bash 5, like evals/lib/pool.sh, which it sources.
 
 set -euo pipefail
 

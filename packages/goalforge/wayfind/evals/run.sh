@@ -728,10 +728,6 @@ name=doc-blind-spot-propose-only
 if contains "$grad_lc" "blind-spot" && contains "$grad_lc" "propose-only"; then pass "$name"
 else fail "$name" "graduate flow slice missing blind-spot re-check + propose-only contract"; fi
 
-name=doc-quiz-back-gate
-if contains "$grad_lc" "quiz-back"; then pass "$name"
-else fail "$name" "graduate flow slice missing quiz-back gate"; fi
-
 # graduation ordered sequence: converged precondition must appear BEFORE the
 # user-confirms-transfer step within the graduate flow.
 name=doc-graduation-ordered
@@ -790,7 +786,7 @@ else fail "$name" "work-flow Dispatch table rows not wired to their interview pr
 
 name=doc-quiz-back-gate-preset
 if contains "$grad_lc" 'preset: quiz-back'; then pass "$name"
-else fail "$name" "graduate flow quiz-back gate not wired to \`preset: quiz-back\` (the bare 'quiz-back' token doc-quiz-back-gate matches is satisfied by the findings/quiz-back.md filename)"; fi
+else fail "$name" "graduate flow quiz-back gate not wired to \`preset: quiz-back\` (the bare word 'quiz-back' is no proof: the file name findings/quiz-back.md holds it)"; fi
 
 name=doc-no-fog-early-exit
 if skgrep "No-fog" && skgrep "goalforge-capture"; then pass "$name"

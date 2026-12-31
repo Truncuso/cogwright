@@ -29,7 +29,7 @@ packages/goalforge/scripts/goalforge-reconcile-diff.sh::SC2034::2
 packages/goalforge/scripts/goalforge-second-opinion.sh::SC2088::1
 packages/goalforge/scripts/goalforge-transition.sh::SC2034::1
 packages/goalforge/scripts/goalforge-validate.sh::SC2034::2
-packages/goalforge/scripts/tests/goalforge-archived-collision.test.sh::SC2319::11
+packages/goalforge/scripts/tests/goalforge-archived-collision.test.sh::SC2319::4
 packages/goalforge/scripts/tests/goalforge-archive.test.sh::SC2319::12
 packages/goalforge/scripts/tests/goalforge-harden-reset.test.sh::SC2034::1
 packages/goalforge/scripts/tests/goalforge-harness-check.test.sh::SC2034::1

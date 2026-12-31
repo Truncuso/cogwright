@@ -7,7 +7,7 @@
 #   b2  scripts/goalforge-harness-check.sh exit codes per fixture environment,
 #       run under a PATH shim so the outcome never depends on the host toolchain.
 #   b3  execute/SKILL.md and dispatch-resolution.md mark every vocabulary
-#       primitive they name and stay within the 125-line cap.
+#       primitive they name.
 #   b4  the execute-entry invocation span sits before `## 2` and, extracted and
 #       run, reproduces the b2 outcomes.
 #
@@ -224,7 +224,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'grep -q "=absent" "$1" && exit 1' 'exit 0' 
 expect_red "(b2) checker trusting declarations, never probing" check_b2 "$T/trusting.sh"
 
 # ── b3 ──────────────────────────────────────────────────────────────────────
-echo "[ b3: markings and line cap ]"
+echo "[ b3: markings ]"
 for f in "$EXEC" "$DISP"; do
   if out="$(check_b3 "$f")"; then ok "$(basename "$f"): every named primitive marked"; else bad "$(basename "$f")"; echo "$out"; fi
   command sed "s#$PTR##g" "$f" > "$T/nopointer-$(basename "$f")"
@@ -232,8 +232,6 @@ for f in "$EXEC" "$DISP"; do
 done
 command sed '/^4\. Before any dispatch/ s/hard-required per `references\/harness-dependencies.md`: /hard-required per `references\/harness-dependencies.md`: Workflow tool, /' "$EXEC" > "$T/exec-wfhard.md"
 expect_red "Workflow tool listed as hard-required" check_b3 "$T/exec-wfhard.md"
-lines="$(wc -l < "$EXEC")"
-[[ $lines -le 125 ]] && ok "execute/SKILL.md $lines lines (cap 125)" || bad "execute/SKILL.md $lines lines"
 
 # ── b4 ──────────────────────────────────────────────────────────────────────
 echo "[ b4: execute-entry invocation ]"

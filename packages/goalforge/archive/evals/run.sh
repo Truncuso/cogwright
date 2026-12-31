@@ -27,6 +27,21 @@ check() {
   fi
 }
 
+# strict <type> <desc> <literal> <sed edit> [lines]: the check on whitespace-joined text, so the
+# rule may wrap. The edit breaks the rule and leaves its loose words; the same
+# check must then fail. [lines] is a sed address, for example the frontmatter.
+STRICT="$(mktemp -d)"
+trap 'rm -rf "$STRICT"' EXIT
+strict() {
+  sed -n "${5:-1,$}p" "$SKILL_MD" | tr -s '[:space:]' ' ' > "$STRICT/good.md"
+  sed "$4" "$SKILL_MD" | sed -n "${5:-1,$}p" | tr -s '[:space:]' ' ' > "$STRICT/bad.md"
+  SKILL_MD="$STRICT/good.md" check "$1" "$2" "$3"
+  case "$(SKILL_MD="$STRICT/bad.md" check "$1" "$2" "$3")" in
+    *"  FAIL "*) echo "  PASS [$1]: known-bad: $2"; PASS=$((PASS+1)) ;;
+    *) echo "  FAIL [$1]: known-bad: $2 (the check stayed green)"; FAIL=$((FAIL+1)) ;;
+  esac
+}
+
 file_check() {
   local type="$1"
   local desc="$2"
@@ -44,7 +59,8 @@ echo "=== goalforge-archive: contract + fixture checks ==="
 
 # STATIC-CONTRACT: identity
 check STATIC-CONTRACT "skill name declared" "name: archive"
-check STATIC-CONTRACT "version metadata present" "version: 1.4.1"
+strict STATIC-CONTRACT "version metadata present" " version: 1.4.1 " \
+  '/^  version: 1\.4\.1$/d; $a It was version: 1.4.1 before.' '2,/^---$/'
 
 # STATIC-CONTRACT: triggers (incl. negative — surface is constrained to archival)
 check STATIC-CONTRACT "trigger: archive feature" "archive feature"
@@ -67,7 +83,8 @@ check STATIC-CONTRACT "verifies both slugs exist before writing" "verify **both*
 check STATIC-CONTRACT "validator gate: goalforge-validate --strict" "goalforge-validate.sh --strict <PLANS_ROOT>"
 check STATIC-CONTRACT "ensure-committed gate references the script" "goalforge-ensure-committed.sh"
 check STATIC-CONTRACT "ensure-committed is path-scoped + branch-agnostic" "path-scoped"
-check STATIC-CONTRACT "dotfiles exception (commit on master, no push)" "master"
+strict STATIC-CONTRACT "dotfiles exception (commit on master, no push)" "\`master\` directly — no feature branch, no push" \
+  's/directly — no feature branch, no push/only after a feature branch and a push/'
 
 # STATIC-CONTRACT: relocate mode (stranded archived → _archived/)
 check STATIC-CONTRACT "relocate mode documented" "Relocate mode (stranded archived"
@@ -153,7 +170,13 @@ if [ -f "$SCRIPT" ]; then
 fi
 
 # BEHAVIORAL: reference-gate (Step 4b) exit-code contract
+# archives <script> <slug> <dir with plans/> [flag]: exit 0 and the feature is moved. Sets rc.
+archives() {
+  rc=0; bash "$1" "$2" ${4:+"$4"} --plans-root "$3/plans" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] && [ -d "$3/plans/_archived/$2" ] && [ ! -e "$3/plans/$2" ]
+}
 if [ -f "$SCRIPT" ]; then
+  printf 'exit 1\n' > "$STRICT/stops.sh" # known-bad: it refuses nothing with exit 6, and archives nothing
   RT="$(mktemp -d)"; mkdir -p "$RT/plans" "$RT/docs"
   cp -r "$SKILL_DIR/evals/fixtures/feature-completed" "$RT/plans/feat-comp"
   sed -i 's/^name: .*/name: feat-comp/' "$RT/plans/feat-comp/overview.md"
@@ -163,22 +186,24 @@ if [ -f "$SCRIPT" ]; then
   rc=0; bash "$SCRIPT" feat-comp --strict-refs --plans-root "$RT/plans" >/dev/null 2>&1 || rc=$?
   if [ "$rc" -eq 6 ]; then echo "  PASS [BEHAVIORAL]: ref-gate refuses inbound path ref under --strict-refs (exit 6)"; PASS=$((PASS+1))
   else echo "  FAIL [BEHAVIORAL]: --strict-refs should exit 6 on inbound path ref (got $rc)"; FAIL=$((FAIL+1)); fi
-  # danger + NO --strict-refs -> warn only, does NOT refuse (rc != 6); fresh copy (test 1 edited the other)
+  # danger + NO --strict-refs -> warn only, the archive goes through; fresh copy (test 1 edited the other)
   RTW="$(mktemp -d)"; mkdir -p "$RTW/plans" "$RTW/docs"
   cp -r "$SKILL_DIR/evals/fixtures/feature-completed" "$RTW/plans/feat-comp"
   sed -i 's/^name: .*/name: feat-comp/' "$RTW/plans/feat-comp/overview.md"
   printf 'see [playbook](../plans/feat-comp/wp-01/findings.md)\n' > "$RTW/docs/cross-cite.md"
-  rc=0; bash "$SCRIPT" feat-comp --plans-root "$RTW/plans" >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -ne 6 ]; then echo "  PASS [BEHAVIORAL]: ref-gate is warn-only without --strict-refs (rc=$rc != 6)"; PASS=$((PASS+1))
-  else echo "  FAIL [BEHAVIORAL]: without --strict-refs ref-gate must not refuse (got 6)"; FAIL=$((FAIL+1)); fi
+  if archives "$STRICT/stops.sh" feat-comp "$RTW"; then echo "  FAIL [BEHAVIORAL]: known-bad: warn-only accepts a script that stops at once"; FAIL=$((FAIL+1))
+  else echo "  PASS [BEHAVIORAL]: known-bad: warn-only fails on a script that stops at once"; PASS=$((PASS+1)); fi
+  if archives "$SCRIPT" feat-comp "$RTW"; then echo "  PASS [BEHAVIORAL]: ref-gate is warn-only without --strict-refs (rc=$rc != 6)"; PASS=$((PASS+1))
+  else echo "  FAIL [BEHAVIORAL]: without --strict-refs the archive must go through (rc=$rc)"; FAIL=$((FAIL+1)); fi
   rm -rf "$RTW"
-  # clean (no inbound ref) + --strict-refs -> ref-gate passes (rc != 6)
+  # clean (no inbound ref) + --strict-refs -> the archive goes through
   RC2="$(mktemp -d)"; mkdir -p "$RC2/plans"
   cp -r "$SKILL_DIR/evals/fixtures/feature-completed" "$RC2/plans/feat-clean"
   sed -i 's/^name: .*/name: feat-clean/' "$RC2/plans/feat-clean/overview.md"
-  rc=0; bash "$SCRIPT" feat-clean --strict-refs --plans-root "$RC2/plans" >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -ne 6 ]; then echo "  PASS [BEHAVIORAL]: ref-gate passes clean feature under --strict-refs (rc=$rc != 6)"; PASS=$((PASS+1))
-  else echo "  FAIL [BEHAVIORAL]: clean feature should not trip ref-gate (got 6)"; FAIL=$((FAIL+1)); fi
+  if archives "$STRICT/stops.sh" feat-clean "$RC2" --strict-refs; then echo "  FAIL [BEHAVIORAL]: known-bad: the clean feature accepts a script that stops at once"; FAIL=$((FAIL+1))
+  else echo "  PASS [BEHAVIORAL]: known-bad: the clean feature fails on a script that stops at once"; PASS=$((PASS+1)); fi
+  if archives "$SCRIPT" feat-clean "$RC2" --strict-refs; then echo "  PASS [BEHAVIORAL]: ref-gate passes clean feature under --strict-refs (rc=$rc != 6)"; PASS=$((PASS+1))
+  else echo "  FAIL [BEHAVIORAL]: a clean feature must be archived under --strict-refs (rc=$rc)"; FAIL=$((FAIL+1)); fi
   rm -rf "$RT" "$RC2"
 fi
 

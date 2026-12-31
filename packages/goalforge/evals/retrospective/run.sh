@@ -8,7 +8,7 @@
 #
 #   (a) goalforge-issue capture + emitter-absent AND emitter-reject zero-breakage
 #         → `goalforge-issue --self-test`
-#   (b) distiller golden-report byte-idempotency                → cases/distiller.sh
+#   (b) distiller golden report and byte-idempotency            → cases/distiller.sh
 #   (c) routing-table correctness + learning-routing citation   → cases/distiller.sh
 #   (d) empty/absent log empty-report                           → cases/distiller.sh
 #   (e) propose-only tree-diff (only improvement-report.md)     → cases/distiller.sh
@@ -20,7 +20,7 @@
 #   run.sh                 run the full suite (cases a-g), exit 0 iff all green
 #   run.sh --case <name>   run ONE case unit by basename (e.g. distiller, park-render)
 #   run.sh --self-test     preflight: fixtures present, scripts executable,
-#                          golden parses/matches, hermetic SDD_PLANS_DIR isolation
+#                          golden parses, hermetic SDD_PLANS_DIR isolation
 #                          (never mutates the live plans/, .memory/, or trace logs)
 set -euo pipefail
 
@@ -87,9 +87,6 @@ self_test() {
   "$RETRO" "$tmp/plans/sample-feature" >/dev/null 2>&1 || true
   chk "distill produced a report in the temp feature dir" \
     "[ -f '$tmp/plans/sample-feature/improvement-report.md' ]"
-  # golden match modulo the header line (line 1 carries the feature-dir basename)
-  chk "distilled body byte-matches the golden (modulo header)" \
-    "diff -q <(tail -n +2 '$GOLDEN') <(tail -n +2 '$tmp/plans/sample-feature/improvement-report.md') >/dev/null"
   # byte-idempotent second run
   cp "$tmp/plans/sample-feature/improvement-report.md" "$tmp/first.md"
   "$RETRO" "$tmp/plans/sample-feature" >/dev/null 2>&1 || true

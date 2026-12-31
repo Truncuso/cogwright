@@ -14,16 +14,34 @@ check() {  # type desc pattern [file]
   if grep -qF "$3" "$file"; then echo "  PASS [$1]: $2"; PASS=$((PASS+1))
   else echo "  FAIL [$1]: $2"; echo "        expected: $3"; FAIL=$((FAIL+1)); fi
 }
+# strict <type> <desc> <literal> <sed edit> [lines]: the check on whitespace-joined text, so the
+# rule may wrap. The edit breaks the rule and leaves its loose words; the same
+# check must then fail. [lines] is a sed address, for example the frontmatter.
+STRICT="$(mktemp -d)"
+trap 'rm -rf "$STRICT"' EXIT
+strict() {
+  sed -n "${5:-1,$}p" "$SKILL_MD" | tr -s '[:space:]' ' ' > "$STRICT/good.md"
+  sed "$4" "$SKILL_MD" | sed -n "${5:-1,$}p" | tr -s '[:space:]' ' ' > "$STRICT/bad.md"
+  SKILL_MD="$STRICT/good.md" check "$1" "$2" "$3"
+  case "$(SKILL_MD="$STRICT/bad.md" check "$1" "$2" "$3")" in
+    *"  FAIL "*) echo "  PASS [$1]: known-bad: $2"; PASS=$((PASS+1)) ;;
+    *) echo "  FAIL [$1]: known-bad: $2 (the check stayed green)"; FAIL=$((FAIL+1)) ;;
+  esac
+}
+
 ok() { if [ "$1" = "$2" ]; then echo "  PASS [BEHAVIORAL]: $3"; PASS=$((PASS+1));
        else echo "  FAIL [BEHAVIORAL]: $3 (got '$1' want '$2')"; FAIL=$((FAIL+1)); fi; }
 
 echo "=== goalforge-plan-index: contract + behavioral checks ==="
 check STATIC-CONTRACT "skill name declared" "name: plan-index"
-check STATIC-CONTRACT "version metadata present" "version: 1.0.0"
+strict STATIC-CONTRACT "version metadata present" " version: 1.0.0 " \
+  '/^  version: 1\.0\.0$/d; $a It was version: 1.0.0 before.' '2,/^---$/'
 check STATIC-CONTRACT "derives a DAG / build order" "build-order"
 check STATIC-CONTRACT "frontmatter is source of truth" "single source of truth"
-check STATIC-CONTRACT "enables normalized to forward edge" "enables"
-check STATIC-CONTRACT "exit 4 on cycle" "4"
+strict STATIC-CONTRACT "enables normalized to forward edge" "\`A enables B\` => \`A -> B\`" \
+  's/`A enables B` => `A -> B`/`A enables B` => `B -> A`/'
+strict STATIC-CONTRACT "exit 4 on cycle" "\`4\` cycle detected" \
+  's/`4` cycle detected/`0` cycle detected, for example in 4 tiers/'
 check STATIC-CONTRACT "trigger: rebuild plans/INDEX.md" "rebuild plans/INDEX.md"
 
 if [ -f "$GEN" ]; then

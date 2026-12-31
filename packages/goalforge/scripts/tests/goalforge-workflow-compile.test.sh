@@ -274,13 +274,20 @@ for s in $SIZES; do [ "$s" -ge 3 ] && [ "$s" -le 5 ] || BADSIZE=1; done
 grep -q 'parallel(\[' "$SCRIPT" && ok "emits parallel([" || bad "emits parallel(["
 grep -q 'return pipeline(' "$SCRIPT" && ok "emits pipeline(" || bad "emits pipeline("
 
-PAR_LINE=$(grep -n 'parallel(\[' "$SCRIPT" | head -1 | cut -d: -f1)
-C_LINE=$(grep -n 'label: "batch-3' "$SCRIPT" | head -1 | cut -d: -f1)
-if [ -n "$PAR_LINE" ] && [ -n "$C_LINE" ] && [ "$C_LINE" -gt "$PAR_LINE" ]; then
-    ok "overlapping group C is a pipeline stage after the parallel stage"
-else
-    bad "overlapping group C is a pipeline stage after the parallel stage"
-fi
+c_stage() { # <script> -> inside|after: where group C stands to the parallel stage; nothing when one is missing
+    awk '/^    \]\),/ && !end { end = NR } /label: "batch-3/ && !c { c = NR }
+         END { if (end && c) print (c < end ? "inside" : "after") }' "$1"
+}
+L="overlapping group C is a pipeline stage after the parallel stage"
+if [ "$(c_stage "$SCRIPT")" = after ]; then ok "$L"; else bad "$L"; fi
+# known-bad: a compiler that sees no overlap runs C beside A, which writes the same files
+L="known-bad: a compiler that sees no overlap puts group C into the parallel stage"
+B="$T/blind"; mkdir -p "$B/scripts"
+cp "$SD/../goalforge-pick-agent.py" "$SD/../goalforge-admission.py" "$B/scripts/"
+ln -s "$(cd "$SD/../../references" && pwd)" "$B/references"
+sed 's/return bool(a\.file_set & b\.file_set)/return False/' "$COMPILE" > "$B/scripts/compile.py"
+python3 "$B/scripts/compile.py" "$WP_FIXTURE" --dispatch "$DISPATCH" --expertise "$EXPERTISE" --out "$B" >/dev/null 2>"$B/err"
+if [ "$(c_stage "$B/wp-fixture-compile.js")" = inside ]; then ok "$L"; else bad "$L"; cat "$B/err"; fi
 
 # --- gates carry the fixture's model/effort ----------------------------------
 gate_row() { grep -o "label: \"$1\", phase: \"gates\", model: \"[a-z]*\", effort: \"[a-z]*\"" "$SCRIPT"; }
@@ -308,31 +315,16 @@ parse_check "$SCRIPT" \
 # --- known-bad 1: disjointness sabotage changes the graph ---------------------
 SAB_WP="$T/wp-compile-sabotage.md"
 sed 's|src/alpha/\([a-z]*\)\.ts, src/gamma|src/delta/\1.ts, src/gamma|' "$WP_FIXTURE" > "$SAB_WP"
-if grep -q 'src/delta/one.ts' "$SAB_WP"; then
-    ok "sabotage fixture built (group C made disjoint from A)"
-else
-    bad "sabotage fixture built (group C made disjoint from A)"
-fi
+L="sabotage fixture built (group C made disjoint from A)"
+if grep -q 'src/delta/one.ts' "$SAB_WP"; then ok "$L"; else bad "$L"; fi
 SAB_OUT="$T/sabotage"
-# The graph comparison below is only meaningful if the sabotage compile SUCCEEDS
-# — a failed compile writes no file and would "differ" for the wrong reason.
 if python3 "$COMPILE" "$SAB_WP" --dispatch "$DISPATCH" --expertise "$EXPERTISE" --out "$SAB_OUT" >/dev/null 2>"$T/sab-stderr"; then
     ok "sabotage fixture compiles (exit 0)"
 else
     bad "sabotage fixture compiles (exit 0)"; cat "$T/sab-stderr"
 fi
-if ! diff -q "$SCRIPT" "$SAB_OUT/wp-fixture-compile.js" >/dev/null 2>&1; then
-    ok "breaking {files:} disjointness changes the compiled graph"
-else
-    bad "breaking {files:} disjointness changes the compiled graph"
-fi
-SAB_C_LINE=$(grep -n 'label: "batch-3' "$SAB_OUT/wp-fixture-compile.js" | head -1 | cut -d: -f1)
-SAB_PAR_END=$(grep -n '^    \]),' "$SAB_OUT/wp-fixture-compile.js" | head -1 | cut -d: -f1)
-if [ -n "$SAB_C_LINE" ] && [ -n "$SAB_PAR_END" ] && [ "$SAB_C_LINE" -lt "$SAB_PAR_END" ]; then
-    ok "with no overlap all three nodes land in ONE parallel stage"
-else
-    bad "with no overlap all three nodes land in ONE parallel stage"
-fi
+L="with no overlap all three nodes land in ONE parallel stage"
+if [ "$(c_stage "$SAB_OUT/wp-fixture-compile.js")" = inside ]; then ok "$L"; else bad "$L"; fi
 
 # --- known-bad 2: a forbidden call fails the allowed-call assertion -----------
 FORBIDDEN="$T/forbidden.js"
