@@ -49,10 +49,10 @@
 # would fail anyway -> ALLOW), then SIMULATES the substitution against the
 # full file content with the same semantics as the real tool: an edit replaces
 # all occurrences when its `replace_all` is true, else the first (the real tool
-# refuses a text that stands twice);
-# MultiEdit applies each edit in the payload cumulatively in order. Both the
-# real and the simulated content are then scoped to the FRONTMATTER REGION ONLY (between
-# the leading `---` fence and the next `---` fence) before extracting
+# refuses a text that stands twice); MultiEdit applies each edit in the payload
+# cumulatively in order. Both the real and the simulated content are then
+# scoped to the FRONTMATTER REGION ONLY (between the leading `---` fence and
+# the next `---` fence) before extracting
 # status:/goal_approved_version: — this is what makes the check both
 # unbypassable (it mirrors what actually lands on disk) and free of the
 # body-prose false positive (a body line is never in scope).
@@ -155,7 +155,8 @@ extract_frontmatter() {
 extract_value() {
     local text="$1" field="$2" line val TEXT
     line="$(grep -m1 -E "^[[:space:]]*${field}:" <<<"$text" 2>/dev/null)" || return 0
-    straight_quotes "$line"; line="$TEXT"   # simulate_edit may have changed them
+    # simulate_edit made the quotes straight in the new text only.
+    if [ "$QUOTES_ALIKE" = 1 ]; then straight_quotes "$line"; line="$TEXT"; fi
     [ -z "$line" ] && return 0
     val="$(printf '%s' "$line" | sed -E "s/^[[:space:]]*${field}:[[:space:]]*//")"
     val="$(printf '%s' "$val" | sed -E 's/^["'"'"']//; s/["'"'"']$//; s/[[:space:]]+$//')"
@@ -222,7 +223,9 @@ file_text() { # <path>
     TEXT="${TEXT%x}"; TEXT="${TEXT//$'\r\n'/$'\n'}"
 }
 
-# Sets TEXT to $1 with straight quotes in place of curly ones.
+# Sets TEXT to $1 with straight quotes in place of curly ones. QUOTES_ALIKE is 1
+# once simulate_edit has done that to a file: then values are compared that way too.
+QUOTES_ALIKE=0
 straight_quotes() {
     TEXT="${1//“/\"}"; TEXT="${TEXT//”/\"}"; TEXT="${TEXT//‘/\'}"; TEXT="${TEXT//’/\'}"
 }
@@ -244,6 +247,7 @@ replace_text() {
 simulate_edit() {
     local content="$1" old="$2" new="$3"
     if [[ "$content" != *"$old"* ]]; then
+        QUOTES_ALIKE=1
         straight_quotes "$content"; content="$TEXT"
         straight_quotes "$old"; old="$TEXT"
         straight_quotes "$new"; new="$TEXT"
@@ -895,6 +899,8 @@ self_test() {
     hit_case "CRLF file, title changed inside its line -> exit 0" "$text" edit 'title: x' 'title: y' false 1 silent
     hit_case "CRLF file, LF text over two lines changes the title only -> exit 0" \
         "$text" edit $'title: x\nstatus: hardened' $'title: y\nstatus: hardened' false 0 silent
+    hit_case "CRLF file, CRLF content with another title -> exit 0" \
+        "$text" write "" "${text/title: x/title: y}" false 0 silent
     hit_case "CRLF file, the same content with LF -> exit 0" "$text" write "" "${text//$'\r'/}" false 0 silent
 
     # 16d) Quotes of the other kind. The reason in the last file must not change
@@ -906,7 +912,12 @@ self_test() {
     hit_case "title changed through other quotes, curly quotes in human_required -> exit 0" \
         $'---\ntitle: “x”\nstatus: hardened\nhuman_required: the “big” migration\n---\n' edit 'title: "x"' 'title: y' false 0 silent
 
+    hit_case "curly quotes put around the status -> exit 2" \
+        $'---\ntitle: x\nstatus: hardened\n---\n' edit 'status: hardened' 'status: “hardened”' false 1 block
+
     # 16e) An empty new text.
+    hit_case "empty new text for a part of the status, no line end behind it -> exit 2" \
+        $'---\ntitle: x\nstatus: hardened\n---\n' edit hard "" false 1 block
     hit_case "empty new text at the end of a comment above the status -> exit 2" \
         $'---\ntitle: x #abc\nstatus: hardened\n---\n' edit abc "" false 1 block
     hit_case "empty new text takes a whole line above the status -> exit 0" \

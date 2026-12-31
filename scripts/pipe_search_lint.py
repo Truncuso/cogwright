@@ -16,10 +16,10 @@ script. A line that has to name the bad form in a string builds it from two part
 Behind the pipe, an open { or (, a plain assignment, command, timeout N and a path
 may stand before the grep.
 
-Not seen: options behind the pattern; a whole command or options out of a variable; an
-assignment, a path or a redirect with ${...}, a path in quotes; other commands before the grep (env, nice, xargs, "read x;"
-in a group); a function defined in another file; other readers that stop early
-(head, sed q, awk exit, grep -l).
+Not seen: options behind the pattern; a whole command or options out of a variable;
+an assignment, a path or a redirect with ${...}; a path in quotes; other commands
+before the grep (env, nice, xargs, "read x;" in a group); a function defined in
+another file; other readers that stop early (head, sed q, awk exit, grep -l).
 
 Usage: pipe_search_lint.py <file>...
 Skips files that are not shell (*.sh, or a first line that names sh or bash).
