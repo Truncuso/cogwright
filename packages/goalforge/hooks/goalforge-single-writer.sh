@@ -47,11 +47,10 @@
 # starts with "status:". Instead this hook reads the REAL on-disk file,
 # confirms old_string actually occurs in it (if not, the real Edit/MultiEdit
 # would fail anyway -> ALLOW), then SIMULATES the substitution against the
-# full file content with the same semantics as the real tool: Edit replaces
-# the FIRST occurrence; MultiEdit applies each edit in the payload
-# cumulatively in order, replacing all occurrences only when that edit's
-# `replace_all` is true, first occurrence otherwise. Both the real and the
-# simulated content are then scoped to the FRONTMATTER REGION ONLY (between
+# full file content with the same semantics as the real tool: an edit replaces
+# all occurrences when its `replace_all` is true, the FIRST one otherwise;
+# MultiEdit applies each edit in the payload cumulatively in order. Both the
+# real and the simulated content are then scoped to the FRONTMATTER REGION ONLY (between
 # the leading `---` fence and the next `---` fence) before extracting
 # status:/goal_approved_version: — this is what makes the check both
 # unbypassable (it mirrors what actually lands on disk) and free of the
@@ -59,7 +58,7 @@
 #
 # Substitution mechanism: quoted-variable bash parameter/pattern
 # substitution — `${content/"$old"/"$new"}` (first occurrence) and
-# `${content//"$old"/"$new"}` (all occurrences, MultiEdit replace_all:true
+# `${content//"$old"/"$new"}` (all occurrences, replace_all:true
 # only) — and `case "$content" in *"$old"*)` for the occurs-in-file check.
 # Quoting $old/$new inside the pattern forces bash to treat them as LITERAL
 # strings (defeats glob metacharacters like `*`/`?`/`[` that could appear in
@@ -144,7 +143,7 @@ is_scoped() {
 # whole file/snippet — is what keeps a body line like "status: done (see
 # checkpoint)" from tripping the guard.
 extract_frontmatter() {
-    LC_ALL=C awk '$0 == "---" { if (seen++) exit; next } seen' <<<"$1"
+    awk '$0 == "---" { if (seen++) exit; next } seen' <<<"$1"
 }
 
 # Prints the trimmed, unquoted value of the first `<field>:` line in $1
@@ -207,6 +206,18 @@ changed_field() {
     return 1
 }
 
+# Sets SIMULATED to $1 with the literal text $2 replaced by $3: every occurrence
+# when $4 is "true", else the first. A global and not stdout, because $(...)
+# would drop the line ends at the end.
+simulate_edit() {
+    local content="$1" old="$2" new="$3"
+    if [ "$4" = "true" ]; then
+        SIMULATED="${content//"$old"/"$new"}"
+    else
+        SIMULATED="${content/"$old"/"$new"}"
+    fi
+}
+
 # ── ctx_patch normalization ──────────────────────────────────────────────────
 
 # Shared jq `def`s for the lean-ctx write surface. Kept inline (this package
@@ -260,7 +271,7 @@ new_text_has_field() {
 # blocking op, nothing otherwise; never exits non-zero. Ops are checked in
 # payload order and the FIRST offending one wins.
 decide_ctx_patch() {
-    local input="$1" eff ops entry path op old new existing simulated old_fm new_fm field
+    local input="$1" eff ops entry path op old new replace_all existing old_fm new_fm field
     eff="$(printf '%s' "$input" | command jq -r "${CTXP_JQ}"'cp_tool' 2>/dev/null)" || return 0
     [ "$eff" = "ctx_patch" ] || return 0
     ops="$(printf '%s' "$input" | command jq -c "${CTXP_JQ}"'cp_ops | .[]' 2>/dev/null)" || return 0
@@ -287,13 +298,10 @@ decide_ctx_patch() {
                 *"$old"*) : ;;
                 *) continue ;;   # old text absent -> the real op would fail -> nothing to protect
             esac
-            if [ "$op" = "replace_all" ]; then
-                simulated="${existing//"$old"/"$new"}"
-            else
-                simulated="${existing/"$old"/"$new"}"
-            fi
+            [ "$op" = "replace_all" ] && replace_all=true || replace_all=false
+            simulate_edit "$existing" "$old" "$new" "$replace_all"
             old_fm="$(extract_frontmatter "$existing")"
-            new_fm="$(extract_frontmatter "$simulated")"
+            new_fm="$(extract_frontmatter "$SIMULATED")"
             if field="$(changed_field "$old_fm" "$new_fm")" && [ -n "$field" ]; then
                 printf '%s|%s' "$field" "$path"
                 return 0
@@ -343,9 +351,10 @@ decide() {
     case "$tool_name" in
         Edit)
             # (file existence already guaranteed by the uniform exemption above)
-            local old new existing simulated old_fm new_fm field
+            local old new replace_all existing old_fm new_fm field
             old="$(printf '%s' "$input" | command jq -r '.tool_input.old_string // empty' 2>/dev/null)" || return 0
             new="$(printf '%s' "$input" | command jq -r '.tool_input.new_string // empty' 2>/dev/null)" || return 0
+            replace_all="$(printf '%s' "$input" | command jq -r '.tool_input.replace_all // false' 2>/dev/null)" || return 0
             # A real Edit always carries old_string; a payload without one
             # cannot be simulated and is not a write this guard can judge.
             [ -z "$old" ] && return 0
@@ -354,9 +363,9 @@ decide() {
                 *"$old"*) : ;;
                 *) return 0 ;;   # old_string absent -> the real Edit would fail -> nothing to protect
             esac
-            simulated="${existing/"$old"/"$new"}"
+            simulate_edit "$existing" "$old" "$new" "$replace_all"
             old_fm="$(extract_frontmatter "$existing")"
-            new_fm="$(extract_frontmatter "$simulated")"
+            new_fm="$(extract_frontmatter "$SIMULATED")"
             field="$(changed_field "$old_fm" "$new_fm")" || return 0
             [ -n "$field" ] && printf '%s|%s' "$field" "$file"
             ;;
@@ -382,11 +391,8 @@ decide() {
                     *"$old"*) : ;;
                     *) matched=0; break ;;
                 esac
-                if [ "$replace_all" = "true" ]; then
-                    content="${content//"$old"/"$new"}"
-                else
-                    content="${content/"$old"/"$new"}"
-                fi
+                simulate_edit "$content" "$old" "$new" "$replace_all"
+                content="$SIMULATED"
             done <<< "$edits"
             [ "$matched" -eq 0 ] && return 0
             old_fm="$(extract_frontmatter "$existing")"
@@ -735,6 +741,79 @@ self_test() {
     lines_case "status line behind a further --- in the body: Edit of it -> exit 0" \
         "status: something" 6 6 1,3,5 silent
 
+    # 15) Which hits an edit replaces. replace_case runs the hook on
+    #     $replace_payload under the 5 s of hooks.json; its jq test sees the
+    #     payload and, as $text, the file. The locale is set, because bash is
+    #     slow on multi-byte text only where it knows the letters.
+    local replace_file="$d/sdd/plans/replace/wp-01/overview.md" replace_payload="$d/replace-payload.json"
+    mkdir -p "$d/sdd/plans/replace/wp-01"
+    replace_case() { # <label> <jq test of file and payload> <block|silent>
+        local out rc
+        if ! command jq -e --rawfile text "$replace_file" --arg fp "$replace_file" \
+            "def hits(\$word): \$text | split(\$word) | length - 1;
+             .tool_input | (.file_path // .path) == \$fp and ($2)" "$replace_payload" >/dev/null 2>&1; then
+            no "$1 (the case itself is broken: file or payload is not what it should be)"
+            return
+        fi
+        out="$(SDD_PLANS_DIR="$d/sdd/plans" LC_ALL=C.UTF-8 timeout 5 bash "$SELF" < "$replace_payload" 2>&1)"; rc=$?
+        if [ "$rc" = 124 ]; then
+            no "$1 (rc=124: no answer within 5 s, the limit in hooks.json; the edit would go through)"
+        elif [ "$3" = block ]; then
+            { [ "$rc" = 2 ] && [[ "$out" == *"'status:'"* ]]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        else
+            { [ "$rc" = 0 ] && [ -z "$out" ]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        fi
+    }
+    edit_payload() { # <old> <new> <replace_all>
+        command jq -n --arg fp "$replace_file" --arg old "$1" --arg new "$2" --argjson all "$3" \
+            '{tool_name:"Edit", tool_input:{file_path:$fp, old_string:$old, new_string:$new, replace_all:$all}}' > "$replace_payload"
+    }
+
+    printf -- '---\ntitle: hardened plan\nstatus: hardened\n---\nthe plan\n' > "$replace_file"
+    edit_payload hardened ready true
+    replace_case "Edit with replace_all, first hit in the title, second in the status -> exit 2" \
+        '.replace_all == true and .old_string == "hardened" and hits("hardened") == 2 and hits("title: hardened plan\nstatus: hardened\n") == 1' block
+
+    edit_payload hardened ready false
+    replace_case "the same Edit without replace_all changes the title only -> exit 0" \
+        '.replace_all == false and .old_string == "hardened" and hits("hardened") == 2 and hits("title: hardened plan\nstatus: hardened\n") == 1' silent
+
+    edit_payload plan idea true
+    replace_case "Edit with replace_all of a word in title and body -> exit 0" \
+        '.replace_all == true and .old_string == "plan" and hits("plan") == 2 and hits("hardened plan\n") == 1 and hits("the plan\n") == 1' silent
+
+    # 15b) 5000 hits in 800 KB of multi-byte text.
+    local letters
+    letters="$(printf 'äöü%.0s' {1..24})"
+    { printf -- '---\ntitle: Letters\nstatus: hardened\n---\n'
+      printf "$letters mark hardened %s\n" {10001..15000}; } > "$replace_file"
+    command jq -n --arg fp "$replace_file" \
+        '{tool_name:"MultiEdit", tool_input:{file_path:$fp, edits:[
+            {old_string:"mark", new_string:"ß", replace_all:true},
+            {old_string:"status: hardened\n", new_string:"status: ready\n"}
+        ]}}' > "$replace_payload"
+    replace_case "MultiEdit: 5000 hits in 800 KB of multi-byte text, then the status -> exit 2 within 5 s" \
+        '($text | utf8bytelength) >= 800000 and ($text | utf8bytelength - length) >= 300000 and hits("mark") == 5000
+         and .edits[0].replace_all == true and hits(.edits[1].old_string) == 1' block
+
+    command jq -n --arg fp "$replace_file" \
+        '{tool_name:"mcp__lean-ctx__ctx_patch", tool_input:{path:$fp, op:"replace_all", old_text:"hardened", new_text:"geprüft"}}' > "$replace_payload"
+    replace_case "ctx_patch replace_all: 5001 hits in 800 KB of multi-byte text, one in the status -> exit 2 within 5 s" \
+        '($text | utf8bytelength) >= 800000 and ($text | utf8bytelength - length) >= 300000 and hits(.old_text) == 5001
+         and .op == "replace_all" and hits("status: hardened\n") == 1' block
+
+    # 15c) The old text of the second edit reaches over the empty lines to the
+    #      end of the file. An edit that is not found lets the whole call pass,
+    #      so the line ends must not get lost between the two edits.
+    printf -- '---\ntitle: Ends\nstatus: hardened\n---\ntail\n\n\n\n' > "$replace_file"
+    command jq -n --arg fp "$replace_file" \
+        '{tool_name:"MultiEdit", tool_input:{file_path:$fp, edits:[
+            {old_string:"title: Ends", new_string:"title: Line ends"},
+            {old_string:"status: hardened\n---\ntail\n\n\n\n", new_string:"status: ready\n---\ntail\n"}
+        ]}}' > "$replace_payload"
+    replace_case "MultiEdit: second edit reaches over the empty lines at the end of the file -> exit 2" \
+        '.edits[1].old_string as $old | ($text | endswith($old)) and ($old | endswith("tail\n\n\n\n")) and hits(.edits[0].old_string) == 1' block
+
     echo ""
     echo "Results: $p passed, $f failed"
     [ "$f" -eq 0 ]
@@ -751,7 +830,9 @@ main() {
     command -v jq >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
 
     local result field file tool_name
-    result="$(decide)" || exit 0
+    # Bytes, not characters: in multi-byte text bash needs many times longer for
+    # the same replacement, and a hook that runs out of its 5 s does not block.
+    result="$(export LC_ALL=C; decide)" || exit 0
     [ -z "$result" ] && exit 0
 
     field="${result%%|*}"

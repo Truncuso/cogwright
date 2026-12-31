@@ -60,6 +60,10 @@ BAD_LINES=(
   'pipe-into-subshell=4'
   'pipe-timeout-grep=4'
   'pipe-grep-with-path=4'
+  'pipe-empty-assignment-grep=4'
+  'pipe-grep-with-home-path=4'
+  'pipe-command-grep=4'
+  'pipe-grep-with-variable-path=5'
 )
 
 new_tree() { # $1=tree — only the lint itself
@@ -70,8 +74,8 @@ new_tree() { # $1=tree — only the lint itself
 }
 
 RC=0; REPORT=""; ERRORS=""; HITS=""
-run_section() { # $1=tree — sets RC, REPORT (stdout), ERRORS (stderr), HITS (file:line per hit)
-  REPORT="$(bash "$1/scripts/ci-lints.sh" --only pipe-search 2>"$TMP/stderr")"; RC=$?
+run_section() { # $1=tree [$2=limit in seconds, then rc=124] — sets RC, REPORT (stdout), ERRORS (stderr), HITS (file:line per hit)
+  REPORT="$(${2:+timeout "$2"} bash "$1/scripts/ci-lints.sh" --only pipe-search 2>"$TMP/stderr")"; RC=$?
   ERRORS="$(<"$TMP/stderr")"
   HITS="$(sed -nE 's/^  ([^ :][^:]*:[0-9]+): .*/\1/p' "$TMP/stderr")"
 }
@@ -130,11 +134,32 @@ done
 
 # A fixture that no check reads would prove nothing.
 bad_files=("$FIXTURES"/bad/*.sh)
-if [ "${#bad_files[@]}" -eq "${#BAD_LINES[@]}" ] && [ "$good_count" -eq 23 ]; then
+if [ "${#bad_files[@]}" -eq "${#BAD_LINES[@]}" ] && [ "$good_count" -eq 24 ]; then
   ok "every fixture is read"
 else
-  bad "every fixture is read (bad: ${#bad_files[@]} files, ${#BAD_LINES[@]} expected; good: $good_count files, 23 expected)"
+  bad "every fixture is read (bad: ${#bad_files[@]} files, ${#BAD_LINES[@]} expected; good: $good_count files, 24 expected)"
 fi
+
+# Lines on which a regular expression can try far too many ways. Made here, because
+# nobody can read them in a fixture. A right search needs under a second; the
+# limit leaves room for a loaded machine.
+echo "[ pipe-search: time ]"
+TIME_LIMIT=20
+time_case() { # $1=label $2=tree
+  run_section "$2" "$TIME_LIMIT"
+  if [ "$RC" -eq 124 ]; then
+    bad "$1 (rc=124: the section did not end within $TIME_LIMIT s)"
+  elif passes; then ok "$1"; else bad "$1 ($(why))"; fi
+}
+new_tree "$TMP/long-word"; new_tree "$TMP/redirects"
+long_word="$(printf '%*s' 200000 '')"; long_word="${long_word// /a}"
+printf '#!/usr/bin/env bash\nsay() {\n  echo %s\n}\necho x %s say\n' "$long_word" '|' \
+  > "$TMP/long-word/packages/goalforge/scripts/long-word.sh"
+# The input file at the end makes the grep a right one, so the search cannot stop early with a hit.
+printf '#!/usr/bin/env bash\nhas_w() { grep -q w %s <"$1"; }\necho x %s has_w "$1"\n' \
+  "$(printf '>111111%.0s' {1..12})" '|' > "$TMP/redirects/packages/goalforge/scripts/redirects.sh"
+time_case "a function with a word of 200000 characters is read within $TIME_LIMIT s" "$TMP/long-word"
+time_case "a function with 12 redirects without a blank is read within $TIME_LIMIT s" "$TMP/redirects"
 
 echo "[ pipe-search: places, in a copy of the shipped tree ]"
 COPY="$TMP/copy"
