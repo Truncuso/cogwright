@@ -76,7 +76,7 @@ facet() {
 sub()   { m_sub "$1" "$2" "$3"; }
 strip() { m_strip "$1" "$2"; }
 
-has() { grep -qF -- "$1"; }   # has <needle> < text
+has() { grep -qF -- "$1" <<<"$2"; }   # has <needle> <text>
 
 # ---- spec/SKILL.md: the alignment-session step (b1) -------------------------
 S2A() { sec "$1" '### Step 2a'; }
@@ -96,24 +96,24 @@ nonempty "capture Step 3b" "$(sec "$CAPTURE" '#### Step 3b')"
 
 echo
 echo "spec/SKILL.md Step 2a — what the session writes (b1)"
-c_template() { S2A "$1" | has '${CLAUDE_PLUGIN_ROOT}/references/templates/alignment.md'; }
+c_template() { has '${CLAUDE_PLUGIN_ROOT}/references/templates/alignment.md' "$(S2A "$1")"; }
 facet "alignment.md is written from the shipped template" c_template "$SPEC" sub 'templates/alignment.md' 'templates/other.md'
 
 human_seg() { S2A "$1" | flat | sed 's/.*The human decides://; s/You write:.*//'; }
 agent_seg() { S2A "$1" | flat | sed 's/.*You write://; s/Run the validator.*//'; }
 for term in work_mode room.covers budget.level delivery Why 'What good looks like'; do
-    c_human() { human_seg "$1" | has "$term"; }
+    c_human() { has "$term" "$(human_seg "$1")"; }
     facet "human asks: $term" c_human "$SPEC" sub "$term" 'zzz'
 done
-c_agent() { agent_seg "$1" | has 'budget.estimate' && agent_seg "$1" | has 'budget.pace' \
-    && ! human_seg "$1" | has 'budget.estimate' && ! human_seg "$1" | has 'budget.pace'; }
+c_agent() { has 'budget.estimate' "$(agent_seg "$1")" && has 'budget.pace' "$(agent_seg "$1")" \
+    && ! has 'budget.estimate' "$(human_seg "$1")" && ! has 'budget.pace' "$(human_seg "$1")"; }
 facet "estimate and pace are agent-written, not asked" c_agent "$SPEC" \
     sub 'You write:' 'The human also decides:'
 
-c_validate() { S2A "$1" | bash_blocks | has 'goalforge-validate.sh'; }
+c_validate() { has 'goalforge-validate.sh' "$(S2A "$1" | bash_blocks)"; }
 facet "the design pass runs goalforge-validate.sh in a bash block" c_validate "$SPEC" sub 'goalforge-validate.sh' 'zz-validate.sh'
 
-c_respec_skip() { S2A "$1" | flat | has 'A respec of a feature without `alignment.md` skips this step and keeps today'; }
+c_respec_skip() { has 'A respec of a feature without `alignment.md` skips this step and keeps today' "$(S2A "$1" | flat)"; }
 facet "a respec of a feature without alignment.md keeps today's path (Step 2a)" c_respec_skip "$SPEC" \
     sub 'skips this step and keeps today' 'runs this step and changes today'
 
@@ -142,20 +142,20 @@ facet "the approve line precedes the transition ... ready line" c_order "$SPEC" 
     sub 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-alignment.sh" approve <PLANS_ROOT>/<feature> --reply "$REPLY"' \
         'bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready'
 
-c_chained() { S5 "$1" | bash_blocks | tr '\n' ' ' | grep -q 'approve.*&&.*goalforge-transition\.sh'; }
+c_chained() { grep -q 'approve.*&&.*goalforge-transition\.sh' < <(S5 "$1" | bash_blocks | tr '\n' ' '); }
 facet "transition is chained on approve success (&&)" c_chained "$SPEC" \
     sub '&& bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \
          --from spec' \
         $'\n  bash "${CLAUDE_PLUGIN_ROOT}/scripts/goalforge-transition.sh" <PLANS_ROOT>/<feature> ready \\\n         --from spec'
 
-c_approve_before_apply() { sec "$1" '### Step 4' | bash_blocks | tr '\n' ' ' | grep -q 'approve.*&&.*RATIFIED.*&&.*goalforge-respec-apply\.sh'; }
+c_approve_before_apply() { grep -q 'approve.*&&.*RATIFIED.*&&.*goalforge-respec-apply\.sh' < <(sec "$1" '### Step 4' | bash_blocks | tr '\n' ' '); }
 facet "approve before respec-apply on the revision path (Step 4)" c_approve_before_apply "$SPEC" \
     sub '&& { echo "ratified_by: human' $'\n  { echo "ratified_by: human'
 
-c_stop() { S5 "$1" | flat | has 'A non-zero exit from `approve` is a refusal: report it and stop at `spec`'; }
+c_stop() { has 'A non-zero exit from `approve` is a refusal: report it and stop at `spec`' "$(S5 "$1" | flat)"; }
 facet "a non-zero approve stops at spec" c_stop "$SPEC" sub 'and stop at `spec`' 'and carry on'
 
-c_heredoc() { { sec "$1" '### Step 4'; S5 "$1"; } | bash_blocks | grep -qE "<<'[A-Z_]+'"; }
+c_heredoc() { grep -qE "<<'[A-Z_]+'" < <({ sec "$1" '### Step 4'; S5 "$1"; } | bash_blocks); }
 facet "the reply is read through a single-quoted heredoc" c_heredoc "$SPEC" sub "<<'REPLY_EOF'" "<<REPLY_EOF"
 
 c_reply_self_contained() {
@@ -200,8 +200,8 @@ m_remove_first_reply_def() {
 facet "every bash block with \$REPLY also has REPLY_EOF" c_reply_self_contained "$SPEC" m_remove_first_reply_def
 
 c_var_twice() { local b; b="$(S5 "$1" | bash_blocks)"
-    printf '%s\n' "$b" | has 'approve <PLANS_ROOT>/<feature> --reply "$REPLY"' \
-    && printf '%s\n' "$b" | has 'spec ratified: $REPLY'; }
+    has 'approve <PLANS_ROOT>/<feature> --reply "$REPLY"' "$b" \
+    && has 'spec ratified: $REPLY' "$b"; }
 facet "the same variable goes to approve --reply" c_var_twice "$SPEC" sub '--reply "$REPLY"' '--reply "typed again"'
 facet "the same variable goes to the transition --reason" c_var_twice "$SPEC" sub 'spec ratified: $REPLY' 'spec ratified: typed again'
 
@@ -233,9 +233,9 @@ facet "preset order: alignment before spec-grill" c_preset_order "$SPEC" sub 'pr
 echo
 echo "spec/SKILL.md ## Unattended mode (b3)"
 c_unatt() { local t; t="$(UNATT "$1")"
-    printf '%s\n' "$t" | flat | has 'it never runs `goalforge-alignment.sh approve`' \
-    && printf '%s\n' "$t" | flat | has 'the alignment-session step asks nothing: no interview, no AskUserQuestion' \
-    && ! { printf '%s\n' "$t" | bash_blocks | has 'goalforge-alignment.sh'; }; }
+    has 'it never runs `goalforge-alignment.sh approve`' "$(flat <<<"$t")" \
+    && has 'the alignment-session step asks nothing: no interview, no AskUserQuestion' "$(flat <<<"$t")" \
+    && ! has 'goalforge-alignment.sh' "$(bash_blocks <<<"$t")"; }
 facet "unattended: it never runs approve" c_unatt "$SPEC" sub 'it never runs' 'it sometimes runs'
 facet "unattended: the step asks nothing" c_unatt "$SPEC" sub 'step asks nothing: no interview' 'step asks questions: an interview'
 facet "unattended: no bash block runs approve" c_unatt "$SPEC" m_inject_unattended

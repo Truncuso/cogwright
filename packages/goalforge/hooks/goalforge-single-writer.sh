@@ -162,7 +162,7 @@ extract_frontmatter() {
 # extract_frontmatter so a body line is never in scope), or empty if absent.
 extract_value() {
     local text="$1" field="$2" line val
-    line="$(printf '%s\n' "$text" | grep -m1 -E "^[[:space:]]*${field}:" 2>/dev/null)" || return 0
+    line="$(grep -m1 -E "^[[:space:]]*${field}:" <<<"$text" 2>/dev/null)" || return 0
     [ -z "$line" ] && return 0
     val="$(printf '%s' "$line" | sed -E "s/^[[:space:]]*${field}:[[:space:]]*//")"
     val="$(printf '%s' "$val" | sed -E 's/^["'"'"']//; s/["'"'"']$//; s/[[:space:]]+$//')"
@@ -258,7 +258,7 @@ new_text_has_field() {
     local text="$1" f
     [ -n "$text" ] || return 1
     for f in $FIELDS; do
-        if printf '%s\n' "$text" | grep -qE "^[[:space:]]*${f}:" 2>/dev/null; then
+        if grep -qE "^[[:space:]]*${f}:" <<<"$text" 2>/dev/null; then
             printf '%s' "$f"
             return 0
         fi
@@ -650,6 +650,50 @@ self_test() {
     out="$(printf '%s' "$payload" | decide)"
     [ -n "$out" ] && [[ "$out" == human_required\|* ]] && ok "human_required field removed -> blocked" \
         || no "human_required field removal should block, got '$out'"
+
+    # 13) A frontmatter and a patch text of 1 MB, status in the first line: far
+    #     more than a pipe holds, so a reader that stops at the first match
+    #     leaves its writer with SIGPIPE and the field looks absent. Run as a
+    #     process: the claim is the exit code. The texts go through files,
+    #     because one argument holds 128 KB at most.
+    local big_file="$d/sdd/plans/big/wp-01/overview.md" big_new="$d/big-new.txt"
+    local big_payload="$d/big-payload.json" big_fill
+    mkdir -p "$d/sdd/plans/big/wp-01"
+    big_fill="$(printf '%*s' 262144 '' | tr ' ' x)"
+    big_text() { # <status> — few long lines, because the hook appends line by line
+        printf 'status: %s\n' "$1"
+        printf 'note_%s: '"$big_fill"'\n' 1 2 3 4
+    }
+    { echo '---'; big_text hardened; printf -- '---\nbody\n'; } > "$big_file"
+    big_text ready > "$big_new"
+    big_case() { # <label> <text the payload must hold> <smallest payload, bytes> <block|silent>
+        local out rc
+        if [ "$(wc -c < "$big_file")" -lt 1048576 ] || [ "$(wc -c < "$big_payload")" -lt "$3" ] \
+            || ! command jq -e --arg held "$2" 'any(.tool_input | .. | strings; startswith($held))' \
+                "$big_payload" >/dev/null 2>&1; then
+            no "$1 (the case itself is broken: file or payload is not what it should be)"
+            return
+        fi
+        out="$(SDD_PLANS_DIR="$d/sdd/plans" bash "$SELF" < "$big_payload" 2>&1)"; rc=$?
+        if [ "$4" = block ]; then
+            { [ "$rc" = 2 ] && [[ "$out" == *"'status:'"* ]]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        else
+            { [ "$rc" = 0 ] && [ -z "$out" ]; } && ok "$1" || no "$1 (rc=$rc, out='$out')"
+        fi
+    }
+
+    command jq -n --arg fp "$big_file" \
+        '{tool_name:"Edit", tool_input:{file_path:$fp, old_string:"status: hardened\n", new_string:"status: ready\n"}}' > "$big_payload"
+    big_case "1 MB frontmatter: Edit of the status -> exit 2, names status" $'status: hardened\n' 1 block
+
+    command jq -n --arg fp "$big_file" --rawfile new "$big_new" \
+        '{tool_name:"mcp__lean-ctx__ctx_patch", tool_input:{path:$fp, op:"replace_lines", new_text:$new}}' > "$big_payload"
+    big_case "1 MB ctx_patch text that sets the status -> exit 2, names status" $'status: ready\n' 1048576 block
+
+    # The status line is in both snippets as context and stays as it is.
+    command jq -n --arg fp "$big_file" \
+        '{tool_name:"Edit", tool_input:{file_path:$fp, old_string:"status: hardened\nnote_1: x", new_string:"status: hardened\nnote_1: y"}}' > "$big_payload"
+    big_case "1 MB frontmatter: Edit of another line -> exit 0" $'status: hardened\n' 1 silent
 
     echo ""
     echo "Results: $p passed, $f failed"

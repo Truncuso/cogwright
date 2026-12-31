@@ -227,7 +227,7 @@ PARKED_BEFORE_R3C2="$(parked_count "$TRACER3C2")"
 OUTR3C2="$(bash "$STOP" "$WPR3C2" 2>&1)"; rcr3c2=$?
 PARKED_AFTER_R3C2="$(parked_count "$TRACER3C2")"
 if [ "$rcr3c2" -eq 3 ] && [ "$PARKED_AFTER_R3C2" = "$PARKED_BEFORE_R3C2" ] \
-   && printf '%s' "$OUTR3C2" | grep -q 'already parked (park-seq=3)'; then
+   && grep -q 'already parked (park-seq=3)' <<<"$OUTR3C2"; then
     ok "b3(2): a sibling's later reset never un-sticks wp-A's own park -> already parked (park-seq=3)"
 else
     bad "b3(2): a sibling's later reset never un-sticks wp-A's own park (rc=$rcr3c2)"
@@ -363,7 +363,7 @@ else
     bad "b6: fresh decision-ref -> exit 0, exactly one new harden.reset row (rc=$rc_b6_fresh)"
     sed 's/^/        /' "$WORK/b6-fresh.out"
 fi
-if grep '"type":"harden.reset"' "$TRACER6" | grep -q "\"decision_ref\":\"$DR6_FRESH\""; then
+if grep -q "\"decision_ref\":\"$DR6_FRESH\"" < <(grep '"type":"harden.reset"' "$TRACER6"); then
     ok "b6: the emitted harden.reset row carries decision_ref (the path as given)"
 else
     bad "b6: the emitted harden.reset row carries decision_ref (the path as given)"
@@ -508,7 +508,7 @@ PRE72="$(parked_count "$TRACE72")"
 OUT72="$(bash "$STOP" "$WP72" 2>&1)"; rc72=$?
 POST72="$(parked_count "$TRACE72")"
 if [ "$rc72" -eq 3 ] && [ "$POST72" = "$((PRE72 + 1))" ] \
-   && printf '%s' "$OUT72" | grep -q 'PARK — ' && ! printf '%s' "$OUT72" | grep -q 'already parked'; then
+   && grep -q 'PARK — ' <<<"$OUT72" && ! grep -q 'already parked' <<<"$OUT72"; then
     ok "b7(2): reset citing the WRONG park-seq is unhonoured -> exit 3, one new park, PARK stderr (not already-parked)"
 else
     bad "b7(2): reset citing the WRONG park-seq is unhonoured (rc=$rc72)"
@@ -536,7 +536,7 @@ PRE74="$(parked_count "$TRACE74")"
 OUT74="$(bash "$STOP" "$WP74" 2>&1)"; rc74=$?
 POST74="$(parked_count "$TRACE74")"
 if [ "$rc74" -eq 3 ] && [ "$POST74" = "$((PRE74 + 1))" ] \
-   && printf '%s' "$OUT74" | grep -q 'PARK — ' && ! printf '%s' "$OUT74" | grep -q 'already parked'; then
+   && grep -q 'PARK — ' <<<"$OUT74" && ! grep -q 'already parked' <<<"$OUT74"; then
     ok "b7(4)/atk4: a directly-emitted reset with no park-seq is unhonoured -> exit 3, one new park"
 else
     bad "b7(4)/atk4: a directly-emitted reset is unhonoured (rc=$rc74)"
@@ -558,7 +558,7 @@ PRE75="$(parked_count "$TRACE75")"
 OUT75="$(bash "$STOP" "$WP75" 2>&1)"; rc75=$?
 POST75="$(parked_count "$TRACE75")"
 if [ "$rc75" -eq 3 ] && [ "$POST75" = "$((PRE75 + 1))" ] \
-   && printf '%s' "$OUT75" | grep -q 'PARK — ' && ! printf '%s' "$OUT75" | grep -q 'already parked'; then
+   && grep -q 'PARK — ' <<<"$OUT75" && ! grep -q 'already parked' <<<"$OUT75"; then
     ok "b7(5): a second reset not preceded by a new park is unhonoured -> exit 3, one new park"
 else
     bad "b7(5): a second reset not preceded by a new park is unhonoured (rc=$rc75)"
@@ -607,7 +607,7 @@ PRE78="$(parked_count "$TRACE78")"
 OUT78="$(bash "$STOP" "$WP78" 2>&1)"; rc78=$?
 POST78="$(parked_count "$TRACE78")"
 if [ "$rc78" -eq 3 ] && [ "$POST78" = "$((PRE78 + 1))" ] \
-   && printf '%s' "$OUT78" | grep -q 'PARK — ' && ! printf '%s' "$OUT78" | grep -q 'already parked'; then
+   && grep -q 'PARK — ' <<<"$OUT78" && ! grep -q 'already parked' <<<"$OUT78"; then
     ok "b7(8): a directly-emitted reset citing park-seq=<P.seq><digit> (park-seq=20 for park 2) is unhonoured -> exit 3, one new park"
 else
     bad "b7(8): a directly-emitted reset citing park-seq=<P.seq><digit> is unhonoured -> exit 3 (rc=$rc78)"
@@ -638,7 +638,7 @@ if [ "$rcs" = "0 2 2 2 " ] && [ "$(reset_count "$TRACE81")" = "1" ]; then
 else
     bad "b8(1): four concurrent --reset calls -> exactly one exit 0, three exit 2, one new row (rcs=$rcs, rows=$(reset_count "$TRACE81"))"
 fi
-if grep -l 'not currently parked' "$WORK"/b8-c*.out | wc -l | grep -q '^3$'; then
+if grep -q '^3$' < <(grep -l 'not currently parked' "$WORK"/b8-c*.out | wc -l); then
     ok "b8(1): the three losers are refused under the currently-parked gate by name"
 else bad "b8(1): the three losers are refused under the currently-parked gate by name"; fi
 
@@ -991,7 +991,7 @@ TRACE13A_SUM1="$(md5sum "$TRACE13A" | awk '{print $1}')"
 LINES13A1="$(ceiling_lines "$WP13A")"
 NEWSEQ13A="$(last_park_seq_of "$TRACE13A")"
 if [ "$rc13a1" -eq 3 ] && [ "$LINES13A1" = "1" ] \
-   && printf '%s' "$OUT13A1" | grep -q "PARK — .*park-seq=$NEWSEQ13A\$"; then
+   && grep -q "PARK — .*park-seq=$NEWSEQ13A\$" <<<"$OUT13A1"; then
     ok "b13(1) run1: fresh park -> exit 3, one findings.md line, PARK stderr names the written row's seq"
 else
     bad "b13(1) run1: fresh park (rc=$rc13a1)"
@@ -1001,8 +1001,8 @@ OUT13A2="$(bash "$STOP" "$WP13A" 2>&1)"; rc13a2=$?
 TRACE13A_SUM2="$(md5sum "$TRACE13A" | awk '{print $1}')"
 LINES13A2="$(ceiling_lines "$WP13A")"
 if [ "$rc13a2" -eq 3 ] && [ "$TRACE13A_SUM1" = "$TRACE13A_SUM2" ] && [ "$LINES13A1" = "$LINES13A2" ] \
-   && printf '%s' "$OUT13A2" | grep -q "already parked (park-seq=$NEWSEQ13A)" \
-   && ! printf '%s' "$OUT13A2" | grep -q 'PARK — '; then
+   && grep -q "already parked (park-seq=$NEWSEQ13A)" <<<"$OUT13A2" \
+   && ! grep -q 'PARK — ' <<<"$OUT13A2"; then
     ok "b13(1) run2 (already parked): exit 3, trace and findings.md byte-identical, distinct already-parked stderr"
 else
     bad "b13(1) run2 (already parked)"
@@ -1020,7 +1020,7 @@ OUT13B="$(bash "$STOP" "$WP13B" 2>&1)"; rc13b=$?
 SUM13B_AFTER="$(md5sum "$TRACE13B" | awk '{print $1}')"
 LINES13B_AFTER="$(ceiling_lines "$WP13B")"
 if [ "$rc13b" -eq 3 ] && [ "$SUM13B_BEFORE" = "$SUM13B_AFTER" ] && [ "$LINES13B_BEFORE" = "$LINES13B_AFTER" ] \
-   && printf '%s' "$OUT13B" | grep -q 'already parked (park-seq=2)'; then
+   && grep -q 'already parked (park-seq=2)' <<<"$OUT13B"; then
     ok "b13(2): a WP already parked with no reset following -> exit 3, byte-identical, already-parked stderr"
 else
     bad "b13(2): a WP already parked with no reset following (rc=$rc13b)"

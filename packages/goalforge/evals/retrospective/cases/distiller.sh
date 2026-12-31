@@ -124,7 +124,7 @@ for s in "total is wrong for an empty list" "export drops the last row"; do
   chk "Issues Chased lists the escaped defect: $s" "grep -qE '^\| [0-9]+ \| escaped-defect \| wp-01 \| $s \|' '$TMP/chased.md'"
 done
 # routed <report> <kind> <target>: the kind's row under Routed Proposals names the target
-routed() { sed -n '/^## Routed Proposals/,$p' "$1" | grep -F "| $2 | " | grep -qF -- "$3"; }
+routed() { grep -qF -- "$3" < <(sed -n '/^## Routed Proposals/,$p' "$1" | grep -F "| $2 | "); }
 chk "escaped-defect routes to the test guidance" "routed '$FD5/$REPORT' escaped-defect references/test-design.md"
 chk "spec-gap keeps its target" "routed '$FD5/$REPORT' spec-gap 'durable fact → \`.memory/\` or a rule'"
 # known-bad: without its routing row the kind falls back to the general rule

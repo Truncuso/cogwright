@@ -37,7 +37,7 @@ fi
 
 # ── known-bad: schema-6, prose verification.command -> exit 2 ───────────────
 OUT="$(bash "$LINT" "$FIX/bad-command-wp" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -qi 'V5'; then
+if [ "$rc" -eq 2 ] && grep -qi 'V5' <<<"$OUT"; then
     ok "bad-command-wp (prose command) -> exit 2, V5 finding"
 else
     bad "bad-command-wp -> exit 2, V5 finding (rc=$rc)"
@@ -68,7 +68,7 @@ fi
 # and names no shipped fixture root.
 OUT="$(bash "$LINT" "$FIX/v6-live-root-wp" 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] \
-   && printf '%s' "$OUT" | grep -q 'WARN \[V6\] v6-live-root-wp: b2: oracle resolves against a live corpus root with no shipped fixture root'; then
+   && grep -q 'WARN \[V6\] v6-live-root-wp: b2: oracle resolves against a live corpus root with no shipped fixture root' <<<"$OUT"; then
     ok "v6-live-root-wp -> WARN V6 (heuristic, never ERROR)"
 else
     bad "v6-live-root-wp -> WARN V6 (rc=$rc)"
@@ -79,7 +79,7 @@ fi
 # Exercises the exemption conjunct: deleting `&& ! grep fixture-tokens` from the
 # lint must turn this case red.
 OUT="$(bash "$LINT" "$FIX/v6-live-root-exempt-wp" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && ! printf '%s' "$OUT" | grep -q '\[V6\]'; then
+if [ "$rc" -eq 0 ] && ! grep -q '\[V6\]' <<<"$OUT"; then
     ok "v6-live-root-exempt-wp -> no V6 line (fixture-root exemption applies)"
 else
     bad "v6-live-root-exempt-wp -> no V6 line (rc=$rc)"
@@ -88,7 +88,7 @@ fi
 
 # ── good-wp emits no V6 line (behaviors[] empty -> skipped silently) ───────
 OUT="$(bash "$LINT" "$FIX/good-wp" 2>&1)"
-if ! printf '%s' "$OUT" | grep -q '\[V6\]'; then
+if ! grep -q '\[V6\]' <<<"$OUT"; then
     ok "good-wp emits no V6 line"
 else
     bad "good-wp emits no V6 line"
@@ -107,7 +107,7 @@ v9() {  # $1 wp, $2 want rc, $3... = strings the one V9 line must hold (none = n
     fi
     [ "$(printf '%s\n' "$line" | grep -c "^WARN \[V9\] $wp: ")" -eq 1 ] || { bad "$wp -> one WARN V9: $out"; return; }
     for s in "$@"; do
-        printf '%s' "$line" | grep -qw -- "$s" || { bad "$wp -> WARN V9 names $s: $line"; return; }
+        grep -qw -- "$s" <<<"$line" || { bad "$wp -> WARN V9 names $s: $line"; return; }
     done
     ok "$wp -> exit $want, WARN V9 names $*"
 }
@@ -125,7 +125,7 @@ v9 v9-empty-list 1 behaviors
 v9 v9-judge 0
 v9 v9-schema5 0
 v9 v9-spike 0
-grep -q '^#   V9 ' "$LINT" && sed -n '/^# Exit:/,/^# Offline/p' "$LINT" | grep -q 'V9' \
+grep -q '^#   V9 ' "$LINT" && grep -q 'V9' < <(sed -n '/^# Exit:/,/^# Offline/p' "$LINT") \
     && ok "script header names V9 in its check list and its exit text" \
     || bad "script header names V9 in its check list and its exit text"
 
@@ -229,10 +229,10 @@ v78() {  # $1 lint, $2 wp, $3 want rc, $4 want check id ('' = no finding), $5 wa
     out="$(bash "$1" "$W/$2" 2>&1)"; rc=$?
     [ "$rc" -eq "$3" ] || { echo "rc=$rc want $3: $out"; return 1; }
     if [ -n "$4" ]; then
-        printf '%s' "$out" | grep -q "ERROR \[$4\] $2" || { echo "no [$4] line: $out"; return 1; }
-        [ -z "${5:-}" ] || printf '%s' "$out" | grep -qF -- "$5" || { echo "why string '$5' missing: $out"; return 1; }
+        grep -q "ERROR \[$4\] $2" <<<"$out" || { echo "no [$4] line: $out"; return 1; }
+        [ -z "${5:-}" ] || grep -qF -- "$5" <<<"$out" || { echo "why string '$5' missing: $out"; return 1; }
     else
-        ! printf '%s' "$out" | grep -qE '^(WARN|ERROR) ' || { echo "unexpected finding: $out"; return 1; }
+        ! grep -qE '^(WARN|ERROR) ' <<<"$out" || { echo "unexpected finding: $out"; return 1; }
     fi
 }
 # "id rc check why" — the why string proves each known-bad fails for its intended reason.
@@ -276,7 +276,7 @@ CASES
 while IFS='|' read -r id why; do
     OUT="$(bash "$LINT" "$W/$id" 2>&1)"
     n="$(printf '%s\n' "$OUT" | grep -c "^INFO \[V7\] $id: task-01-a.md: SKIP not statically checked: ")"
-    [ "$n" -eq 1 ] && printf '%s' "$OUT" | grep -qF -- "$why" \
+    [ "$n" -eq 1 ] && grep -qF -- "$why" <<<"$OUT" \
         && ok "$id: one INFO SKIP line naming '$why'" || bad "$id: one INFO SKIP naming '$why' (got $n): $OUT"
 done <<'SKIPS'
 v7-skip-not-first|1x first word is not git
@@ -294,7 +294,7 @@ v7-skip-unchecked-range|1x revision word not statically checkable
 v7-skip-plain-operand|1x revision word not statically checkable
 SKIPS
 OUT="$(bash "$LINT" "$W/v7-good-revision" 2>&1)"
-printf '%s' "$OUT" | grep -qF 'SKIP not statically checked' \
+grep -qF 'SKIP not statically checked' <<<"$OUT" \
     && bad "v7-good-revision: fully checked block prints a SKIP line: $OUT" \
     || ok "v7-good-revision: fully checked block prints no SKIP line"
 # WP-repo binding: a tag only the WP's repo has resolves with cwd in another repo.
@@ -305,7 +305,7 @@ OUT="$(cd "$V" && bash "$LINT" "$W/v7-wp-repo-tag" 2>&1)"; rc=$?
 # that exists only in that other repo resolve.
 for ev in GIT_DIR GIT_COMMON_DIR; do
     OUT="$(env "$ev=$V/.git" bash "$LINT" "$W/v7-env-leak" 2>&1)"; rc=$?
-    [ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -qF 'unresolvable revision `victim-only-tag`' \
+    [ "$rc" -eq 2 ] && grep -qF 'unresolvable revision `victim-only-tag`' <<<"$OUT" \
         && ok "v7-env-leak: $ev leak cleared -> exit 2 naming victim-only-tag" \
         || { bad "v7-env-leak under $ev (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; }
 done
@@ -318,19 +318,19 @@ done
 VSHA="$(git -C "$V" rev-parse HEAD)"
 mkwp v7-env-leak-sha '' "git rev-parse --verify $VSHA"
 OUT="$(env "GIT_COMMON_DIR=$V/.git" bash "$LINT" "$W/v7-env-leak-sha" 2>&1)"; rc=$?
-[ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -qF "unresolvable revision \`$VSHA\`" \
+[ "$rc" -eq 2 ] && grep -qF "unresolvable revision \`$VSHA\`" <<<"$OUT" \
     && ok "v7-env-leak-sha: GIT_COMMON_DIR leak cleared -> exit 2 naming the victim sha" \
     || { bad "v7-env-leak-sha under GIT_COMMON_DIR (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; }
 # The range fixture's resolvable side (HEAD) must not be blamed.
 OUT="$(bash "$LINT" "$W/v7-bad-range" 2>&1)"
-printf '%s' "$OUT" | grep -q 'unresolvable revision `HEAD`' \
+grep -q 'unresolvable revision `HEAD`' <<<"$OUT" \
     && bad "v7-bad-range blames the resolvable side HEAD" || ok "v7-bad-range blames only the unresolvable side"
 
 # ── V7 never executes a verify block ────────────────────────────────────────
 HEAD_BEFORE="$(git -C "$W" rev-parse HEAD)"; COUNT_BEFORE="$(git -C "$W" rev-list --count HEAD)"
 OUT="$(bash "$LINT" "$W/v7-side-effect-touch" 2>&1)"; rc=$?
 if [ "$rc" -ne 2 ] && [ ! -e "$MARK_TOUCH" ] && [ ! -e "$MARK_CHAIN" ] \
-   && printf '%s' "$OUT" | grep -q 'INFO \[V7\] v7-side-effect-touch: task-01-a.md: 0 revision token(s) statically checked; gate not run'; then
+   && grep -q 'INFO \[V7\] v7-side-effect-touch: task-01-a.md: 0 revision token(s) statically checked; gate not run' <<<"$OUT"; then
     ok "v7-side-effect-touch: no marker written (gate not run), INFO names it"
 else bad "v7-side-effect-touch: marker written or wrong output (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; fi
 OUT="$(bash "$LINT" "$W/v7-side-effect-commit" 2>&1)"; rc=$?
@@ -341,30 +341,30 @@ else bad "v7-side-effect-commit: a commit landed or lint failed (rc=$rc)"; print
 
 # ── B: passed and never-ran read differently ────────────────────────────────
 OUT="$(bash "$LINT" "$W/v7-good-revision" 2>&1)"
-printf '%s' "$OUT" | grep -q 'INFO \[V7\] v7-good-revision: task-01-a.md: 1 revision token(s) statically checked; gate not run' \
+grep -q 'INFO \[V7\] v7-good-revision: task-01-a.md: 1 revision token(s) statically checked; gate not run' <<<"$OUT" \
     && ok "v7-good-revision: INFO says 1 token checked, gate not run" || bad "v7-good-revision INFO line: $OUT"
 OUT="$(bash "$LINT" "$FIX/good-wp" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s' "$OUT" | grep -q 'INFO \[V7\] good-wp: no task verify: blocks to check; V7 ran no gate'; then
+if [ "$rc" -eq 0 ] && grep -q 'INFO \[V7\] good-wp: no task verify: blocks to check; V7 ran no gate' <<<"$OUT"; then
     ok "good-wp (schema-6, no task files) -> exit 0 with the V7 nothing-to-check INFO"
 else bad "good-wp V7 nothing-to-check INFO (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; fi
 
 # ── C: path-idiom lint is wired into the preharden lint ─────────────────────
 OUT="$(bash "$LINT" "$W/pi-literal" 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && printf '%s' "$OUT" | grep -qE "^WARN \[PI1\] $W/pi-literal/overview\.md:[0-9]+: literal author install path"; then
+if [ "$rc" -eq 1 ] && grep -qE "^WARN \[PI1\] $W/pi-literal/overview\.md:[0-9]+: literal author install path" <<<"$OUT"; then
     ok "pi-literal: path-idiom finding reaches the preharden output (WARN [PI1], exit 1)"
 else bad "pi-literal: PI1 not surfaced (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; fi
 OUT="$(bash "$LINT" "$W/v7-good-revision" 2>&1)"
-printf '%s' "$OUT" | grep -q '\[PI' && bad "clean WP shows a PI finding: $OUT" || ok "clean WP shows no PI finding"
+grep -q '\[PI' <<<"$OUT" && bad "clean WP shows a PI finding: $OUT" || ok "clean WP shows no PI finding"
 # D2: P1 owns $CLAUDE_PLUGIN_ROOT in WP docs; PI2 never reports the same token.
 OUT="$(bash "$LINT" "$W/pi-p1-owns" 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && printf '%s' "$OUT" | grep -q '^WARN \[P1\] overview.md' && ! printf '%s' "$OUT" | grep -q '\[PI2\]'; then
+if [ "$rc" -eq 1 ] && grep -q '^WARN \[P1\] overview.md' <<<"$OUT" && ! grep -q '\[PI2\]' <<<"$OUT"; then
     ok "pi-p1-owns: one P1 finding, no PI2 on the same token"
 else bad "pi-p1-owns: P1 only (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; fi
 # D via the wiring: an unreadable task doc is an ERROR (exit 2), not a silent pass.
 if [ -r "$W" ] && mkdir -p "$W/pi-unreadable" && cp "$W/v7-good-revision/overview.md" "$W/pi-unreadable/overview.md" \
    && printf 'x\n' >"$W/pi-unreadable/task-02-b.md" && chmod 000 "$W/pi-unreadable/task-02-b.md" && [ ! -r "$W/pi-unreadable/task-02-b.md" ]; then
     OUT="$(bash "$LINT" "$W/pi-unreadable" 2>&1)"; rc=$?
-    if [ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -q 'ERROR \[PI\] pi-unreadable: path-idiom lint could not scan (exit 2): not a readable file'; then
+    if [ "$rc" -eq 2 ] && grep -q 'ERROR \[PI\] pi-unreadable: path-idiom lint could not scan (exit 2): not a readable file' <<<"$OUT"; then
         ok "pi-unreadable: unreadable task doc -> ERROR [PI], exit 2"
     else bad "pi-unreadable: exit 2 with ERROR [PI] (rc=$rc)"; printf '%s\n' "$OUT" | sed 's/^/        /'; fi
     chmod 644 "$W/pi-unreadable/task-02-b.md"
@@ -373,9 +373,9 @@ else echo "  SKIP: pi-unreadable (cannot make a file unreadable, e.g. running as
 for c in V7 V8 PI; do
     grep -q "^#   $c " "$LINT" && ok "script header names $c in its check list" || bad "script header names $c"
 done
-sed -n '/^# Exit:/,/^# Offline/p' "$LINT" | grep -q 'V7' \
-    && sed -n '/^# Exit:/,/^# Offline/p' "$LINT" | grep -q 'V8' \
-    && sed -n '/^# Exit:/,/^# Offline/p' "$LINT" | grep -q 'PI' \
+grep -q 'V7' < <(sed -n '/^# Exit:/,/^# Offline/p' "$LINT") \
+    && grep -q 'V8' < <(sed -n '/^# Exit:/,/^# Offline/p' "$LINT") \
+    && grep -q 'PI' < <(sed -n '/^# Exit:/,/^# Offline/p' "$LINT") \
     && ok "exit-code contract names V7, V8 and PI" || bad "exit-code contract names V7, V8 and PI"
 # The header's read-only claim is only true while no verify text is executed.
 grep -qE 'bash -c|timeout [0-9]+|GIT_DIR=|export GIT_DIR' "$LINT" \

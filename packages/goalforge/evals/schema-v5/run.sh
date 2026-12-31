@@ -47,7 +47,7 @@ echo ""
 # ── (a) v5-marked WP missing goal: at ready → rejected ──────────────────────
 out_a="$(bash "$VALIDATE_SH" --show "$FIXTURES_DIR/a-v5-missing-goal" 2>&1)"
 rc_a=$?
-if [ "$rc_a" -ne 0 ] && echo "$out_a" | grep -q "goal:\` block is mandatory"; then
+if [ "$rc_a" -ne 0 ] && grep -q "goal:\` block is mandatory" <<<"$out_a"; then
   check "(a) v5-marked WP missing goal at ready is rejected (non-zero exit + goal-mandatory ERROR)" "pass"
 else
   check "(a) v5-marked WP missing goal at ready is rejected (non-zero exit + goal-mandatory ERROR)" "fail"
@@ -65,7 +65,7 @@ fi
 # ── (c) execution_plan: block round-trips without error ─────────────────────
 out_c="$(bash "$VALIDATE_SH" --show "$FIXTURES_DIR/c-execution-plan-roundtrip" 2>&1)"
 rc_c=$?
-if [ "$rc_c" -eq 0 ] && ! echo "$out_c" | grep -q "^ERROR"; then
+if [ "$rc_c" -eq 0 ] && ! grep -q "^ERROR" <<<"$out_c"; then
   check "(c) execution_plan: block (3-route enum + steps/dispatch/parallel/tiers) parses without error" "pass"
 else
   check "(c) execution_plan: block (3-route enum + steps/dispatch/parallel/tiers) parses without error" "fail"
@@ -74,7 +74,7 @@ fi
 # ── (d) dangling optional_depends_on target → non-fatal WARN, exit 0 ────────
 out_d="$(bash "$VALIDATE_SH" --show "$FIXTURES_DIR/d-dangling-optional-dep" 2>&1)"
 rc_d=$?
-if [ "$rc_d" -eq 0 ] && echo "$out_d" | grep -q "^WARN.*optional_depends_on: wp-99-ghost.*target not found"; then
+if [ "$rc_d" -eq 0 ] && grep -q "^WARN.*optional_depends_on: wp-99-ghost.*target not found" <<<"$out_d"; then
   check "(d) dangling optional_depends_on target → non-fatal WARN, exit 0" "pass"
 else
   check "(d) dangling optional_depends_on target → non-fatal WARN, exit 0" "fail"
@@ -83,7 +83,7 @@ fi
 # ── (e) v5 WP WITH complete goal at ready → accepted; present-target dep, no WARN ──
 out_e="$(bash "$VALIDATE_SH" --show "$FIXTURES_DIR/e-v5-complete-goal-present-dep" 2>&1)"
 rc_e=$?
-if [ "$rc_e" -eq 0 ] && ! echo "$out_e" | grep -q "optional_depends_on"; then
+if [ "$rc_e" -eq 0 ] && ! grep -q "optional_depends_on" <<<"$out_e"; then
   check "(e) v5 WP with complete goal accepted AND present-target optional_depends_on emits no WARN" "pass"
 else
   check "(e) v5 WP with complete goal accepted AND present-target optional_depends_on emits no WARN" "fail"

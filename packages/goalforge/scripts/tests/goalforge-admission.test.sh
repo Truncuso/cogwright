@@ -589,7 +589,7 @@ fi
 # ── b8: the lint lists in evals/run.sh ───────────────────────────────────
 while IFS='|' read -r marker label; do
     [[ -z "$marker" ]] && continue
-    if grep -n -- "$marker" "$RUN_SH" | grep -q 'goalforge-admission\.py'; then
+    if grep -q 'goalforge-admission\.py' < <(grep -n -- "$marker" "$RUN_SH"); then
         ok "b8 lint list: the $label invocation names goalforge-admission.py"
     else
         bad "b8 lint list: the $label invocation does NOT name goalforge-admission.py"
@@ -607,7 +607,7 @@ for pair in 'run-sh-drop-ruff|ruff check --select F,E9,B "$SKILL_DIR|ruff' \
     LABEL="$(cut -d'|' -f3 <<<"$pair")"
     COPY="$T/run-$LABEL.sh"
     if python3 "$MUTATE" "$MUT_NAME" "$RUN_SH" "$COPY" 2>"$T/mut.err"; then
-        if grep -n -- "$MARKER" "$COPY" | grep -q 'goalforge-admission\.py'; then
+        if grep -q 'goalforge-admission\.py' < <(grep -n -- "$MARKER" "$COPY"); then
             bad "b8 known-bad $MUT_NAME: dropping the filename left the $LABEL grep green"
         else
             ok "b8 known-bad $MUT_NAME: dropping the filename makes the $LABEL grep red"

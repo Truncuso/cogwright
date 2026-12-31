@@ -103,7 +103,7 @@ OUT="$(run_reader "$R3" X=1 -- --profile 2>/dev/null)"
 # ── every resolved slug matches the anchored charset ────────────────────────
 ALL_OK=pass
 for s in fromenv fromyaml chris.test anonymous; do
-  printf '%s' "$s" | grep -qE "$SLUG_RE" || ALL_OK=fail
+  grep -qE "$SLUG_RE" <<<"$s" || ALL_OK=fail
 done
 chk "every resolved slug matches $SLUG_RE" "$ALL_OK"
 
@@ -148,7 +148,7 @@ RENDER="$(env -u GOALFORGE_READER HOME="$WORK/home" \
   bash "$REPORT" harden wp-07 \
     --json "$PKG/evals/fixtures/stage-report/good-harden.json" \
     --repo "$R2" --feature-dir "$FEAT" 2>/dev/null)"
-echo "$RENDER" | grep -q '@' && AT_R=fail || AT_R=pass
+grep -q '@' <<<"$RENDER" && AT_R=fail || AT_R=pass
 chk "no '@' in the rendered report" "$AT_R"
 grep -q '@' "$FEAT/trace-events.jsonl" && AT_E=fail || AT_E=pass
 chk "no '@' in the emitted stage.report row" "$AT_E"

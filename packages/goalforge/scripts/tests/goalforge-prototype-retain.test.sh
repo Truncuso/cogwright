@@ -42,32 +42,35 @@ mkrepo() { # $1=name -> prints repo path
 # ── Case: discard ────────────────────────────────────────────────────────────
 D="$(mkrepo discard)"; cd "$D"
 OUT="$("$RETAIN" "$FEATURE" "$SLUG" discard)"
-echo "$OUT" | grep -q '"tier":"discard"'; assert "discard: JSON tier=discard" $?
+grep -q '"tier":"discard"' <<<"$OUT"; assert "discard: JSON tier=discard" $?
 [[ -d "$REL" ]]; assert "discard: folder created" $?
 touch "$REL/probe.txt"
 git check-ignore -q "$REL/probe.txt"; assert "discard: probe ignored (check-ignore rc 0)" $?
-if git status --porcelain | grep -q "$REL"; then bad "discard: path absent from git status"; else ok "discard: path absent from git status"; fi
+ST="$(git status --porcelain)"; ST_RC=$?
+if [[ "$ST_RC" -eq 0 ]] && grep -q "$REL" <<<"$ST"; then bad "discard: path absent from git status"; else ok "discard: path absent from git status"; fi
 grep -qxF '*' prototype/.gitignore; assert "discard: default '*' present (secondary)" $?
 if grep -qF "!$FEATURE/" prototype/.gitignore; then bad "discard: no un-ignore lines (secondary)"; else ok "discard: no un-ignore lines (secondary)"; fi
 
 # ── Case: keep (git-identical to discard) ────────────────────────────────────
 K="$(mkrepo keep)"; cd "$K"
 OUT="$("$RETAIN" "$FEATURE" "$SLUG" keep)"
-echo "$OUT" | grep -q '"tier":"keep"'; assert "keep: JSON tier=keep" $?
+grep -q '"tier":"keep"' <<<"$OUT"; assert "keep: JSON tier=keep" $?
 [[ -d "$REL" ]]; assert "keep: folder created" $?
 touch "$REL/probe.txt"
 git check-ignore -q "$REL/probe.txt"; assert "keep: probe ignored (check-ignore rc 0)" $?
-if git status --porcelain | grep -q "$REL"; then bad "keep: path absent from git status"; else ok "keep: path absent from git status"; fi
+ST="$(git status --porcelain)"; ST_RC=$?
+if [[ "$ST_RC" -eq 0 ]] && grep -q "$REL" <<<"$ST"; then bad "keep: path absent from git status"; else ok "keep: path absent from git status"; fi
 
 # ── Case: share ──────────────────────────────────────────────────────────────
 S="$(mkrepo share)"; cd "$S"
 OUT="$("$RETAIN" "$FEATURE" "$SLUG" share)"
-echo "$OUT" | grep -q '"tier":"share"'; assert "share: JSON tier=share" $?
-echo "$OUT" | grep -q '"gitignore_updated":true'; assert "share: gitignore_updated=true" $?
+grep -q '"tier":"share"' <<<"$OUT"; assert "share: JSON tier=share" $?
+grep -q '"gitignore_updated":true' <<<"$OUT"; assert "share: gitignore_updated=true" $?
 touch "$REL/probe.txt"
 if git check-ignore -q "$REL/probe.txt"; then bad "share: probe NOT ignored (check-ignore rc 1)"; else ok "share: probe NOT ignored (check-ignore rc 1)"; fi
-git status --porcelain -uall | grep -q "$REL/probe.txt"; assert "share: path visible to git status" $?
-git add "$REL/probe.txt" 2>/dev/null; git diff --cached --name-only | grep -q "$FEATURE"; assert "share: path is addable (staged)" $?
+ST="$(git status --porcelain -uall)"; ST_RC=$?
+[[ "$ST_RC" -eq 0 ]] && grep -q "$REL/probe.txt" <<<"$ST"; assert "share: path visible to git status" $?
+git add "$REL/probe.txt" 2>/dev/null; grep -q "$FEATURE" < <(git diff --cached --name-only); assert "share: path is addable (staged)" $?
 grep -qxF "!$FEATURE/" prototype/.gitignore; assert "share: '!$FEATURE/' line present (secondary)" $?
 grep -qxF "!$FEATURE/$SLUG/**" prototype/.gitignore; assert "share: deep un-ignore line present (secondary)" $?
 
@@ -79,7 +82,7 @@ AFTER="$(cat prototype/.gitignore)"
 AFTER_LINES="$(wc -l < prototype/.gitignore)"
 [[ "$BEFORE" == "$AFTER" ]]; assert "share re-run: .gitignore byte-identical" $?
 [[ "$BEFORE_LINES" == "$AFTER_LINES" ]]; assert "share re-run: no duplicate lines" $?
-echo "$OUT2" | grep -q '"gitignore_updated":false'; assert "share re-run: gitignore_updated=false" $?
+grep -q '"gitignore_updated":false' <<<"$OUT2"; assert "share re-run: gitignore_updated=false" $?
 if git check-ignore -q "$REL/probe.txt"; then bad "share re-run: probe still NOT ignored"; else ok "share re-run: probe still NOT ignored"; fi
 
 # ── Error path: invalid tier (zero-breakage) ─────────────────────────────────

@@ -101,7 +101,7 @@ check_c9() { # <commands dir> <package root for the old-sentence grep>
     done
     [ "$(wc -l < "$WORK/c9.lines")" -eq 6 ] || rc=1
     [ "$(sort -u "$WORK/c9.lines" | wc -l)" -eq 1 ] || { echo "preamble lines differ"; rc=1; }
-    grep -rlF 'is the installed plugin root (`plugins/goalforge/`)' "$2" | grep -v "/$SELF_NAME\$" | grep -q . \
+    grep -q . < <(grep -rlF 'is the installed plugin root (`plugins/goalforge/`)' "$2" | grep -v "/$SELF_NAME\$") \
         && { echo "old multi-line preamble still present"; rc=1; }
     return "$rc"
 }
@@ -118,7 +118,7 @@ check_c10() { # <brief.md> <execute SKILL.md>
     grep -qF 'Return-as-DATA' "$1" || { echo "no return-as-DATA"; rc=1; }
     grep -qF 'EscalationRequired' "$1" && grep -qiF 'escalation return' "$1" || { echo "no escalation return"; rc=1; }
     grep -qiF 'fall-through' "$1" || { echo "no provider fall-through"; rc=1; }
-    grep -F 'One brief per dispatch' "$2" | grep -qF 'references/brief.md' || { echo "execute pointer missing"; rc=1; }
+    grep -qF 'references/brief.md' < <(grep -F 'One brief per dispatch' "$2") || { echo "execute pointer missing"; rc=1; }
     [ "$(wc -l < "$2")" -le 125 ] || { echo "execute SKILL.md over 125 lines"; rc=1; }
     return "$rc"
 }
@@ -148,7 +148,7 @@ pair "C11" 'check_c11 "$PKG" "$REPO/INSTALL.md"' 'check_c11 "$WORK/c11" "$REPO/I
 # token-meter: a value flag given last exits 2 with usage (never loops)
 for flag in --field --transcript; do
     out="$(timeout 5 bash "$PKG/scripts/token-meter.sh" "$flag" 2>&1)"; rc=$?
-    if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q 'usage:'; then
+    if [ "$rc" -eq 2 ] && grep -q 'usage:' <<<"$out"; then
         ok "token-meter $flag last -> exit 2 + usage (block)"
     else
         bad "token-meter $flag last -> rc=$rc out=$out"

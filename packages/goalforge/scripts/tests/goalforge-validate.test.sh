@@ -125,7 +125,7 @@ EOF
 assert_clean() { # $1=label $2=plans-root
     local out rc
     out="$(bash "$VALIDATE" --quiet "$2" 2>&1)"
-    if ! echo "$out" | grep -q 'goalforge-validate.*: 0 error(s)'; then
+    if ! grep -q 'goalforge-validate.*: 0 error(s)' <<<"$out"; then
         bad "$1"
         echo "${out:-<no output — validator did not run>}" | sed 's/^/        /'
         bash "$VALIDATE" --show "$2" 2>&1 | grep '^ERROR' | sed 's/^/        /'
@@ -174,7 +174,7 @@ S="$ROOT/spec-dep"; mkfeature "$S" feat
 mkwp "$S" feat wp-01-a spec  "[]"
 mkwp "$S" feat wp-02-b ready "[wp-01-a]"
 OUT="$(bash "$VALIDATE" --show "$S" 2>&1)"
-if echo "$OUT" | grep -q 'depends_on: wp-01-a.*is `spec`'; then
+if grep -q 'depends_on: wp-01-a.*is `spec`' <<<"$OUT"; then
     ok "ready-WP-with-spec-dep: readiness gate still fires"
 else
     bad "ready-WP-with-spec-dep: readiness gate still fires"
@@ -195,7 +195,7 @@ mkwp   "$P" feat wp-01-a executing "[]"
 mktask "$P" feat wp-01-a task-01-first  pending     "[]" "checkpoint: 2026-08-03 fixture"
 mktask "$P" feat wp-01-a task-02-second in-progress "[task-01-first]"
 OUT="$(bash "$VALIDATE" --show "$P" 2>&1)"
-if echo "$OUT" | grep -q 'depends_on: task-01-first.*`pending`'; then
+if grep -q 'depends_on: task-01-first.*`pending`' <<<"$OUT"; then
     ok "task-dep-pending-errors: TASK gate still fires"
 else
     bad "task-dep-pending-errors: TASK gate still fires"
@@ -252,7 +252,7 @@ EOF
 BAD6="$ROOT/schema6-missing-command"; mkfeature "$BAD6" feat
 mkschema6wp "$BAD6" feat wp-01-a ""
 OUT="$(bash "$VALIDATE" --strict --show "$BAD6" 2>&1)"; RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'goal.verification.command.*missing'; then
+if [ "$RC" -ne 0 ] && grep -q 'goal.verification.command.*missing' <<<"$OUT"; then
     ok "schema6-missing-command: known-bad -- ERROR + --strict exit non-zero"
 else
     bad "schema6-missing-command: known-bad -- ERROR + --strict exit non-zero (rc=$RC)"
@@ -277,7 +277,7 @@ assert_clean "schema6-command-no-check: known-good -- command without check: ali
 REG6="$ROOT/schema6-no-register"; mkfeature "$REG6" feat
 mkschema6wp "$REG6" feat wp-01-a "    command: \"true\"" "    check: \"true\"" ""
 OUT="$(bash "$VALIDATE" --strict --show "$REG6" 2>&1)"; RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF '`register:` is required at schema_version >= 6 (spike|production)'; then
+if [ "$RC" -ne 0 ] && grep -qF '`register:` is required at schema_version >= 6 (spike|production)' <<<"$OUT"; then
     ok "schema6-no-register: ERROR naming register + --strict exit non-zero"
 else
     bad "schema6-no-register: ERROR naming register + --strict exit non-zero (rc=$RC)"
@@ -294,7 +294,7 @@ for SVBAD in 5.9 true v6 "[6]"; do
     RB="$ROOT/schemabad-no-register-$(echo "$SVBAD" | tr -c 'a-z0-9' '_')"; mkfeature "$RB" feat
     mkschema6wp "$RB" feat wp-01-a "    command: \"true\"" "    check: \"true\"" "" "$SVBAD"
     OUT="$(bash "$VALIDATE" --strict --show "$RB" 2>&1)"; RC=$?
-    if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF '`register:` is required at schema_version >= 6 (spike|production)'; then
+    if [ "$RC" -ne 0 ] && grep -qF '`register:` is required at schema_version >= 6 (spike|production)' <<<"$OUT"; then
         ok "schema_version ${SVBAD} (not a clean integer), no register: register ERROR + --strict exit non-zero"
     else
         bad "schema_version ${SVBAD} (not a clean integer), no register: register ERROR + --strict exit non-zero (rc=$RC)"
@@ -320,7 +320,7 @@ assert_clean "schema6-judge-command-and-check: validates clean" "$J1"
 J2="$ROOT/schema6-judge-command-only"; mkfeature "$J2" feat
 mkschema6wp "$J2" feat wp-01-a "    command: \"bash evals/judge.sh\"" "" "register: production" 6 judge
 OUT="$(bash "$VALIDATE" --strict --show "$J2" 2>&1)"; RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF '`judge` goal `check` must be a mapping'; then
+if [ "$RC" -ne 0 ] && grep -qF '`judge` goal `check` must be a mapping' <<<"$OUT"; then
     ok "schema6-judge-command-only: ERROR naming the judge check mapping + --strict exit non-zero"
 else
     bad "schema6-judge-command-only: ERROR naming the judge check mapping + --strict exit non-zero (rc=$RC)"
@@ -337,7 +337,7 @@ judge_bad() { # $1=label $2=check-lines $3=expected error literal
     mkschema6wp "$d" feat wp-01-a "    command: \"bash evals/judge.sh\"" "$2" "register: production" 6 judge
     local out rc
     out="$(bash "$VALIDATE" --strict --show "$d" 2>&1)"; rc=$?
-    if [ "$rc" -ne 0 ] && echo "$out" | grep -qF -- "$3"; then
+    if [ "$rc" -ne 0 ] && grep -qF -- "$3" <<<"$out"; then
         ok "schema6-judge-$1: ERROR + --strict exit non-zero"
     else
         bad "schema6-judge-$1: ERROR + --strict exit non-zero (rc=$rc)"
@@ -393,13 +393,13 @@ mkwp "$I4" f wp-01-a ready '[]'
 mkwp "$I4" f wp-02-b spec '[wp-01-a]'
 mkwp "$I4" f wp-03-c spec '[wp-99]'
 out="$(bash "$VALIDATE" --show "$I4/f/wp-02-b" 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && echo "$out" | grep -q 'overview.md' && ! echo "$out" | grep -qE '^ERROR|target not found'; then
+if [[ $rc -eq 0 ]] && grep -q 'overview.md' <<<"$out" && ! grep -qE '^ERROR|target not found' <<<"$out"; then
     ok "wp-dir-scan-resolves-sibling-dep"
 else
     bad "wp-dir-scan-resolves-sibling-dep"; echo "$out" | sed 's/^/        /'
 fi
 out="$(bash "$VALIDATE" --show "$I4/f/wp-03-c" 2>&1)"
-if echo "$out" | grep -q '`depends_on: wp-99` — target not found'; then
+if grep -q '`depends_on: wp-99` — target not found' <<<"$out"; then
     ok "wp-dir-scan-unknown-dep-still-errors"
 else
     bad "wp-dir-scan-unknown-dep-still-errors"; echo "$out" | sed 's/^/        /'
@@ -465,7 +465,7 @@ I2="$ROOT/impl-dep-spec"; mkfeature "$I2" feat
 mkwp "$I2" feat wp-01-a spec  "[]"
 mkwp "$I2" feat wp-02-b ready "[wp-01-a]"
 OUT="$(bash "$VALIDATE" --show "$I2" 2>&1)"
-if echo "$OUT" | grep -q 'depends_on: wp-01-a.*is `spec`'; then
+if grep -q 'depends_on: wp-01-a.*is `spec`' <<<"$OUT"; then
     ok "b12-dep-at-spec-still-errors"
 else
     bad "b12-dep-at-spec-still-errors"
@@ -502,7 +502,7 @@ EOF
 E="$ROOT/impl-evolved"; mkfeature "$E" feat
 mkgoalwp "$E" feat wp-01-a implemented abcdefabcdef
 OUT="$(bash "$VALIDATE" --show "$E" 2>&1)"
-if echo "$OUT" | grep -q 'evolved-goal-without-reharden'; then
+if grep -q 'evolved-goal-without-reharden' <<<"$OUT"; then
     ok "b12-implemented-evolved-goal-reported"
 else
     bad "b12-implemented-evolved-goal-reported"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
@@ -512,7 +512,8 @@ mkgoalwp "$E2" feat wp-01-a implemented abcdefabcdef
 H12="$(bash "$SD/../goalforge-goal-hash.sh" "$E2/feat/wp-01-a/overview.md" 2>/dev/null)"
 sed -i "s/^goal_approved_version: .*/goal_approved_version: $H12/" "$E2/feat/wp-01-a/overview.md"
 OUT="$(bash "$VALIDATE" --show "$E2" 2>&1)"
-if [ -n "$H12" ] && bash "$VALIDATE" --quiet "$E2" 2>&1 | grep -q ': 0 error(s)' && ! echo "$OUT" | grep -q 'evolved-goal'; then
+QUIET="$(bash "$VALIDATE" --quiet "$E2" 2>&1)"; QUIET_RC=$?
+if [ -n "$H12" ] && [ "$QUIET_RC" -eq 0 ] && grep -q ': 0 error(s)' <<<"$QUIET" && ! grep -q 'evolved-goal' <<<"$OUT"; then
     ok "b12-implemented-unchanged-goal-clean"
 else
     bad "b12-implemented-unchanged-goal-clean (hash=${H12:-<none>})"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
@@ -525,14 +526,14 @@ mkdir -p "$P4/_archived/gone-feat"
 printf -- '---\nname: gone-feat\ntitle: gone-feat\nstatus: archived\n---\n' > "$P4/_archived/gone-feat/overview.md"
 sed -i 's/^relationships: \[\]/relationships:\n  - supersedes: "[[gone-feat]]"/' "$P4/feat-a/overview.md"
 OUT="$(bash "$VALIDATE" --show "$P4" 2>&1)"
-if echo "$OUT" | grep -q 'plan file(s) validated' && ! echo "$OUT" | grep -q 'supersedes: gone-feat'; then
+if grep -q 'plan file(s) validated' <<<"$OUT" && ! grep -q 'supersedes: gone-feat' <<<"$OUT"; then
     ok "d04-supersedes-archived-target-found"
 else
     bad "d04-supersedes-archived-target-found"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
 fi
 sed -i 's/gone-feat/missing-feat/' "$P4/feat-a/overview.md"
 OUT="$(bash "$VALIDATE" --show "$P4" 2>&1)"
-if echo "$OUT" | grep -q 'supersedes: missing-feat.*target not found'; then
+if grep -q 'supersedes: missing-feat.*target not found' <<<"$OUT"; then
     ok "d04-supersedes-missing-target-still-errors"
 else
     bad "d04-supersedes-missing-target-still-errors"; echo "$OUT" | sed 's/^/        /'
@@ -545,7 +546,7 @@ mkwp "$P3" feat-s wp-01-old abandoned "[]"
 mkwp "$P3" feat-s wp-02-old spec "[]"
 sed -i 's/^stage_updated: .*/stage_updated: 2020-01-01/' "$P3"/feat-s/wp-0*/overview.md
 OUT="$(bash "$VALIDATE" --show "$P3" 2>&1)"
-if echo "$OUT" | grep -q 'wp-02-old.*may be stale' && ! echo "$OUT" | grep -q 'wp-01-old.*may be stale'; then
+if grep -q 'wp-02-old.*may be stale' <<<"$OUT" && ! grep -q 'wp-01-old.*may be stale' <<<"$OUT"; then
     ok "d03-abandoned-not-stale-spec-still-stale"
 else
     bad "d03-abandoned-not-stale-spec-still-stale"; echo "$OUT" | grep -E '^(ERROR|WARN)' | sed 's/^/        /'
@@ -598,8 +599,8 @@ gcommit "$OWC" init
 OW2="$ROOT/ow-b2"; mkowned "$OW2" feat wp-01-a hardened 6 src/a.sh sub/dir/b.sh
 OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW2" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && [ "$(nerr "$OUT")" -eq 0 ] \
-   && grep '^WARN' <<<"$OUT" | grep -qF "sub/dir/b.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG" \
-   && grep '^WARN' <<<"$OUT" | grep -qF "$OWC" && ! grep '^WARN' <<<"$OUT" | grep -qF "src/a.sh"; then
+   && grep -qF "sub/dir/b.sh" < <(grep '^WARN' <<<"$OUT") && grep -qF "$OWN_MSG" < <(grep '^WARN' <<<"$OUT") \
+   && grep -qF "$OWC" < <(grep '^WARN' <<<"$OUT") && ! grep -qF "src/a.sh" < <(grep '^WARN' <<<"$OUT"); then
     ok "owned-files-missing-warns"
 else
     bad "owned-files-missing-warns (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
@@ -612,7 +613,7 @@ else
     bad "owned-files-present-silent (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
 fi
 OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --strict --code-root "$OWC" "$OW2" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep -qF "$OWN_MSG" < <(grep '^WARN' <<<"$OUT"); then
     ok "owned-files-warn-never-errors"
 else
     bad "owned-files-warn-never-errors (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
@@ -627,7 +628,7 @@ fi
 # b3: new-file path warns; implemented / schema-5 / existing directory entry do not
 OW3="$ROOT/ow-b3"; mkowned "$OW3" feat wp-01-new executing 6 src/new-file.sh
 OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3" 2>&1)"
-if [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "src/new-file.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then
+if [ "$(nwarn "$OUT")" -eq 1 ] && grep -qF "src/new-file.sh" < <(grep '^WARN' <<<"$OUT") && grep -qF "$OWN_MSG" < <(grep '^WARN' <<<"$OUT"); then
     ok "owned-files-new-file-warns"
 else
     bad "owned-files-new-file-warns"; echo "$OUT" | sed 's/^/        /'
@@ -650,7 +651,7 @@ OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3D" 2>&1)"
 if [ "$(nwarn "$OUT")" -eq 0 ] && [ "$(nerr "$OUT")" -eq 0 ]; then ok "owned-files-dir-entry-silent"; else bad "owned-files-dir-entry-silent"; echo "$OUT" | sed 's/^/        /'; fi
 OW3F="$ROOT/ow-b3-filedir"; mkowned "$OW3F" feat wp-01-a hardened 6 src/a.sh/
 OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$OWC" "$OW3F" 2>&1)"
-if [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWN_MSG"; then ok "owned-files-dir-entry-on-file-warns"; else bad "owned-files-dir-entry-on-file-warns"; echo "$OUT" | sed 's/^/        /'; fi
+if [ "$(nwarn "$OUT")" -eq 1 ] && grep -qF "$OWN_MSG" < <(grep '^WARN' <<<"$OUT"); then ok "owned-files-dir-entry-on-file-warns"; else bad "owned-files-dir-entry-on-file-warns"; echo "$OUT" | sed 's/^/        /'; fi
 OUT="$(cd "$ROOT" && bash "$VALIDATE" --show --code-root "$ROOT/not-a-repo" "$OW2" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && grep -qF "$ROOT/not-a-repo" <<<"$(grep -i '^WARN' <<<"$OUT")" && ! grep -qF 'owned_files' <<<"$(grep '^WARN.*wp-01' <<<"$OUT")"; then
     ok "owned-files-bad-code-root"
@@ -681,8 +682,8 @@ OWT="$ROOT/ow-dot"; mkdir -p "$OWT/claude/x" "$OWT/claude/plans"; git -C "$OWT" 
 mkowned "$OWT/claude/plans" feat wp-01-a hardened 6 x/y.sh; gcommit "$OWT" init
 OWTR="$(git -C "$OWT" rev-parse --show-toplevel)"
 OUT="$(cd "$OWT" && bash "$VALIDATE" --show "$OWT/claude/plans/feat" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "x/y.sh" \
-   && grep '^WARN' <<<"$OUT" | grep -qF "$OWTR/claude/x/y.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$WRONG_MSG"; then
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep -qF "x/y.sh" < <(grep '^WARN' <<<"$OUT") \
+   && grep -qF "$OWTR/claude/x/y.sh" < <(grep '^WARN' <<<"$OUT") && grep -qF "$WRONG_MSG" < <(grep '^WARN' <<<"$OUT"); then
     ok "owned-files-wrong-base-signature"
 else
     bad "owned-files-wrong-base-signature (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
@@ -690,7 +691,7 @@ fi
 # (ii-b) the plans directory reached through a symlink
 ln -s "$OWT/claude/plans" "$ROOT/ow-dot-link"
 OUT="$(cd "$OWT" && bash "$VALIDATE" --show "$ROOT/ow-dot-link/feat" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep '^WARN' <<<"$OUT" | grep -qF "$OWTR/claude/x/y.sh" && grep '^WARN' <<<"$OUT" | grep -qF "$WRONG_MSG"; then
+if [ "$RC" -eq 0 ] && [ "$(nwarn "$OUT")" -eq 1 ] && grep -qF "$OWTR/claude/x/y.sh" < <(grep '^WARN' <<<"$OUT") && grep -qF "$WRONG_MSG" < <(grep '^WARN' <<<"$OUT"); then
     ok "owned-files-wrong-base-symlinked-plans"
 else
     bad "owned-files-wrong-base-symlinked-plans (rc=$RC)"; echo "$OUT" | sed 's/^/        /'
@@ -765,28 +766,28 @@ fi
 
 A="$(astage missing-budget budget)"
 OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
-if aerrors "$OUT" | grep -qF 'missing required field `budget`'; then
+if grep -qF 'missing required field `budget`' < <(aerrors "$OUT"); then
     ok "b4: missing budget is an ERROR naming the field"
 else
     bad "b4: missing budget is an ERROR naming the field"; echo "$OUT" | sed 's/^/        /'
 fi
 A="$(astage bad-work-mode mode)"
 OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
-if aerrors "$OUT" | grep -qF 'work_mode: hack'; then
+if grep -qF 'work_mode: hack' < <(aerrors "$OUT"); then
     ok "b4: work_mode 'hack' is an ERROR naming the value"
 else
     bad "b4: work_mode 'hack' is an ERROR naming the value"; echo "$OUT" | sed 's/^/        /'
 fi
 A="$(astage approved-by approvedby)"
 OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
-if aerrors "$OUT" | grep -F 'approved_by' | grep -qF 'approval field'; then
+if grep -qF 'approval field' < <(aerrors "$OUT" | grep -F 'approved_by'); then
     ok "b4: approved_by is an ERROR naming the forbidden approval field"
 else
     bad "b4: approved_by is an ERROR naming the forbidden approval field"; echo "$OUT" | sed 's/^/        /'
 fi
 A="$(astage unknown-key unknownkey)"
 OUT="$(bash "$VALIDATE" --show --feature feature-x "$A" 2>&1)"
-if aerrors "$OUT" | grep -F 'owner' | grep -qF 'not an alignment field'; then
+if grep -qF 'not an alignment field' < <(aerrors "$OUT" | grep -F 'owner'); then
     ok "b4: any key outside the C1 set is an ERROR"
 else
     bad "b4: any key outside the C1 set is an ERROR"; echo "$OUT" | sed 's/^/        /'

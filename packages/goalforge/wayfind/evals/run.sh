@@ -601,13 +601,13 @@ name=open-items-no-reparse
 oi_runtime() { sed -n '/^# --- argument handling/,$p' "$OPEN_ITEMS_SH"; }
 if [ -z "$(oi_runtime)" ]; then
   fail "$name" "wayfind-open-items.sh lost its '# --- argument handling' marker: the gate has no runtime section to scan"
-elif oi_runtime | grep -qE 'depends_on|claimed_at|ticket_type'; then
+elif grep -qE 'depends_on|claimed_at|ticket_type' < <(oi_runtime); then
   fail "$name" "wayfind-open-items.sh runtime names a ticket-frontmatter field: it must call the sibling scripts, not re-parse"
 else pass "$name"; fi
 
 # NEGATIVE CONTROL: the gate pattern must match a runtime section that re-parses.
 name=control-open-items-no-reparse
-if { oi_runtime; printf 'x=depends_on\n'; } | grep -qE 'depends_on|claimed_at|ticket_type'; then pass "$name"
+if grep -qE 'depends_on|claimed_at|ticket_type' < <(oi_runtime; printf 'x=depends_on\n'); then pass "$name"
 else fail "$name" "the no-reparse pattern does not match an inserted depends_on"; fi
 
 # The Loose items section is read by the view only; the map validator must keep
@@ -667,7 +667,7 @@ lk_out=""
 for lk in ok missing-map-pointer empty; do
   set +e; lk_out="$lk_out$(bash "$VALIDATE_LINKAGE" "$LINKAGE/$lk" 2>&1)"; set -e
 done
-if printf '%s' "$lk_out" | grep -qi 'converg'; then
+if grep -qi 'converg' <<<"$lk_out"; then
   fail "$name" "validate-linkage.sh output claims/reports convergence: $lk_out"
 else pass "$name"; fi
 
@@ -909,8 +909,8 @@ grep -qiF -- 'deliberately tolerant' "$VALIDATE_TICKET" \
                                            || missing="$missing depends-on-rationale-comment"
 # and never an exact-two pin anywhere (it would cap a map at 100 tickets):
 # every `ticket-[0-9]{2…}` occurrence in the scripts must be the `{2,}` form.
-if grep -oh 'ticket-\[0-9\]{2[^}]*}' "$VALIDATE_TICKET" "$FRONTIER" \
-     | grep -qv 'ticket-\[0-9\]{2,}'; then missing="$missing exact-two-pin-present"; fi
+if grep -qv 'ticket-\[0-9\]{2,}' \
+     < <(grep -oh 'ticket-\[0-9\]{2[^}]*}' "$VALIDATE_TICKET" "$FRONTIER"); then missing="$missing exact-two-pin-present"; fi
 if [ -z "$missing" ]; then pass "$name"
 else fail "$name" "NN-width pin inconsistent across surfaces:$missing"; fi
 
@@ -1106,7 +1106,7 @@ else fail "$name" "Gotchas slice: converged-vs-fog not rewritten to compose with
 # no longer calls `charting → working` the only status write.
 chart="$(section '## chart flow' '## work flow')"
 name=doc-map-enum-graduated
-if printf '%s\n' "$chart" | grep -E '^status: charting \| working' | grep -qF 'graduated'; then pass "$name"
+if grep -qF 'graduated' < <(grep -E '^status: charting \| working' <<<"$chart"); then pass "$name"
 else fail "$name" "chart-flow map frontmatter enum does not list graduated"; fi
 
 name=doc-stdout-enum-no-graduated
@@ -1129,7 +1129,7 @@ else fail "$name" "auto-phase does not state that a graduated map is terminal (r
 
 # Graduate step 6 names all three keys validate-map.sh requires on a graduated map.
 name=doc-graduate-step6-three-keys
-if printf '%s\n' "$grad" | grep -E '^6\. ' | grep -F 'status: graduated' | grep -F 'graduated_to' | grep -qF 'graduated_on'; then pass "$name"
+if grep -qF 'graduated_on' < <(grep -E '^6\. ' <<<"$grad" | grep -F 'status: graduated' | grep -F 'graduated_to'); then pass "$name"
 else fail "$name" "graduate step 6 does not name status: graduated, graduated_to and graduated_on"; fi
 
 name=doc-graduation-brief-status-write

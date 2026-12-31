@@ -64,7 +64,7 @@ set +e
 OUT="$(bash "$TRANSITION" "$WPB" not-a-real-status --reason "sabotage" 2>&1)"
 RC=$?
 set -e
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi 'illegal transition'; then
+if [[ "$RC" -ne 0 ]] && grep -qi 'illegal transition' <<<"$OUT"; then
     ok "known-bad: illegal transition rejected (non-zero exit)"
 else
     bad "known-bad: illegal transition rejected (non-zero exit) (rc=$RC)"

@@ -173,7 +173,7 @@ fi
 echo "[ b2: --suites-only prints no row ]"
 run_rs "$PLAIN" "$OUT/b2.out" "$OUT/b2.err" "-" --suites-only; b2_rc=$?
 n="$(row_lines "$OUT/b2.out")"
-if [ "$n" -eq 0 ] && tail -n 1 "$OUT/b2.out" | grep -Eq "$RESULTS_RE"; then
+if [ "$n" -eq 0 ] && grep -Eq "$RESULTS_RE" < <(tail -n 1 "$OUT/b2.out"); then
   pass "b2: --suites-only prints no row and ends on the Results line (exit $b2_rc)"
 else
   fail "b2: --suites-only printed $n row line(s) or does not end on the Results line"

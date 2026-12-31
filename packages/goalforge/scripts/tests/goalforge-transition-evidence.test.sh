@@ -114,7 +114,7 @@ echo "=== Fixture B: refusal paths (status stays ready) ==="
 # (i) bare --reason on this edge (no --mode evidence) → refused
 WPBi="$(mkwp "$PARENT/Bi/feat-bi" wp-01-bi ready)"
 set +e; OUT="$(bash "$TRANSITION" "$WPBi" hardened --reason "just reopen" 2>&1)"; RC=$?; set -e
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi 'requires --mode evidence'; then
+if [[ "$RC" -ne 0 ]] && grep -qi 'requires --mode evidence' <<<"$OUT"; then
     ok "B(i): bare --reason revert refused (requires --mode evidence)"
 else
     bad "B(i): bare --reason revert should be refused (rc=$RC)"
@@ -125,7 +125,7 @@ fi
 WPBii="$(mkwp "$PARENT/Bii/feat-bii" wp-01-bii ready)"
 set +e; OUT="$(bash "$TRANSITION" "$WPBii" hardened --mode evidence \
               --evidence "$WPBii/reharden/nope.md" --reason "x" 2>&1)"; RC=$?; set -e
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi 'evidence file not found'; then
+if [[ "$RC" -ne 0 ]] && grep -qi 'evidence file not found' <<<"$OUT"; then
     ok "B(ii): absent evidence path refused (file not found)"
 else
     bad "B(ii): absent evidence path should be refused (rc=$RC)"
@@ -150,7 +150,7 @@ no locator
 EOF
 set +e; OUT="$(bash "$TRANSITION" "$WPBiii" hardened --mode evidence \
               --evidence "$WPBiii/reharden/bad.md" --reason "x" 2>&1)"; RC=$?; set -e
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi 'evidence frontmatter must carry'; then
+if [[ "$RC" -ne 0 ]] && grep -qi 'evidence frontmatter must carry' <<<"$OUT"; then
     ok "B(iii): malformed evidence (missing locator) refused"
 else
     bad "B(iii): malformed evidence should be refused (rc=$RC)"
@@ -179,7 +179,7 @@ locator: plans/feat-biv/wp-01-biv/findings.md
 EOF
 set +e; OUT="$(bash "$TRANSITION" "$WPBiv" hardened --mode evidence \
               --evidence "$WPBiv/reharden/unterminated.md" --reason "x" 2>&1)"; RC=$?; set -e
-if [[ "$RC" -ne 0 ]] && echo "$OUT" | grep -qi 'evidence frontmatter must carry'; then
+if [[ "$RC" -ne 0 ]] && grep -qi 'evidence frontmatter must carry' <<<"$OUT"; then
     ok "B(iv): unterminated frontmatter refused (no closing fence)"
 else
     bad "B(iv): unterminated frontmatter should be refused (rc=$RC)"
@@ -206,10 +206,10 @@ grep -q 'reharden.accepted' "$TRACE_C" 2>/dev/null; assert "C: reharden.accepted
 EV_C="$WPC/reharden/$DATE-ev.md"
 for ET in reharden.proposed reharden.accepted; do
     ROW="$(grep "\"type\":\"$ET\"" "$TRACE_C" 2>/dev/null | head -n1)"
-    echo "$ROW" | grep -q '"kind":"prototype-findings"'; assert "C: $ET payload kind mirrored" $?
-    echo "$ROW" | grep -q '"locator":"plans/feat-c/wp-01-c/findings.md"'; assert "C: $ET payload locator mirrored" $?
-    echo "$ROW" | grep -q '"summary":"the ready goal no longer holds under the prototype"'; assert "C: $ET payload summary mirrored" $?
-    echo "$ROW" | grep -qF "\"evidence\":\"$EV_C\""; assert "C: $ET payload evidence path mirrored" $?
+    grep -q '"kind":"prototype-findings"' <<<"$ROW"; assert "C: $ET payload kind mirrored" $?
+    grep -q '"locator":"plans/feat-c/wp-01-c/findings.md"' <<<"$ROW"; assert "C: $ET payload locator mirrored" $?
+    grep -q '"summary":"the ready goal no longer holds under the prototype"' <<<"$ROW"; assert "C: $ET payload summary mirrored" $?
+    grep -qF "\"evidence\":\"$EV_C\"" <<<"$ROW"; assert "C: $ET payload evidence path mirrored" $?
 done
 
 # ── Fixture D (regression): existing edges unchanged ─────────────────────────

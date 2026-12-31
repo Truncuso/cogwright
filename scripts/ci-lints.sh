@@ -27,7 +27,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT" || exit 2
 
 # Registry of runnable sections, in run order.
-SECTIONS=(author-paths manifest package-refs version privacy-marker retired-vocab prose-eval-ratchet relation-claims interview-contract shellcheck)
+SECTIONS=(author-paths manifest package-refs version privacy-marker retired-vocab prose-eval-ratchet relation-claims interview-contract pipe-search shellcheck)
 
 # Opt-out list for the per-section zero-scan gate: sections named here may
 # legitimately scan zero files and still report PASS. EMPTY BY DESIGN — a lint
@@ -414,7 +414,7 @@ lint_version() {
     VIOLATIONS=$(( VIOLATIONS + 1 ))
   else
     sv="$(skill_md_version "$skill_md")"
-    if ! printf '%s' "$sv" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sv"; then
       printf '  %s: metadata.version is absent, empty, or not semver: %s\n' \
         "$skill_md" "'$sv'" >&2
       VIOLATIONS=$(( VIOLATIONS + 1 ))
@@ -478,7 +478,7 @@ lint_version() {
       rows=$(( rows + 1 ))
 
       cv="$(skill_md_version "$child_md")"
-      if ! printf '%s' "$cv" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+      if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$cv"; then
         printf '  %s: metadata.version is absent, empty, or not semver: %s\n' \
           "$child_md" "'$cv'" >&2
         VIOLATIONS=$(( VIOLATIONS + 1 ))
@@ -1032,13 +1032,13 @@ lint_interview_contract() {
   else
     requires_ok=1
     req="$(ic_yaml_block "$GF_IC_RELATIONS" requires)"
-    if ! printf '%s\n' "$req" | grep -qF -e "$IC_RELATIONS_ENTRY"; then
+    if ! grep -qF -e "$IC_RELATIONS_ENTRY" <<<"$req"; then
       printf '  %s: `requires:` block does not carry `%s`\n' \
         "$GF_IC_RELATIONS" "$IC_RELATIONS_ENTRY" >&2
       VIOLATIONS=$(( VIOLATIONS + 1 ))
       requires_ok=0
     fi
-    if ! printf '%s\n' "$req" | grep -qF -e "$IC_RELATIONS_DEGRADE"; then
+    if ! grep -qF -e "$IC_RELATIONS_DEGRADE" <<<"$req"; then
       printf '  %s: the interview `requires:` entry lost its degrade line\n' \
         "$GF_IC_RELATIONS" >&2
       VIOLATIONS=$(( VIOLATIONS + 1 ))
@@ -1048,7 +1048,7 @@ lint_interview_contract() {
     # be the thing that satisfies it.
     if [ "$requires_ok" -eq 1 ]; then
       rec="$(ic_yaml_block "$GF_IC_RELATIONS" recommends)"
-      if printf '%s\n' "$rec" | grep -qF -e "$IC_RELATIONS_ENTRY"; then
+      if grep -qF -e "$IC_RELATIONS_ENTRY" <<<"$rec"; then
         printf '  %s: interview appears under `recommends:` — it is a HARD requirement (wp-09)\n' \
           "$GF_IC_RELATIONS" >&2
         VIOLATIONS=$(( VIOLATIONS + 1 ))
@@ -1124,6 +1124,43 @@ PYEOF
   fi
 
   [ "$VIOLATIONS" -eq 0 ]
+}
+
+# ---------------------------------------------------------------------------
+# Section: pipe-search — no pipe into a grep that stops at the first match.
+#
+# Such a grep (-q, -m) closes the pipe early; the writer gets SIGPIPE, and under
+# pipefail the search says "not found" about a text that is there. What counts,
+# and what is not seen: header of PIPE_SEARCH_LINT. Fixtures hold the bad form on
+# purpose and are left out; every other shell file of the two trees is read.
+#
+# The Python file is looked for only here, so that a copy of this file alone
+# still runs every other section. SCANNED is the number of shell files read; when
+# the Python file is missing or breaks, it stays at the number of files listed,
+# and the section is a FAIL.
+# ---------------------------------------------------------------------------
+PIPE_SEARCH_LINT="scripts/pipe_search_lint.py"
+
+lint_pipe_search() {
+  local -a files=()
+  local f
+  while IFS= read -r -d '' f; do
+    case "$f" in packages/goalforge/evals/fixtures/*|scripts/tests/fixtures/pipe-search/*) continue ;; esac
+    files+=("$f")
+  done < <(list_files packages/goalforge scripts)
+  SCANNED=${#files[@]}
+  [ "$SCANNED" -gt 0 ] || return 1
+
+  local count rc=0
+  count="$(python3 "$PIPE_SEARCH_LINT" "${files[@]}")" || rc=$?
+  if ! [[ "$count" =~ ^[0-9]+$ ]]; then
+    printf '  %s: missing or broken (exit %d)\n' "$PIPE_SEARCH_LINT" "$rc" >&2
+    return 1
+  fi
+  SCANNED="$count"
+  [ "$rc" -eq 0 ] && return 0
+  printf '  right forms: grep -q P <<<"$text", grep -q P < <(command)\n' >&2
+  return 1
 }
 
 # ---------------------------------------------------------------------------

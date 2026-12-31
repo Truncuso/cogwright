@@ -115,7 +115,7 @@ grep -q 'Workflow({scriptPath: "' "$T/stdout" \
 
 [ -f "$SCRIPT" ] || { echo; echo "goalforge-workflow-compile.test.sh: $PASS passed, $((FAIL+1)) failed"; exit 1; }
 
-head -1 "$SCRIPT" | grep -q '^export const meta = {' \
+grep -q '^export const meta = {' < <(head -1 "$SCRIPT") \
     && ok "first line is export const meta" \
     || bad "first line is export const meta"
 
@@ -536,7 +536,7 @@ red() {
     [ -n "${COMPILE_TEST_VERBOSE:-}" ] && printf '%s\n' "$out" | sed 's/^/    | /'
     if ! grep -q '^  FAIL: ' <<<"$out"; then
         bad "known-bad stays green: $label"; printf '%s\n' "$out" | sed 's/^/    /'
-    elif [ "$why" != - ] && ! grep '^  FAIL: ' <<<"$out" | grep -qF -- "$why"; then
+    elif [ "$why" != - ] && ! grep -qF -- "$why" < <(grep '^  FAIL: ' <<<"$out"); then
         bad "known-bad red, but not for '$why': $label"; printf '%s\n' "$out" | sed 's/^/    /'
     elif [ "$why" != - ]; then
         ok "known-bad red: $label (why: $why)"

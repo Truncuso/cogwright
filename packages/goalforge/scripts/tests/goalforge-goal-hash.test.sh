@@ -126,7 +126,7 @@ cat >> "$CL/overview.md" <<'EOF'
 <!-- Append-only. Each row: - v<N> <date> facet=<facet> <old>→<new>; reason: <text> -->
 EOF
 OUT="$(bash "$CHANGELOG" append "$CL" outcome "the changelog thing is done" "the changelog thing is REALLY done" --reason "b4 fixture edit")"
-if echo "$OUT" | grep -q '^append: v1 facet=outcome' && grep -Eq '^- v1 .* facet=outcome' "$CL/overview.md"; then
+if grep -q '^append: v1 facet=outcome' <<<"$OUT" && grep -Eq '^- v1 .* facet=outcome' "$CL/overview.md"; then
     ok "known-good: changelog row appended on goal edit (v1)"
 else
     bad "known-good: changelog row appended on goal edit (v1) (out=$OUT)"
@@ -136,7 +136,7 @@ fi
 # duplicate-row regression that would spend the changelog's own budget.
 OUT2="$(bash "$CHANGELOG" append "$CL" outcome "the changelog thing is done" "the changelog thing is REALLY done" --reason "again")"
 N2="$(grep -Ec '^- v2 ' "$CL/overview.md" || true)"
-if echo "$OUT2" | grep -q '^noop:' && [[ "$N2" -eq 0 ]]; then
+if grep -q '^noop:' <<<"$OUT2" && [[ "$N2" -eq 0 ]]; then
     ok "known-bad guard: identical re-append is idempotent (no v2 row, no duplicate)"
 else
     bad "known-bad guard: identical re-append is idempotent (no v2 row, no duplicate) (out=$OUT2, v2-rows=$N2)"

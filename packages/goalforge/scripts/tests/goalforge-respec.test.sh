@@ -256,7 +256,7 @@ smoke_case() {  # run a smoke SUT inside a throwaway copy of the package scripts
   p="$(mktemp -d "$T/smoke.XXXXXX")"; git -C "$p" init -q
   SDD_PLANS_DIR="$p" bash "$c/scripts/goalforge-smoke.sh" >"$T/smoke.out" 2>&1 || { why "smoke exited non-zero: $(tail -1 "$T/smoke.out")"; return 1; }
   for e in '"from": "draft", "to": "spec"' '"from": "spec", "to": "ready"' '"from": "ready", "to": "completed"'; do
-    cat "$p"/*/.sdd-transitions.jsonl 2>/dev/null | grep -qF -- "$e" || { why "smoke feature ledger lacks $e"; rc=1; }
+    grep -qF -- "$e" < <(cat "$p"/*/.sdd-transitions.jsonl 2>/dev/null) || { why "smoke feature ledger lacks $e"; rc=1; }
   done
   return "$rc"
 }

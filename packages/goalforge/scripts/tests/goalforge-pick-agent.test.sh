@@ -45,13 +45,13 @@ else
     ok "execute/SKILL.md names goalforge-pick-agent.py"
 fi
 DOC_FLAGS="$(printf '%s\n' "$DOC_LINE" | grep -oE -- '--[a-zA-Z-]+' | sort -u)"
-if printf '%s\n' "$DOC_FLAGS" | grep -qx -- '--task' \
-   && printf '%s\n' "$DOC_FLAGS" | grep -qx -- '--role'; then
+if grep -qx -- '--task' <<<"$DOC_FLAGS" \
+   && grep -qx -- '--role' <<<"$DOC_FLAGS"; then
     ok "execute/SKILL.md's invocation carries --task and --role (flags: $(printf '%s' "$DOC_FLAGS" | tr '\n' ' '))"
 else
     bad "execute/SKILL.md's invocation missing --task/--role (flags: $(printf '%s' "$DOC_FLAGS" | tr '\n' ' '))"
 fi
-if printf '%s\n' "$DOC_LINE" | grep -qE -- '--role[[:space:]]+implement\b'; then
+if grep -qE -- '--role[[:space:]]+implement\b' <<<"$DOC_LINE"; then
     ok "execute/SKILL.md's invocation pins --role implement"
 else
     bad "execute/SKILL.md's invocation does not pin --role implement (line: $DOC_LINE)"
@@ -238,20 +238,20 @@ else
     bad "b4(ii) admitted row flagged: $(impl_fails b4-ii)"
 fi
 tiers b4-iii "$D_ADM" "$ADM_FX/admitted-leaf-stale-hash.yaml"
-if [[ "$RC" -ne 0 ]] && impl_fails b4-iii | grep -q "hashes to"; then
+if [[ "$RC" -ne 0 ]] && grep -q "hashes to" < <(impl_fails b4-iii); then
     ok "b4(iii) a stale leaf_sha256 FLAGS the implement row naming the leaf hash mismatch"
 else
     bad "b4(iii) stale hash (rc=$RC): $(impl_fails b4-iii)"
 fi
 tiers b4-iv "$D_ADM" "$ADM_FX/admitted-empty.yaml"
-if [[ "$RC" -ne 0 ]] && impl_fails b4-iv | grep -qF "(*, ollama, glm-5.3:cloud)" \
+if [[ "$RC" -ne 0 ]] && grep -qF "(*, ollama, glm-5.3:cloud)" < <(impl_fails b4-iv) \
    && ! grep -q "not 'native'" "$T/b4-iv.out"; then
     ok "b4(iv) an empty table FLAGS the row naming the missing (*, provider, model) — not the pre-wp-08 \"not 'native'\" text"
 else
     bad "b4(iv) empty table (rc=$RC): $(cat "$T/b4-iv.out")"
 fi
 tiers b4-v "$D_ADM" "$ADM_FX/admitted-other-model.yaml"
-if [[ "$RC" -ne 0 ]] && impl_fails b4-v | grep -qF "(*, ollama, glm-5.3:cloud)"; then
+if [[ "$RC" -ne 0 ]] && grep -qF "(*, ollama, glm-5.3:cloud)" < <(impl_fails b4-v); then
     ok "b4(v) the same provider admitted for another model only FLAGS the row"
 else
     bad "b4(v) other model (rc=$RC): $(impl_fails b4-v)"
@@ -263,7 +263,7 @@ else
     bad "b4(vi) other task class flagged: $(impl_fails b4-vi)"
 fi
 tiers b4-vii "$D_ADM" "$ADM_FX/admitted-egress-diff-only/references/admitted-providers.yaml"
-if [[ "$RC" -ne 0 ]] && impl_fails b4-vii | grep -q "egress incoherent"; then
+if [[ "$RC" -ne 0 ]] && grep -q "egress incoherent" < <(impl_fails b4-vii); then
     ok "b4(vii) max_egress below the row's egress FLAGS the row naming the egress incoherence"
 else
     bad "b4(vii) egress (rc=$RC): $(impl_fails b4-vii)"

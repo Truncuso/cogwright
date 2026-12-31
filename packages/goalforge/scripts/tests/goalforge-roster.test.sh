@@ -60,7 +60,7 @@ check_file() {
     if grep -qE '^skills: *\[[^]]+\]' <<<"$fm"; then
         :
     elif grep -qE '^skills: *$' <<<"$fm" \
-         && sed -n '/^skills: *$/,/^[a-zA-Z]/p' <<<"$fm" | grep -qE '^ +- +[^ ]'; then
+         && grep -qE '^ +- +[^ ]' < <(sed -n '/^skills: *$/,/^[a-zA-Z]/p' <<<"$fm"); then
         :
     else
         echo "    missing or empty skills: list"

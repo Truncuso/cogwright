@@ -111,7 +111,7 @@ check_b1() {
   # ruled name floor, deriving the toolchain from the doctor, not from the vocab
   doctor_deps="$(sed -n 's/^DEPS=(\(.*\))/\1/p' "$DOCTOR")"
   for n in "Agent tool" "Workflow tool" AskUserQuestion PyYAML $doctor_deps; do
-    vocab_names "$vocab" | grep -qxF -- "$n" || { echo "    vocabulary lacks ruled name: $n"; rc=1; }
+    grep -qxF -- "$n" < <(vocab_names "$vocab") || { echo "    vocabulary lacks ruled name: $n"; rc=1; }
   done
   # every session tool has at least one hit (non-empty assertion)
   for n in "Agent tool" "Workflow tool" AskUserQuestion; do
@@ -121,7 +121,7 @@ check_b1() {
   while IFS= read -r name; do
     grep -qwF -- "$name" "$@" 2>/dev/null || continue
     hits=$((hits+1))
-    cut -f1 <<<"$rows" | grep -qxF -- "$name" || { echo "    no table row for named primitive: $name"; rc=1; }
+    grep -qxF -- "$name" < <(cut -f1 <<<"$rows") || { echo "    no table row for named primitive: $name"; rc=1; }
   done < <(vocab_names "$vocab")
   # row shape + hard-required set == the OQ3 floor
   local prim kind avail class needs degrade floor got
@@ -176,7 +176,7 @@ check_b4() {
   [[ -n "$span_ln" ]] || { echo "    no check span in $(basename "$f")"; return 1; }
   [[ -n "$h2_ln" && "$span_ln" -lt "$h2_ln" ]] || { echo "    span not before ## 2"; rc=1; }
   span="$(grep -oE -- "$SPAN_RE" "$f" | head -1)"; span="${span#\`}"; span="${span%\`}"
-  grep -F -- "$span" "$f" | grep -qE 'non-zero exit stops the run per §5.*exit 1.*exit 2' \
+  grep -qE 'non-zero exit stops the run per §5.*exit 1.*exit 2' < <(grep -F -- "$span" "$f") \
     || { echo "    span line lacks the non-zero-exit stop (§5, exit 1/2)"; rc=1; }
   for env in missing-degradable missing-hard-required; do
     case "$env" in missing-degradable) src=env-missing-degradable.txt ;; *) src=env-missing-hard.txt ;; esac

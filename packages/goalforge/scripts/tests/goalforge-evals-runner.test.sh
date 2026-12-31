@@ -141,7 +141,7 @@ is_green "$W/meet.2"
 verdict $? "b4: with 2 jobs two files run at the same time" "$W/meet.2"
 rm -f "$M/a" "$M/b"
 run "$W/meet.1" "$M" GOALFORGE_EVAL_JOBS=1 MEET_LIMIT=1
-grep -qx 1 "$W/meet.1.rc" && grep -c '^  FAIL: ' "$W/meet.1" | grep -qx 1
+grep -qx 1 "$W/meet.1.rc" && grep -qx 1 < <(grep -c '^  FAIL: ' "$W/meet.1")
 verdict $? "b4: control: with 1 job the first of the two waits in vain" "$W/meet.1"
 # ── b4: pool.sh on its own ──────────────────────────────────────────────────
 cat >"$W/pool-driver.sh" <<'EOF'
@@ -176,7 +176,7 @@ run "$W/noinit.out" "$W/noinit"
 verdict $? "b4: run.sh exits 2 without a Results line when pool_init fails" "$W/noinit.out"
 # ── b4: TERM and INT ────────────────────────────────────────────────────────
 until_ok() { local _; for _ in $(seq "$1"); do "${@:2}" && return 0; sleep 0.05; done; return 1; }
-gone() { ! ps -o stat= -p "$1" | grep -qv '^Z'; } # <pid,pid>: a zombie counts as gone
+gone() { ! grep -qv '^Z' < <(ps -o stat= -p "$1"); } # <pid,pid>: a zombie counts as gone
 # start_full <package> <seconds the stub sleeps>: full mode in the background, its pid in RUN_PID
 start_full() {
   make_fixture "$1"
@@ -205,7 +205,7 @@ S="$W/nosignal"
 start_full "$S" 0
 wait "$RUN_PID"
 echo $? >"$S.out.rc"
-[ -e "$S.emit.ran" ] && tail -n 2 "$S.out" | head -n 1 | grep -q '^=== Results' && tail -n 1 "$S.out" | grep -q '^{"skill"'
+[ -e "$S.emit.ran" ] && grep -q '^=== Results' < <(tail -n 2 "$S.out" | head -n 1) && grep -q '^{"skill"' < <(tail -n 1 "$S.out")
 verdict $? "b4: control: without a signal: Results line, JSON row and emitter call" "$S.out"
 
 # ── b5: time, slowest files, limit ──────────────────────────────────────────
@@ -219,9 +219,9 @@ sed -nE 's/^slowest: [0-9.]+ //p' "$W/b5.high" >"$W/b5.slowest"
 [ "$(head -n 1 "$W/b5.slowest")" = alpha/evals/run.sh ] \
   && diff <(printf '%s\n' alpha/evals/run.sh evals/sib/run.sh evals/x.test.sh "$COVERAGE" | sort) <(sort "$W/b5.slowest") >/dev/null
 verdict $? "b5: four files give one slowest line each, the slow file first" "$W/b5.high"
-grep -c '^slowest: ' "$W/b4.clean" | grep -qx 5
+grep -qx 5 < <(grep -c '^slowest: ' "$W/b4.clean")
 verdict $? "b5: six files give five slowest lines" "$W/b4.clean"
-timed() { is_green "$1" && [ "$(grep -cE '^time: [0-9]+ s, 2 jobs$' "$1")" = 1 ] && tail -n 1 "$1" | grep -q '^=== Results'; }
+timed() { is_green "$1" && [ "$(grep -cE '^time: [0-9]+ s, 2 jobs$' "$1")" = 1 ] && grep -q '^=== Results' < <(tail -n 1 "$1"); }
 timed "$W/b5.low" && [ "$(grep -c 'WARN:' "$W/b5.low")" = 1 ] \
   && grep -qE '^WARN: alpha/evals/run\.sh took [0-9.]+ s \(limit 1 s\)$' "$W/b5.low"
 verdict $? "b5: low limit: exit 0, one time line, one WARN line that names the slow file, the Results line is last" "$W/b5.low"
@@ -285,12 +285,12 @@ log_run old
   && [ ! -e "$W/b13.old.ran" ] && [ "$(cat "$W/log-old"/*)" = old ] && [ "$(wc -l <"$W/b13.empty.ran")" = 6 ]
 verdict $? "b13: with an old log: exit 2, names the folder, runs nothing (with an empty folder six files ran)" "$W/b13.old"
 sees() { grep -cxE 'GOALFORGE_EVAL_(STRICT|LOG_DIR)' "$1/alpha__evals__run.sh.out" 2>/dev/null || true; }
-sees "$W/log-empty" | grep -qx 0
+grep -qx 0 < <(sees "$W/log-empty")
 verdict $? "b13: a test file sees neither the strict switch nor the log folder" "$W/b13.empty"
 UNSET='unset GOALFORGE_EVAL_STRICT GOALFORGE_EVAL_LOG_DIR'
 if change_runner "$L" "$UNSET" "/^ *$UNSET/d"; then
   log_run nounset
-  sees "$W/log-nounset" | grep -qx 2
+  grep -qx 2 < <(sees "$W/log-nounset")
   verdict $? "b13: known-bad: without the unset line the test file sees both" "$W/b13.nounset"
 fi
 
@@ -339,24 +339,26 @@ verdict $? "b14: no test file starts the evals/run.sh or a child suite of the re
 # The same small test file with three starts; %s keeps them out of the scan of this file.
 SAMPLE='PKG="$(cd "$(dirname "$0")/../.." && pwd)"\nRUNNER="$PKG/evals/run.sh"\nT="$(mktemp -d)"\n%s\n'
 sample() { printf "$SAMPLE" "bash $*" >"$W/sample"; starts_real_runner "$W/sample" 2>&1 | wc -l; }
-sample '"$PKG/evals/run.sh"' | grep -qx 1 && sample '"$RUNNER" --suites-only' | grep -qx 1
+# sample_is <number> <word>...: sample finds that many starts. Stored first, because each call writes the same file.
+sample_is() { local n; n="$(sample "${@:2}")" && grep -qx "$1" <<<"$n"; }
+sample_is 1 '"$PKG/evals/run.sh"' && sample_is 1 '"$RUNNER" --suites-only'
 verdict $? "b14: known-bad: a start by path and one by variable are found"
-sample '"$PKG/spec/evals/run.sh"' | grep -qx 1 && sample '"$PKG/evals/sib/run.sh" >"$T/out"' | grep -qx 1 \
-  && sample $':\nfor s in "$PKG"/*/evals/run.sh; do bash "$s"; done' | grep -qx 1
+sample_is 1 '"$PKG/spec/evals/run.sh"' && sample_is 1 '"$PKG/evals/sib/run.sh" >"$T/out"' \
+  && sample_is 1 $':\nfor s in "$PKG"/*/evals/run.sh; do bash "$s"; done'
 verdict $? "b14: known-bad: a start of a child suite by path and one in a loop are found"
-sample '-x "$PKG/evals/run.sh"' | grep -qx 1 && sample '-euo pipefail "$RUNNER"' | grep -qx 1
+sample_is 1 '-x "$PKG/evals/run.sh"' && sample_is 1 '-euo pipefail "$RUNNER"'
 verdict $? "b14: known-bad: a start with bash options is found"
-sample '"$PKG/evals/run.sh" --case e' | grep -qx 1 && sample '"$RUNNER" --case e' | grep -qx 1 \
-  && sample '"$PKG/evals/sib/run.sh" --case e' | grep -qx 1
+sample_is 1 '"$PKG/evals/run.sh" --case e' && sample_is 1 '"$RUNNER" --case e' \
+  && sample_is 1 '"$PKG/evals/sib/run.sh" --case e'
 verdict $? "b14: known-bad: --case does not excuse evals/run.sh or a suite that does not read it"
-sample '"$PKG/evals/trace-substrate/run.sh" --case e; bash' '"$RUNNER"' | grep -qx 1 \
-  && sample '"$RUNNER"; bash' '"$PKG/evals/retrospective/run.sh" --case e' | grep -qx 1 \
-  && sample '"$PKG/evals/trace-substrate/run.sh"; echo --case e' | grep -qx 1
+sample_is 1 '"$PKG/evals/trace-substrate/run.sh" --case e; bash' '"$RUNNER"' \
+  && sample_is 1 '"$RUNNER"; bash' '"$PKG/evals/retrospective/run.sh" --case e' \
+  && sample_is 1 '"$PKG/evals/trace-substrate/run.sh"; echo --case e'
 verdict $? "b14: known-bad: --case excuses no other command of its line"
-sample '"$PKG/evals/trace-substrate/run.sh" --case e' | grep -qx 0 && sample '-x "$PKG/evals/retrospective/run.sh" --case e' | grep -qx 0 \
-  && sample $':\nSUITE="$PKG/evals/trace-substrate/run.sh"\nbash "$SUITE" --case e' | grep -qx 0
+sample_is 0 '"$PKG/evals/trace-substrate/run.sh" --case e' && sample_is 0 '-x "$PKG/evals/retrospective/run.sh" --case e' \
+  && sample_is 0 $':\nSUITE="$PKG/evals/trace-substrate/run.sh"\nbash "$SUITE" --case e'
 verdict $? "b14: control: one case of a child suite is allowed"
-sample '"$T/pkg/evals/run.sh"' | grep -qx 0
+sample_is 0 '"$T/pkg/evals/run.sh"'
 verdict $? "b14: control: a start in a copy in a temp dir is allowed"
 make_fixture "$W/b14-child"
 stub "$W/b14-child" hooks/tests/x.test.sh
@@ -488,7 +490,7 @@ verdict $? "b17: a killed job: exit 1, its mutation failed, the 28 others are ok
 grep -vF 'No pre-slicing' "$PKG/wayfind/SKILL.md" >"$W/no-marker.md"
 mutate vacuous mutate.sh SKILL_MD="$W/no-marker.md" MISSED=doc-fog-precision
 mutate_is "$W/b17.vacuous" 1 doc-fog-precision doc-no-pre-slicing \
-  && cat "$W/b17.vacuous" "$W/b17.vacuous.err" | grep -q '^FAIL \[mutate:doc-no-pre-slicing\]:.*vacuous'
+  && grep -q '^FAIL \[mutate:doc-no-pre-slicing\]:.*vacuous' < <(cat "$W/b17.vacuous" "$W/b17.vacuous.err")
 verdict $? "b17: an undetected mutation and one without its marker line: exit 1, both failed, the second is called vacuous" "$W/b17.vacuous"
 
 # ── b20: every file once, no empty search ───────────────────────────────────

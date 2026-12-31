@@ -75,10 +75,10 @@ mkdir -p "$FD"
 
 BODY="$(render_park_section "$FD" "$RETRO_DEFAULT")" ; rc=$?
 chk "populated render exits 0" "[ $rc -eq 0 ]"
-chk "render CONTAINS Improvement Report heading" "printf '%s' \"\$BODY\" | grep -qF '## Improvement Report'"
-chk "render CONTAINS a pointer to improvement-report.md" "printf '%s' \"\$BODY\" | grep -qF 'improvement-report.md'"
-chk "render embeds the distilled Bottlenecks section" "printf '%s' \"\$BODY\" | grep -qF '## Bottlenecks'"
-chk "render carries no absolute home path (portable pointer)" "! printf '%s' \"\$BODY\" | grep -q '/home/'"
+chk "render CONTAINS Improvement Report heading" "grep -qF '## Improvement Report' <<<\"\$BODY\""
+chk "render CONTAINS a pointer to improvement-report.md" "grep -qF 'improvement-report.md' <<<\"\$BODY\""
+chk "render embeds the distilled Bottlenecks section" "grep -qF '## Bottlenecks' <<<\"\$BODY\""
+chk "render carries no absolute home path (portable pointer)" "! grep -q '/home/' <<<\"\$BODY\""
 
 # =============================================================================
 # case B — trace log ABSENT → section OMITTED cleanly, exit 0

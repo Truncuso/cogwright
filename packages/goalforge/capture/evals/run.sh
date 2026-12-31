@@ -30,8 +30,8 @@ check_order() {
   local first="$2"
   local second="$3"
   local ln_first ln_second
-  ln_first=$(grep -nF "$first" "$SKILL_MD" | head -n 1 | cut -d: -f1)
-  ln_second=$(grep -nF "$second" "$SKILL_MD" | head -n 1 | cut -d: -f1)
+  ln_first=$(grep -m1 -nF "$first" "$SKILL_MD" | cut -d: -f1)
+  ln_second=$(grep -m1 -nF "$second" "$SKILL_MD" | cut -d: -f1)
   if [ -n "$ln_first" ] && [ -n "$ln_second" ] && [ "$ln_first" -lt "$ln_second" ]; then
     echo "  PASS: $desc"
     PASS=$((PASS+1))

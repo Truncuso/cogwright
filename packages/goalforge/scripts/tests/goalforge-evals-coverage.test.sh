@@ -180,7 +180,7 @@ fi
 
 # ── b25: the CI step is a non-comment run: line ────────────────────────────
 ci_step_present() {
-  grep -v '^[[:space:]]*#' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF "$CI_STEP"
+  grep -qxF "$CI_STEP" < <(grep -v '^[[:space:]]*#' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 }
 if ci_step_present "$WORKFLOW"; then
   pass "validate-plugins.yml runs '$CI_STEP'"

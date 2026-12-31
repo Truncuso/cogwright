@@ -104,8 +104,8 @@ else
     bad "(b) --matches reports legacy (rc=$M_RC out=$M_OUT)"
 fi
 V_OUT="$(bash "$VALIDATE" --strict --show "$PR" 2>&1)"; V_RC=$?
-if [[ "$V_RC" -eq 0 ]] && echo "$V_OUT" | grep -q 'legacy-hash-stamp' \
-        && ! echo "$V_OUT" | grep -q 'evolved-goal'; then
+if [[ "$V_RC" -eq 0 ]] && grep -q 'legacy-hash-stamp' <<<"$V_OUT" \
+        && ! grep -q 'evolved-goal' <<<"$V_OUT"; then
     ok "(b) validator WARNs legacy-hash-stamp, no evolved-goal, exit 0 --strict"
 else
     echo "$V_OUT" | sed 's/^/      /'
@@ -121,7 +121,7 @@ else
     bad "(c) --matches exit 1 after an outcome edit (rc=$M_RC out=$M_OUT)"
 fi
 V_OUT="$(bash "$VALIDATE" --strict --show "$PR" 2>&1)"; V_RC=$?
-if [[ "$V_RC" -ne 0 ]] && echo "$V_OUT" | grep -q 'evolved-goal-without-reharden'; then
+if [[ "$V_RC" -ne 0 ]] && grep -q 'evolved-goal-without-reharden' <<<"$V_OUT"; then
     ok "(c) validator raises evolved-goal-without-reharden (non-zero --strict)"
 else
     echo "$V_OUT" | sed 's/^/      /'
@@ -152,7 +152,7 @@ else
     bad "(d) --restamp-legacy records the narrow hash (rc=$RS_RC)"
 fi
 RS_OUT="$(bash "$HASH" --restamp-legacy "$R/wp-01-legacy" 2>&1)"; RS_RC=$?
-if [[ "$RS_RC" -eq 0 ]] && echo "$RS_OUT" | grep -q '^noop'; then
+if [[ "$RS_RC" -eq 0 ]] && grep -q '^noop' <<<"$RS_OUT"; then
     ok "(d) rerun of --restamp-legacy is a noop"
 else
     bad "(d) rerun of --restamp-legacy is a noop (rc=$RS_RC out=$RS_OUT)"
@@ -166,7 +166,7 @@ SUM_BEFORE="$(sha256sum < "$R/wp-01-legacy/overview.md")"
 RS_OUT="$(bash "$HASH" --restamp-legacy "$R/wp-01-legacy" 2>&1)"; RS_RC=$?
 SUM_AFTER="$(sha256sum < "$R/wp-01-legacy/overview.md")"
 if [[ "$RS_RC" -eq 4 && "$SUM_BEFORE" == "$SUM_AFTER" ]] \
-        && echo "$RS_OUT" | grep -q 'changed since approval'; then
+        && grep -q 'changed since approval' <<<"$RS_OUT"; then
     ok "(e) --restamp-legacy refuses (exit 4) and leaves the file byte-identical"
 else
     echo "$RS_OUT" | sed 's/^/      /'

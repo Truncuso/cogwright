@@ -550,7 +550,7 @@ do
 done
 
 # spec's revise round renders the DIFF, not the whole draft again (C7).
-bash_blocks "$SKILL_DIR/spec/SKILL.md" | grep -q -- "--previous" \
+grep -q -- "--previous" < <(bash_blocks "$SKILL_DIR/spec/SKILL.md") \
   && check "spec/SKILL.md revise round passes --previous in a fenced bash block" "pass" \
   || check "spec/SKILL.md revise round passes --previous in a fenced bash block" "fail"
 

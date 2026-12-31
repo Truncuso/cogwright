@@ -99,7 +99,7 @@ PLUGIN_DESC="Goal-and-verification-driven development chain for Claude Code — 
 # hard abort rather than a silently omitted field.
 [ -d "$SRC" ] || { echo "FATAL: source not found: $SRC" >&2; exit 1; }
 PLUGIN_VERSION="$(awk '/^---$/{f++;next} f==1 && /^  version:/{gsub(/[" ]/,"",$2);print $2;exit}' "$SRC/SKILL.md")"
-printf '%s' "$PLUGIN_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$PLUGIN_VERSION" \
     || { echo "FATAL: packages/goalforge/SKILL.md metadata.version is absent or not semver: '$PLUGIN_VERSION'" >&2; exit 1; }
 
 # Author attribution is DERIVED from the marketplace owner — one authority, never

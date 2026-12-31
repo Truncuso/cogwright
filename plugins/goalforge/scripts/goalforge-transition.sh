@@ -1371,7 +1371,7 @@ EOF
     #     message on stderr (asserted, and surfaced into stdout for the grep-guards)
     local h_out h_rc
     set +e; h_out="$(bash "$SELF" "$gfeat/wp-g-missing" ready --reason "x" 2>&1)"; h_rc=$?; set -e
-    if [[ "$h_rc" -ne 0 ]] && echo "$h_out" | grep -qi 'ready refused' \
+    if [[ "$h_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$h_out" \
        && [[ "$(read_status "$gfeat/wp-g-missing/overview.md")" == "hardened" ]]; then
         ok "(h) missing stamp refused — $(echo "$h_out" | grep -i 'ready refused' | head -1)"
     else
@@ -1381,7 +1381,7 @@ EOF
     # (i) free-form (non-hash) stamp hardened→ready REFUSED
     local i_out i_rc
     set +e; i_out="$(bash "$SELF" "$gfeat/wp-g-freeform" ready --reason "x" 2>&1)"; i_rc=$?; set -e
-    if [[ "$i_rc" -ne 0 ]] && echo "$i_out" | grep -qi 'ready refused' \
+    if [[ "$i_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$i_out" \
        && [[ "$(read_status "$gfeat/wp-g-freeform/overview.md")" == "hardened" ]]; then
         ok "(i) free-form stamp refused"
     else
@@ -1419,7 +1419,7 @@ EOF
     _mk_nogoal_wp "$gfeat/wp-g-straystamp" wp-g-straystamp '"abc123def456"'
     local k_out k_rc
     set +e; k_out="$(bash "$SELF" "$gfeat/wp-g-straystamp" ready --reason "x" 2>&1)"; k_rc=$?; set -e
-    if [[ "$k_rc" -ne 0 ]] && echo "$k_out" | grep -qi 'ready refused' \
+    if [[ "$k_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$k_out" \
        && [[ "$(read_status "$gfeat/wp-g-straystamp/overview.md")" == "hardened" ]]; then
         ok "(k) goal-less WP with a stray stamp refused"
     else
@@ -1454,7 +1454,7 @@ EOF
     # (n) schema_version:5 + no goal: block → REFUSED (the gap this task closes)
     local n_out n_rc
     set +e; n_out="$(bash "$SELF" "$gfeat/wp-g-v5-nogoal" ready --reason "x" 2>&1)"; n_rc=$?; set -e
-    if [[ "$n_rc" -ne 0 ]] && echo "$n_out" | grep -qi 'ready refused' \
+    if [[ "$n_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$n_out" \
        && [[ "$(read_status "$gfeat/wp-g-v5-nogoal/overview.md")" == "hardened" ]]; then
         ok "(n) schema_version:5 goal-less WP refused at →ready"
     else
@@ -1489,8 +1489,8 @@ open(path, "w", encoding="utf-8").write("\n".join(lines))
 PY
     local p_out p_rc
     set +e; p_out="$(bash "$SELF" "$gfeat/wp-g-v5-goal" ready --reason "x" 2>&1)"; p_rc=$?; set -e
-    if [[ "$p_rc" -ne 0 ]] && echo "$p_out" | grep -qi 'ready refused' \
-       && ! echo "$p_out" | grep -qi 'schema_version >= 5 requires a goal' \
+    if [[ "$p_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$p_out" \
+       && ! grep -qi 'schema_version >= 5 requires a goal' <<<"$p_out" \
        && [[ "$(read_status "$gfeat/wp-g-v5-goal/overview.md")" == "hardened" ]]; then
         ok "(p) schema_version:5 WITH goal: block unaffected by new rule (hash-gate refusal instead)"
     else
@@ -1534,7 +1534,7 @@ EOF
     # (l) NEGATIVE — born null-stamped, spec→ready --mode auto REFUSED (the bug)
     local l_out l_rc
     set +e; l_out="$(bash "$SELF" "$gfeat/wp-g-fast" ready --mode auto --reason "fast-path: route=fast" 2>&1)"; l_rc=$?; set -e
-    if [[ "$l_rc" -ne 0 ]] && echo "$l_out" | grep -qi 'ready refused' \
+    if [[ "$l_rc" -ne 0 ]] && grep -qi 'ready refused' <<<"$l_out" \
        && [[ "$(read_status "$gfeat/wp-g-fast/overview.md")" == "spec" ]]; then
         ok "(l) fast-route spec→ready --mode auto refused while goal hash unrecorded"
     else
@@ -1706,7 +1706,7 @@ EOF
     _mk_reharden_wp "$gfeat/wp-g-reharden-bare" wp-g-reharden-bare
     local u_out u_rc
     set +e; u_out="$(bash "$SELF" "$gfeat/wp-g-reharden-bare" hardened --reason "just reopen" 2>&1)"; u_rc=$?; set -e
-    if [[ "$u_rc" -ne 0 ]] && echo "$u_out" | grep -qi 'requires --mode evidence' \
+    if [[ "$u_rc" -ne 0 ]] && grep -qi 'requires --mode evidence' <<<"$u_out" \
        && [[ "$(read_status "$gfeat/wp-g-reharden-bare/overview.md")" == "ready" ]]; then
         ok "(u) bare --reason ready→hardened revert refused (evidence gate; status unchanged)"
     else
@@ -1732,7 +1732,7 @@ EOF
     set +e; v_out="$(bash "$SELF" "$gfeat/wp-g-reharden-bad" hardened --mode evidence \
                      --evidence "$gfeat/wp-g-reharden-bad/reharden/bad.md" \
                      --reason "re-harden" 2>&1)"; v_rc=$?; set -e
-    if [[ "$v_rc" -ne 0 ]] && echo "$v_out" | grep -qi 'evidence frontmatter must carry' \
+    if [[ "$v_rc" -ne 0 ]] && grep -qi 'evidence frontmatter must carry' <<<"$v_out" \
        && [[ "$(read_status "$gfeat/wp-g-reharden-bad/overview.md")" == "ready" ]]; then
         ok "(v) malformed evidence file (missing summary) refused (status unchanged)"
     else
