@@ -116,6 +116,11 @@ line_of() {
 # ============================================================================
 # Family 1 — validator behaviour over fixtures
 # ============================================================================
+# Script behaviour, never touched by a SKILL.md mutation: the mutate.sh children
+# skip the whole family. Each child re-runs this file, so a script case outside
+# this guard runs 30 times.
+if [ -z "${WAYFIND_MUTATION_CHILD:-}" ]; then
+
 run_rc() { set +e; bash "$1" "$2" >/dev/null 2>&1; RC=$?; set -e; }
 
 # Same, but ALSO captures the validator's stderr into ERR. Used where exit-code
@@ -468,11 +473,6 @@ name=validate-ticket-template-comments
 run_rc "$VALIDATE_TICKET" "$(copy_as ticket-template-comments.md ticket-03-template-comments.md)"
 [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "expected exit 0 on ticket-template-comments.md (as ticket-03-template-comments.md), got $RC"
 
-# The graduated-map and wayfind-status.sh cases below are Family 1 (script
-# behaviour), never touched by a SKILL.md mutation, so the mutate.sh child runs
-# skip them: each child re-runs this whole file, and the suite has a CI budget.
-if [ -z "${WAYFIND_MUTATION_CHILD:-}" ]; then
-
 # --- graduated map end state (validate-map-graduated) ------------------------
 # A graduated map carries graduated_to (PLANS_ROOT-relative, ending in
 # /overview.md) and graduated_on (YYYY-MM-DD). Each invalid variant must exit
@@ -569,7 +569,6 @@ STATUS_FIX="$EVALS_DIR/fixtures/status"
   name=wayfind-status-self-test
   set +e; bash "$STATUS_SH" --self-test >/dev/null 2>&1; RC=$?; set -e
   [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "wayfind-status.sh --self-test exited $RC"
-fi
 
 # --- wayfind-open-items.sh: the read-only open-items view -------------------
 OPEN_ITEMS_SH="$SCRIPTS_DIR/wayfind-open-items.sh"
@@ -621,13 +620,6 @@ oi_dir="$(mktemp -d "$COPY_ROOT/XXXXXX")"
 run_rc "$VALIDATE_MAP" "$oi_dir/map.md"
 [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "validate-map.sh rejects a map carrying a ## Loose items section (exit $RC)"
 
-# The command is discoverable from SKILL.md and its convention is shipped.
-name=doc-open-items-section
-if skgrep 'scripts/wayfind-open-items.sh' && skgrep 'references/open-items.md' \
-   && [ -f "$SKILL_DIR/references/open-items.md" ] \
-   && grep -qF '## Loose items' "$SKILL_DIR/references/open-items.md"; then pass "$name"
-else fail "$name" "SKILL.md lacks the open-items command or its pointer, or references/open-items.md lacks the Loose items convention"; fi
-
 # --- validate-linkage.sh over the linkage fixture tree ----------------------
 # Cross-file invariants: every resolved ticket is pointed at from map
 # `## Decisions so far`; no pointer targets an open ticket; every `resolution:`
@@ -678,6 +670,8 @@ done
 if printf '%s' "$lk_out" | grep -qi 'converg'; then
   fail "$name" "validate-linkage.sh output claims/reports convergence: $lk_out"
 else pass "$name"; fi
+
+fi  # end of Family 1
 
 # ============================================================================
 # Family 2 — contract-documentation checks over SKILL.md
@@ -1144,6 +1138,13 @@ if grep -qE '^## 5\. ' "$BRIEF" && grep -qF 'status: graduated' "$BRIEF" \
    && grep -qF 'graduated_to: <effort-slug>/overview.md' "$BRIEF" \
    && grep -qF 'ends in /overview.md' "$BRIEF" && grep -qF 'graduated_on:' "$BRIEF"; then pass "$name"
 else fail "$name" "graduation-brief.md lacks the §5 graduate step writing status, graduated_to and graduated_on"; fi
+
+# The command is discoverable from SKILL.md and its convention is shipped.
+name=doc-open-items-section
+if skgrep 'scripts/wayfind-open-items.sh' && skgrep 'references/open-items.md' \
+   && [ -f "$SKILL_DIR/references/open-items.md" ] \
+   && grep -qF '## Loose items' "$SKILL_DIR/references/open-items.md"; then pass "$name"
+else fail "$name" "SKILL.md lacks the open-items command or its pointer, or references/open-items.md lacks the Loose items convention"; fi
 
 # ============================================================================
 # Family 3 — trigger evals over the frontmatter description STRING only
