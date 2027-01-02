@@ -129,6 +129,11 @@ jobs:
       - name: goalforge doctor self-test
         run: bash plugins/goalforge/scripts/goalforge-doctor.sh --self-test
 
+      # On its own as well, because inside the suite it could not see that the suite
+      # step is switched off or that its failure is ignored.
+      - name: goalforge suite step check
+        run: bash packages/goalforge/scripts/tests/goalforge-evals-coverage.test.sh
+
       # Pinned: a new release can report new findings and turn a commit red that
       # changed nothing. The first start of pyright downloads its program, so it
       # happens here and not inside the timed step below.
