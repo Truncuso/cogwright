@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -uo pipefail
+x="a word"
+echo "$x" | LC_ALL= grep -q word

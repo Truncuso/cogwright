@@ -116,6 +116,11 @@ line_of() {
 # ============================================================================
 # Family 1 — validator behaviour over fixtures
 # ============================================================================
+# Script behaviour, never touched by a SKILL.md mutation: the mutate.sh children
+# skip the whole family. Each child re-runs this file, so a script case outside
+# this guard runs 30 times.
+if [ -z "${WAYFIND_MUTATION_CHILD:-}" ]; then
+
 run_rc() { set +e; bash "$1" "$2" >/dev/null 2>&1; RC=$?; set -e; }
 
 # Same, but ALSO captures the validator's stderr into ERR. Used where exit-code
@@ -468,11 +473,6 @@ name=validate-ticket-template-comments
 run_rc "$VALIDATE_TICKET" "$(copy_as ticket-template-comments.md ticket-03-template-comments.md)"
 [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "expected exit 0 on ticket-template-comments.md (as ticket-03-template-comments.md), got $RC"
 
-# The graduated-map and wayfind-status.sh cases below are Family 1 (script
-# behaviour), never touched by a SKILL.md mutation, so the mutate.sh child runs
-# skip them: each child re-runs this whole file, and the suite has a CI budget.
-if [ -z "${WAYFIND_MUTATION_CHILD:-}" ]; then
-
 # --- graduated map end state (validate-map-graduated) ------------------------
 # A graduated map carries graduated_to (PLANS_ROOT-relative, ending in
 # /overview.md) and graduated_on (YYYY-MM-DD). Each invalid variant must exit
@@ -569,7 +569,6 @@ STATUS_FIX="$EVALS_DIR/fixtures/status"
   name=wayfind-status-self-test
   set +e; bash "$STATUS_SH" --self-test >/dev/null 2>&1; RC=$?; set -e
   [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "wayfind-status.sh --self-test exited $RC"
-fi
 
 # --- wayfind-open-items.sh: the read-only open-items view -------------------
 OPEN_ITEMS_SH="$SCRIPTS_DIR/wayfind-open-items.sh"
@@ -602,13 +601,13 @@ name=open-items-no-reparse
 oi_runtime() { sed -n '/^# --- argument handling/,$p' "$OPEN_ITEMS_SH"; }
 if [ -z "$(oi_runtime)" ]; then
   fail "$name" "wayfind-open-items.sh lost its '# --- argument handling' marker: the gate has no runtime section to scan"
-elif oi_runtime | grep -qE 'depends_on|claimed_at|ticket_type'; then
+elif grep -qE 'depends_on|claimed_at|ticket_type' < <(oi_runtime); then
   fail "$name" "wayfind-open-items.sh runtime names a ticket-frontmatter field: it must call the sibling scripts, not re-parse"
 else pass "$name"; fi
 
 # NEGATIVE CONTROL: the gate pattern must match a runtime section that re-parses.
 name=control-open-items-no-reparse
-if { oi_runtime; printf 'x=depends_on\n'; } | grep -qE 'depends_on|claimed_at|ticket_type'; then pass "$name"
+if grep -qE 'depends_on|claimed_at|ticket_type' < <(oi_runtime; printf 'x=depends_on\n'); then pass "$name"
 else fail "$name" "the no-reparse pattern does not match an inserted depends_on"; fi
 
 # The Loose items section is read by the view only; the map validator must keep
@@ -620,13 +619,6 @@ oi_dir="$(mktemp -d "$COPY_ROOT/XXXXXX")"
   printf '| a piece of work | 2026-06-01 | open a ticket |\n| no date | | later |\n'; } > "$oi_dir/map.md"
 run_rc "$VALIDATE_MAP" "$oi_dir/map.md"
 [ "$RC" -eq 0 ] && pass "$name" || fail "$name" "validate-map.sh rejects a map carrying a ## Loose items section (exit $RC)"
-
-# The command is discoverable from SKILL.md and its convention is shipped.
-name=doc-open-items-section
-if skgrep 'scripts/wayfind-open-items.sh' && skgrep 'references/open-items.md' \
-   && [ -f "$SKILL_DIR/references/open-items.md" ] \
-   && grep -qF '## Loose items' "$SKILL_DIR/references/open-items.md"; then pass "$name"
-else fail "$name" "SKILL.md lacks the open-items command or its pointer, or references/open-items.md lacks the Loose items convention"; fi
 
 # --- validate-linkage.sh over the linkage fixture tree ----------------------
 # Cross-file invariants: every resolved ticket is pointed at from map
@@ -675,9 +667,11 @@ lk_out=""
 for lk in ok missing-map-pointer empty; do
   set +e; lk_out="$lk_out$(bash "$VALIDATE_LINKAGE" "$LINKAGE/$lk" 2>&1)"; set -e
 done
-if printf '%s' "$lk_out" | grep -qi 'converg'; then
+if grep -qi 'converg' <<<"$lk_out"; then
   fail "$name" "validate-linkage.sh output claims/reports convergence: $lk_out"
 else pass "$name"; fi
+
+fi  # end of Family 1
 
 # ============================================================================
 # Family 2 — contract-documentation checks over SKILL.md
@@ -733,10 +727,6 @@ grad_lc="$(lc "$grad")"
 name=doc-blind-spot-propose-only
 if contains "$grad_lc" "blind-spot" && contains "$grad_lc" "propose-only"; then pass "$name"
 else fail "$name" "graduate flow slice missing blind-spot re-check + propose-only contract"; fi
-
-name=doc-quiz-back-gate
-if contains "$grad_lc" "quiz-back"; then pass "$name"
-else fail "$name" "graduate flow slice missing quiz-back gate"; fi
 
 # graduation ordered sequence: converged precondition must appear BEFORE the
 # user-confirms-transfer step within the graduate flow.
@@ -796,7 +786,7 @@ else fail "$name" "work-flow Dispatch table rows not wired to their interview pr
 
 name=doc-quiz-back-gate-preset
 if contains "$grad_lc" 'preset: quiz-back'; then pass "$name"
-else fail "$name" "graduate flow quiz-back gate not wired to \`preset: quiz-back\` (the bare 'quiz-back' token doc-quiz-back-gate matches is satisfied by the findings/quiz-back.md filename)"; fi
+else fail "$name" "graduate flow quiz-back gate not wired to \`preset: quiz-back\` (the bare word 'quiz-back' is no proof: the file name findings/quiz-back.md holds it)"; fi
 
 name=doc-no-fog-early-exit
 if skgrep "No-fog" && skgrep "goalforge-capture"; then pass "$name"
@@ -915,8 +905,8 @@ grep -qiF -- 'deliberately tolerant' "$VALIDATE_TICKET" \
                                            || missing="$missing depends-on-rationale-comment"
 # and never an exact-two pin anywhere (it would cap a map at 100 tickets):
 # every `ticket-[0-9]{2…}` occurrence in the scripts must be the `{2,}` form.
-if grep -oh 'ticket-\[0-9\]{2[^}]*}' "$VALIDATE_TICKET" "$FRONTIER" \
-     | grep -qv 'ticket-\[0-9\]{2,}'; then missing="$missing exact-two-pin-present"; fi
+if grep -qv 'ticket-\[0-9\]{2,}' \
+     < <(grep -oh 'ticket-\[0-9\]{2[^}]*}' "$VALIDATE_TICKET" "$FRONTIER"); then missing="$missing exact-two-pin-present"; fi
 if [ -z "$missing" ]; then pass "$name"
 else fail "$name" "NN-width pin inconsistent across surfaces:$missing"; fi
 
@@ -1112,7 +1102,7 @@ else fail "$name" "Gotchas slice: converged-vs-fog not rewritten to compose with
 # no longer calls `charting → working` the only status write.
 chart="$(section '## chart flow' '## work flow')"
 name=doc-map-enum-graduated
-if printf '%s\n' "$chart" | grep -E '^status: charting \| working' | grep -qF 'graduated'; then pass "$name"
+if grep -qF 'graduated' < <(grep -E '^status: charting \| working' <<<"$chart"); then pass "$name"
 else fail "$name" "chart-flow map frontmatter enum does not list graduated"; fi
 
 name=doc-stdout-enum-no-graduated
@@ -1135,7 +1125,7 @@ else fail "$name" "auto-phase does not state that a graduated map is terminal (r
 
 # Graduate step 6 names all three keys validate-map.sh requires on a graduated map.
 name=doc-graduate-step6-three-keys
-if printf '%s\n' "$grad" | grep -E '^6\. ' | grep -F 'status: graduated' | grep -F 'graduated_to' | grep -qF 'graduated_on'; then pass "$name"
+if grep -qF 'graduated_on' < <(grep -E '^6\. ' <<<"$grad" | grep -F 'status: graduated' | grep -F 'graduated_to'); then pass "$name"
 else fail "$name" "graduate step 6 does not name status: graduated, graduated_to and graduated_on"; fi
 
 name=doc-graduation-brief-status-write
@@ -1144,6 +1134,13 @@ if grep -qE '^## 5\. ' "$BRIEF" && grep -qF 'status: graduated' "$BRIEF" \
    && grep -qF 'graduated_to: <effort-slug>/overview.md' "$BRIEF" \
    && grep -qF 'ends in /overview.md' "$BRIEF" && grep -qF 'graduated_on:' "$BRIEF"; then pass "$name"
 else fail "$name" "graduation-brief.md lacks the §5 graduate step writing status, graduated_to and graduated_on"; fi
+
+# The command is discoverable from SKILL.md and its convention is shipped.
+name=doc-open-items-section
+if skgrep 'scripts/wayfind-open-items.sh' && skgrep 'references/open-items.md' \
+   && [ -f "$SKILL_DIR/references/open-items.md" ] \
+   && grep -qF '## Loose items' "$SKILL_DIR/references/open-items.md"; then pass "$name"
+else fail "$name" "SKILL.md lacks the open-items command or its pointer, or references/open-items.md lacks the Loose items convention"; fi
 
 # ============================================================================
 # Family 3 — trigger evals over the frontmatter description STRING only

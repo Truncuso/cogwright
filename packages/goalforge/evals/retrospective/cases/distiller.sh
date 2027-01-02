@@ -5,7 +5,8 @@
 # goalforge-retrospect end-to-end over a fixture trace window and asserts the
 # contracted behaviour:
 #
-#   (b) sections present + byte-idempotent (two runs identical)
+#   (b) sections present + byte-idempotent (two runs identical) + the report of
+#       the sample log equals the golden file
 #   (c) routing table maps kinds to the correct learning-routing targets AND the
 #       report CITES rules/common/learning-routing.md as the authority
 #   (d) absent/empty log → explicit empty report, exit 0 (zero-breakage)
@@ -58,6 +59,16 @@ chk "non-issue events filtered out" "! grep -q 'gate.result' '$FD/$REPORT'"
 cp "$FD/$REPORT" "$TMP/first.md"
 "$RETRO" "$FD"
 chk "byte-idempotent across two runs" "diff -q '$TMP/first.md' '$FD/$REPORT' >/dev/null"
+
+# (b) golden report. Line 1 carries the name of the feature folder and is left out.
+FIXTURES="$HERE/fixtures"
+golden_body() { diff <(tail -n +2 "$FIXTURES/golden/$REPORT") <(tail -n +2 "$1") >/dev/null; }
+mkdir -p "$TMP/sample"
+cp "$FIXTURES/sample-feature/$LOG" "$TMP/sample/$LOG"
+"$RETRO" "$TMP/sample"
+chk "the report of the sample log equals the golden file" "golden_body '$TMP/sample/$REPORT'"
+sed 's/^## Issues Chased$/## Issues/' "$TMP/sample/$REPORT" > "$TMP/reworded.md"
+chk "known-bad: a report with another heading differs from the golden file" "! golden_body '$TMP/reworded.md'"
 
 # (c) routing authority cited + per-kind targets
 chk "cites learning-routing authority" "grep -qF 'rules/common/learning-routing.md' '$FD/$REPORT'"
@@ -124,7 +135,7 @@ for s in "total is wrong for an empty list" "export drops the last row"; do
   chk "Issues Chased lists the escaped defect: $s" "grep -qE '^\| [0-9]+ \| escaped-defect \| wp-01 \| $s \|' '$TMP/chased.md'"
 done
 # routed <report> <kind> <target>: the kind's row under Routed Proposals names the target
-routed() { sed -n '/^## Routed Proposals/,$p' "$1" | grep -F "| $2 | " | grep -qF -- "$3"; }
+routed() { grep -qF -- "$3" < <(sed -n '/^## Routed Proposals/,$p' "$1" | grep -F "| $2 | "); }
 chk "escaped-defect routes to the test guidance" "routed '$FD5/$REPORT' escaped-defect references/test-design.md"
 chk "spec-gap keeps its target" "routed '$FD5/$REPORT' spec-gap 'durable fact → \`.memory/\` or a rule'"
 # known-bad: without its routing row the kind falls back to the general rule

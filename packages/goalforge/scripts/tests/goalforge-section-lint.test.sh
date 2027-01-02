@@ -35,7 +35,7 @@ fi
 
 # ── known-bad: extra '## Notes' section -> exit 2, reason on stderr ─────────
 OUT="$(bash "$LINT" "$FIX/bad-extra-section.md" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -qi 'notes'; then
+if [ "$rc" -eq 2 ] && grep -qi 'notes' <<<"$OUT"; then
     ok "extra-section fixture -> exit 2 naming the offending section"
 else
     bad "extra-section fixture -> exit 2 naming the offending section (rc=$rc)"
@@ -53,7 +53,7 @@ fi
 
 # ── zero-H2 fixture -> exit 2, reason names the missing C1 sections ─────────
 OUT="$(bash "$LINT" "$FIX/bad-zero-sections.md" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && printf '%s' "$OUT" | grep -qi 'missing C1 H2 section' && ! printf '%s' "$OUT" | grep -qi 'disallowed H2 section(s): $'; then
+if [ "$rc" -eq 2 ] && grep -qi 'missing C1 H2 section' <<<"$OUT" && ! grep -qi 'disallowed H2 section(s): $' <<<"$OUT"; then
     ok "zero-H2 fixture -> exit 2, reports missing sections (not empty disallowed list)"
 else
     bad "zero-H2 fixture -> exit 2, reports missing sections (rc=$rc)"

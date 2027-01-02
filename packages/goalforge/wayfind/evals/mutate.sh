@@ -23,7 +23,8 @@
 # capped at 8), each in its own $WORK/<case-name>/ dir; results are reported in
 # MUTATIONS order. A child that dies without a verdict counts as a failure.
 #
-# All paths resolve relative to THIS script (BASH_SOURCE), never cwd.
+# All paths resolve relative to THIS script (BASH_SOURCE), never cwd. Needs
+# bash 5, like evals/lib/pool.sh, which it sources.
 
 set -euo pipefail
 
@@ -42,9 +43,11 @@ failed_names=""
 fail() { printf 'FAIL [mutate:%s]: %s\n' "$1" "$2" >&2; fail_count=$((fail_count + 1)); failed_names="${failed_names} $1"; }
 pass() { printf 'ok   [mutate:%s]\n' "$1"; }
 
+# shellcheck source=/dev/null
+source "$SKILL_DIR/../evals/lib/pool.sh"
 WORK="$(mktemp -d)"
-# kill still-running mutation children first (e.g. on SIGTERM), then clean up.
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$WORK"' EXIT
+# stop still-running mutation children first (e.g. on SIGTERM), then clean up.
+trap 'pool_stop || true; rm -rf "$WORK"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -136,18 +139,10 @@ run_one() {
 
 # Bounded concurrency (CI budget: spec D4 keeps the eval-suites step under 60s).
 # WAYFIND_MUTATE_JOBS overrides; default is the CPU count capped at 8.
-jobs_max="${WAYFIND_MUTATE_JOBS:-}"
-if [ -z "$jobs_max" ]; then
-  jobs_max="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
-  [ "$jobs_max" -gt 8 ] && jobs_max=8
-fi
+jobs_max="${WAYFIND_MUTATE_JOBS:-$(pool_jobs 8)}"
 case "$jobs_max" in
   ''|*[!0-9]*|0) printf 'mutate.sh: WAYFIND_MUTATE_JOBS must be a positive integer, got %s\n' "$jobs_max" >&2; exit 2 ;;
 esac
-# `wait -n` needs bash >= 4.3; older bash runs the children one at a time.
-if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
-  jobs_max=1
-fi
 
 # Work dirs are keyed by case name: a duplicate name would share one dir and the
 # last verdict would mask the other. Reject duplicates before spawning anything.
@@ -157,16 +152,13 @@ if [ -n "$dup_names" ]; then
   exit 2
 fi
 
-running=0
+pool_init "$jobs_max" "$WORK/.pool"
+key=0
 for m in "${MUTATIONS[@]}"; do
-  if [ "$running" -ge "$jobs_max" ]; then
-    if [ "$jobs_max" -eq 1 ]; then wait || true; else wait -n || true; fi
-    running=$((running - 1))
-  fi
-  run_one "${m%%|*}" "${m#*|}" &
-  running=$((running + 1))
+  key=$((key + 1))
+  pool_run "$key" "${m%%|*}" run_one "${m%%|*}" "${m#*|}"
 done
-wait || true
+pool_wait
 
 # Collect in MUTATIONS order so the report is deterministic.
 for m in "${MUTATIONS[@]}"; do

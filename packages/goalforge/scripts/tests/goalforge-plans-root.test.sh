@@ -19,20 +19,20 @@ printf -- '---\nname: feat\nstatus: spec\n---\n' > "$WORK/wb/feat/overview.md"
 
 for s in status validate; do
   OUT="$(cd "$WORK/wb" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-$s.sh" 2>&1)"; RC=$?
-  { [ "$RC" -eq 2 ] && echo "$OUT" | grep -q 'SDD_PLANS_DIR'; } \
+  { [ "$RC" -eq 2 ] && grep -q 'SDD_PLANS_DIR' <<<"$OUT"; } \
     && chk "$s: workbench layout, no override -> exit 2 naming SDD_PLANS_DIR" pass \
     || chk "$s: workbench layout (rc=$RC out=$OUT)" fail
 done
 
 # --quiet (session-end hook contract): one-line summary, always exit 0
 OUT="$(cd "$WORK/wb" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-validate.sh" --quiet 2>&1)"; RC=$?
-{ [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l)" -eq 1 ] && echo "$OUT" | grep -q 'SDD_PLANS_DIR'; } \
+{ [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l)" -eq 1 ] && grep -q 'SDD_PLANS_DIR' <<<"$OUT"; } \
   && chk "validate --quiet: workbench layout -> exit 0, one line" pass \
   || chk "validate --quiet: workbench layout (rc=$RC out=$OUT)" fail
 
 # the override still works
 OUT="$(cd "$WORK/wb" && SDD_PLANS_DIR="$WORK/wb" HOME="$WORK/home" bash "$SCRIPTS/goalforge-status.sh" 2>&1)"; RC=$?
-{ [ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'feat'; } \
+{ [ "$RC" -eq 0 ] && grep -q 'feat' <<<"$OUT"; } \
   && chk "status: SDD_PLANS_DIR=<root> reads the workbench root" pass \
   || chk "status: SDD_PLANS_DIR override (rc=$RC out=$OUT)" fail
 
@@ -41,7 +41,7 @@ mkdir -p "$WORK/n/plans/feat" "$WORK/n/other"; git -C "$WORK/n" init -q
 printf -- '---\nname: feat\nstatus: spec\n---\n' > "$WORK/n/plans/feat/overview.md"
 printf -- '---\nname: o\nstatus: spec\n---\n' > "$WORK/n/other/overview.md"
 OUT="$(cd "$WORK/n" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-status.sh" 2>&1)"; RC=$?
-{ [ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'feat'; } \
+{ [ "$RC" -eq 0 ] && grep -q 'feat' <<<"$OUT"; } \
   && chk "status: repo with plans/ unaffected" pass || chk "status: repo with plans/ (rc=$RC)" fail
 
 # archive-batch (wp-04 T6, b11): refusal from the shared resolver, no file changed
@@ -49,7 +49,7 @@ mkdir -p "$WORK/nb"; git -C "$WORK/nb" init -q; echo r > "$WORK/nb/README.md"
 before="$(cd "$WORK/nb" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
 OUT="$(cd "$WORK/nb" && env -u SDD_PLANS_DIR HOME="$WORK/home" bash "$SCRIPTS/goalforge-archive-batch.sh" 2>&1 >/dev/null)"; RC=$?
 after="$(cd "$WORK/nb" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
-{ [ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'SDD_PLANS_DIR' && [ "$before" = "$after" ]; } \
+{ [ "$RC" -ne 0 ] && grep -q 'SDD_PLANS_DIR' <<<"$OUT" && [ "$before" = "$after" ]; } \
   && chk "archive-batch: git repo without plans/, no override -> refused naming SDD_PLANS_DIR, no file changed" pass \
   || chk "archive-batch: no plans root (rc=$RC out=$OUT)" fail
 OUT="$(cd "$WORK/nb" && SDD_PLANS_DIR="$WORK/n/plans" HOME="$WORK/home" bash "$SCRIPTS/goalforge-archive-batch.sh" 2>&1)"; RC=$?

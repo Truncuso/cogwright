@@ -311,7 +311,7 @@ range_no_prior_link() {  # b2(i): C1 never linked
 range_non_ancestor() {  # b2(ii): linked side-branch S, unlinked main-line M, C2 on M
     local TRANSITION="$1" s c2
     fresh; range_wp
-    git -C "$CR" ls-tree -r --name-only merge-miss -- src/del.sh | grep -q . || { echo "      - range-non-ancestor: fixture broken, merge-miss does not hold del.sh"; return 1; }
+    grep -q . < <(git -C "$CR" ls-tree -r --name-only merge-miss -- src/del.sh) || { echo "      - range-non-ancestor: fixture broken, merge-miss does not hold del.sh"; return 1; }
     git -C "$CR" checkout -q -b side-del merge-miss
     echo s1 >"$CR/src/a.sh"; rm "$CR/src/del.sh"; s="$(code_commit "side: delete del.sh")"
     git -C "$CR" checkout -q main
@@ -321,7 +321,7 @@ range_non_ancestor() {  # b2(ii): linked side-branch S, unlinked main-line M, C2
     [[ $RC -eq 0 ]] || { echo "      - range-non-ancestor: implemented -> executing refused: $OUT"; return 1; }
     echo a5 >"$CR/src/a.sh"; c2="$(code_commit "fix: a.sh")"
     ! git -C "$CR" merge-base --is-ancestor "$s" "$c2" || { echo "      - range-non-ancestor: fixture broken, S is an ancestor of C2"; return 1; }
-    git -C "$CR" ls-tree -r --name-only "$c2^" -- src/del.sh | grep -q . && { echo "      - range-non-ancestor: fixture broken, M holds del.sh"; return 1; }
+    grep -q . < <(git -C "$CR" ls-tree -r --name-only "$c2^" -- src/del.sh) && { echo "      - range-non-ancestor: fixture broken, M holds del.sh"; return 1; }
     run "$PR" "$WPR" implemented --commit "$c2" --code-root "$CR"
     range_refused range-non-ancestor 1
 }

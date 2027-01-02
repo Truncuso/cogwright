@@ -191,8 +191,8 @@ mktrace "$B1" wp-harden-high 1200000
 bash "$STOP" "$B1/wp-harden-high" --dispatch "$DISP_NULL" >/dev/null 2>&1; rcb1=$?
 WARN_ROW="$(grep '"type":"harden.warn"' "$B1/trace-events.jsonl" 2>/dev/null)"
 if [ "$rcb1" -eq 0 ] && [ -n "$WARN_ROW" ] && \
-   printf '%s' "$WARN_ROW" | grep -q '"threshold":1150000' && \
-   printf '%s' "$WARN_ROW" | grep -q '"tokens":1200000'; then
+   grep -q '"threshold":1150000' <<<"$WARN_ROW" && \
+   grep -q '"tokens":1200000' <<<"$WARN_ROW"; then
     ok "b7(1): 1.2M panel + ceiling null + env unset -> exit 0 + harden.warn threshold=1150000"
 else
     bad "b7(1): 1.2M panel + ceiling null + env unset -> exit 0 + harden.warn threshold=1150000 (rc=$rcb1)"
@@ -217,8 +217,8 @@ fi
 B3="$(mkfeat b7-rounds trace-b7-rounds2.jsonl)"
 bash "$STOP" "$B3/wp-harden-high" --dispatch "$DISP_NULL" >/dev/null 2>&1; rcb3=$?
 PARK_ROW="$(grep '"type":"harden.parked"' "$B3/trace-events.jsonl" 2>/dev/null)"
-if [ "$rcb3" -eq 3 ] && printf '%s' "$PARK_ROW" | grep -q '"reason":"round-cap"' \
-   && printf '%s' "$PARK_ROW" | grep -q '"rounds":2'; then
+if [ "$rcb3" -eq 3 ] && grep -q '"reason":"round-cap"' <<<"$PARK_ROW" \
+   && grep -q '"rounds":2' <<<"$PARK_ROW"; then
     ok "b7(3): rounds-2 fixture -> exit 3 + harden.parked reason round-cap, rounds 2"
 else
     bad "b7(3): rounds-2 fixture -> exit 3 + harden.parked reason round-cap, rounds 2 (rc=$rcb3)"

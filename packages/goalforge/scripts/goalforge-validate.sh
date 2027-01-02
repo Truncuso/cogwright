@@ -141,7 +141,7 @@ EOF
 
     # (a) goal block matches its approved hash → no evolved-goal error, exit 0.
     out="$(bash "$SELF" --strict --show "$pr" 2>&1)"; rc=$?
-    if [[ "$rc" -eq 0 ]] && ! echo "$out" | grep -qi 'evolved-goal'; then
+    if [[ "$rc" -eq 0 ]] && ! grep -qi 'evolved-goal' <<<"$out"; then
         ok "evolved-goal-clean"
     else
         echo "$out" >&2; no "evolved-goal-clean (rc=$rc)"
@@ -155,7 +155,7 @@ t = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(t.replace("the thing is done", "the thing is DONE-NOW"))
 PY
     out="$(bash "$SELF" --strict --show "$pr" 2>&1)"; rc=$?
-    if [[ "$rc" -ne 0 ]] && echo "$out" | grep -qi 'evolved-goal'; then
+    if [[ "$rc" -ne 0 ]] && grep -qi 'evolved-goal' <<<"$out"; then
         ok "evolved-goal-detected"
     else
         echo "$out" >&2; no "evolved-goal-detected (rc=$rc)"
@@ -198,7 +198,7 @@ EOF
     #     status — the old ready+ filter would have skipped it), ERROR under --strict.
     _write_nhs_wp hardened
     out="$(bash "$SELF" --strict --show "$pr" 2>&1)"; rc=$?
-    if [[ "$rc" -ne 0 ]] && echo "$out" | grep -q 'non-hash-stamp'; then
+    if [[ "$rc" -ne 0 ]] && grep -q 'non-hash-stamp' <<<"$out"; then
         ok "non-hash-stamp-unconditional"
     else
         echo "$out" >&2; no "non-hash-stamp-unconditional (rc=$rc)"
@@ -208,7 +208,7 @@ EOF
     #     (distinctness — a garbage stamp is one error, not two).
     _write_nhs_wp ready
     out="$(bash "$SELF" --strict --show "$pr" 2>&1)"; rc=$?
-    if echo "$out" | grep -q 'non-hash-stamp' && ! echo "$out" | grep -qi 'evolved-goal'; then
+    if grep -q 'non-hash-stamp' <<<"$out" && ! grep -qi 'evolved-goal' <<<"$out"; then
         ok "non-hash-stamp-distinct-from-evolved"
     else
         echo "$out" >&2; no "non-hash-stamp-distinct-from-evolved (rc=$rc)"
@@ -285,13 +285,13 @@ EOF
 
     out="$(bash "$SELF" --strict --show "$mono_pr" 2>&1)"; rc=$?
     # (a) coherent WP (spec + pending task) raises no monotonicity error
-    if echo "$out" | grep -i 'monoton' | grep -q 'wp-01-coh'; then
+    if grep -q 'wp-01-coh' < <(grep -i 'monoton' <<<"$out"); then
         echo "$out" >&2; no "monotonicity-coherent-clean"
     else
         ok "monotonicity-coherent-clean"
     fi
     # (b) zombie WP (spec, all tasks verified) is flagged (ERROR under --strict)
-    if [[ "$rc" -ne 0 ]] && echo "$out" | grep -i 'monoton' | grep -q 'wp-02-zom'; then
+    if [[ "$rc" -ne 0 ]] && grep -q 'wp-02-zom' < <(grep -i 'monoton' <<<"$out"); then
         ok "monotonicity-zombie-detected"
     else
         echo "$out" >&2; no "monotonicity-zombie-detected (rc=$rc)"
@@ -590,7 +590,7 @@ EOF
 
     # (a) high-confidence missing path on a verified task ⇒ ERROR message AND, under
     #     --strict, a non-zero exit.
-    if echo "$vout" | grep -i 'verify-path' | grep -q '__goalforge_missing_fixture__' \
+    if grep -q '__goalforge_missing_fixture__' < <(grep -i 'verify-path' <<<"$vout") \
         && [[ "$vrc" -ne 0 ]]; then
         ok "verify-path-missing-error"
     else
@@ -598,28 +598,28 @@ EOF
     fi
 
     # (b) tmp/ evidence path ⇒ WARN (verify-path branch, downgraded from ERROR)
-    if echo "$vout" | grep -i 'verify-path' | grep -qi 'tmp/'; then
+    if grep -qi 'tmp/' < <(grep -i 'verify-path' <<<"$vout"); then
         ok "verify-path-tmp-warn"
     else
         echo "$vout" >&2; no "verify-path-tmp-warn"
     fi
 
     # (c) first verb token not on PATH ⇒ verb-lint WARN (string is NEVER executed)
-    if echo "$vout" | grep -i 'verify-verb' | grep -q '__goalforge_bogus_verb__'; then
+    if grep -q '__goalforge_bogus_verb__' < <(grep -i 'verify-verb' <<<"$vout"); then
         ok "verb-lint-not-on-path"
     else
         echo "$vout" >&2; no "verb-lint-not-on-path"
     fi
 
     # (d) negated file-existence test ⇒ NO verify-path finding attributed to that task
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-04-vneg'; then
+    if grep -q 'task-04-vneg' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-negated-not-errored"
     else
         ok "verify-path-negated-not-errored"
     fi
 
     # (e) expects_absent path that STILL EXISTS ⇒ ERROR message AND --strict non-zero.
-    if echo "$vout" | grep -i 'verify-path' | grep 'expects_absent' | grep -q 'present.sh' \
+    if grep -q 'present.sh' < <(grep -i 'verify-path' <<<"$vout" | grep 'expects_absent') \
         && [[ "$vrc" -ne 0 ]]; then
         ok "expects-absent-present-error"
     else
@@ -627,63 +627,63 @@ EOF
     fi
 
     # (f) expects_absent path that is MISSING ⇒ NO finding attributed to that task.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-06-vea-missing'; then
+    if grep -q 'task-06-vea-missing' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "expects-absent-missing-suppressed"
     else
         ok "expects-absent-missing-suppressed"
     fi
 
     # (g) quoted-var suffix (`"$b"/report.md`) ⇒ NO verify-path finding for that task.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-07-vqvar'; then
+    if grep -q 'task-07-vqvar' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-quoted-var-suffix-not-errored"
     else
         ok "verify-path-quoted-var-suffix-not-errored"
     fi
 
     # (h) single-star glob (`out/*.md`) ⇒ NO verify-path finding for that task.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-08-vglob'; then
+    if grep -q 'task-08-vglob' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-single-star-glob-not-errored"
     else
         ok "verify-path-single-star-glob-not-errored"
     fi
 
     # (i) quoted slash-containing pattern stays dropped ⇒ NO verify-path finding.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-09-vqpat'; then
+    if grep -q 'task-09-vqpat' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-quoted-pattern-still-dropped"
     else
         ok "verify-path-quoted-pattern-still-dropped"
     fi
 
     # (j) `**` glob stays dropped ⇒ NO verify-path finding.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-10-vdglob'; then
+    if grep -q 'task-10-vdglob' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-double-star-glob-still-dropped"
     else
         ok "verify-path-double-star-glob-still-dropped"
     fi
 
     # (k) commented path reference skipped line-wise ⇒ NO verify-path finding.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-11-vcomment'; then
+    if grep -q 'task-11-vcomment' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-comment-line-skipped"
     else
         ok "verify-path-comment-line-skipped"
     fi
 
     # (l) mid-word-opened quoted span ⇒ NO verify-path finding for that task.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-12-vmidq'; then
+    if grep -q 'task-12-vmidq' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-midword-quoted-span-dropped"
     else
         ok "verify-path-midword-quoted-span-dropped"
     fi
 
     # (m) unquoted `$` expansion ⇒ NO verify-path finding for that task.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-13-vexpand'; then
+    if grep -q 'task-13-vexpand' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-unquoted-expansion-dropped"
     else
         ok "verify-path-unquoted-expansion-dropped"
     fi
 
     # (n) literal `?` / `[` glob metacharacters ⇒ NO verify-path finding.
-    if echo "$vout" | grep -i 'verify-path' | grep -q 'task-14-vqglob'; then
+    if grep -q 'task-14-vqglob' < <(grep -i 'verify-path' <<<"$vout"); then
         echo "$vout" >&2; no "verify-path-question-bracket-glob-dropped"
     else
         ok "verify-path-question-bracket-glob-dropped"
@@ -691,8 +691,8 @@ EOF
 
     # (o) unbalanced quote ⇒ no traceback anywhere in the run AND no verify-path
     #     finding for that task (the ValueError degrade path).
-    if echo "$vout" | grep -q 'Traceback (most recent call last)' \
-        || { echo "$vout" | grep -i 'verify-path' | grep -q 'task-15-vunbal'; }; then
+    if grep -q 'Traceback (most recent call last)' <<<"$vout" \
+        || { grep -q 'task-15-vunbal' < <(grep -i 'verify-path' <<<"$vout"); }; then
         echo "$vout" >&2; no "verify-path-unbalanced-quote-degrades"
     else
         ok "verify-path-unbalanced-quote-degrades"
@@ -701,15 +701,15 @@ EOF
     # (p) apostrophe word dropped BUT the unrelated candidate on the same line is
     #     still reported ⇒ the drop is word-scoped, not line-scoped.
     vapos="$(echo "$vout" | grep -i 'verify-path' | grep 'task-16-vapos')"
-    if echo "$vapos" | grep -q '__gf_apos__/real.md' \
-        && ! echo "$vapos" | grep -q "it's"; then
+    if grep -q '__gf_apos__/real.md' <<<"$vapos" \
+        && ! grep -q "it's" <<<"$vapos"; then
         ok "verify-path-apostrophe-drop-is-word-scoped"
     else
         echo "$vout" >&2; no "verify-path-apostrophe-drop-is-word-scoped"
     fi
 
     # (q) a QUOTED `! -f` pattern must not suppress the line ⇒ path still ERRORs.
-    if echo "$vout" | grep -i 'verify-path' | grep 'task-17-vqneg' | grep -q '__gf_qneg__/real.md'; then
+    if grep -q '__gf_qneg__/real.md' < <(grep -i 'verify-path' <<<"$vout" | grep 'task-17-vqneg'); then
         ok "verify-path-quoted-negation-does-not-suppress"
     else
         echo "$vout" >&2; no "verify-path-quoted-negation-does-not-suppress"
@@ -804,8 +804,8 @@ EOF
 
     # (r) bare `*` gitignore ⇒ escape hatch does NOT apply ⇒ ERROR (not WARN).
     giout="$(bash "$SELF" --show "$giA_pr" 2>&1)"
-    if echo "$giout" | grep -i 'verify-path' | grep '__gf_catchall__' | grep -qi 'does not exist' \
-        && ! echo "$giout" | grep -i 'verify-path' | grep '__gf_catchall__' | grep -qi 'gitignored'; then
+    if grep -qi 'does not exist' < <(grep -i 'verify-path' <<<"$giout" | grep '__gf_catchall__') \
+        && ! grep -qi 'gitignored' < <(grep -i 'verify-path' <<<"$giout" | grep '__gf_catchall__'); then
         ok "verify-path-gitignore-catchall-not-escaped"
     else
         echo "$giout" >&2; no "verify-path-gitignore-catchall-not-escaped"
@@ -815,8 +815,8 @@ EOF
     #     "gitignored" (never ERROR) — proves the fix did not break the
     #     legitimate case (a repo-specific deliberately-untracked path).
     giout="$(bash "$SELF" --show "$giB_pr" 2>&1)"
-    if echo "$giout" | grep -i 'verify-path' | grep '__gf_catchall__' | grep -qi 'gitignored' \
-        && ! echo "$giout" | grep -i 'verify-path' | grep '__gf_catchall__' | grep -qi 'does not exist'; then
+    if grep -qi 'gitignored' < <(grep -i 'verify-path' <<<"$giout" | grep '__gf_catchall__') \
+        && ! grep -qi 'does not exist' < <(grep -i 'verify-path' <<<"$giout" | grep '__gf_catchall__'); then
         ok "verify-path-gitignore-specific-still-escaped"
     else
         echo "$giout" >&2; no "verify-path-gitignore-specific-still-escaped"
@@ -827,8 +827,8 @@ EOF
     # (already populated above) with a slug that names nothing under it.
     local featout featrc
     featout="$(bash "$SELF" "$vpr" --feature __goalforge_nonexistent_feature__ 2>&1)"; featrc=$?
-    if [[ "$featrc" -ne 0 ]] && echo "$featout" | grep -qi 'ERROR' \
-        && ! echo "$featout" | grep -qi 'clean'; then
+    if [[ "$featrc" -ne 0 ]] && grep -qi 'ERROR' <<<"$featout" \
+        && ! grep -qi 'clean' <<<"$featout"; then
         ok "feature-not-found-errors"
     else
         echo "$featout" >&2; no "feature-not-found-errors (rc=$featrc)"

@@ -523,7 +523,7 @@ fi
 # decision_ref at all — reuse the leaf-exit-1 scenario from case 8.
 STUB_EXIT=1 run_so_pinned dispatch-default.yaml spec-no-egress.md
 SKIPPED_LINE="$(grep 'second_opinion.skipped' "$FEATURE/trace-events.jsonl" | tail -1)"
-if [[ -n "$SKIPPED_LINE" ]] && ! printf '%s' "$SKIPPED_LINE" | grep -q '"decision_ref"'; then
+if [[ -n "$SKIPPED_LINE" ]] && ! grep -q '"decision_ref"' <<<"$SKIPPED_LINE"; then
     ok "second_opinion.skipped rows carry no decision_ref"
 else
     bad "second_opinion.skipped rows carry no decision_ref"

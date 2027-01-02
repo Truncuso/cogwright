@@ -185,7 +185,7 @@ run_suite() {
 
 case "$mode" in
     suite)
-        row="$(suite_rows | awk -v n="$want_suite" '$1 == n { print; exit }')"
+        row="$(suite_rows | awk -v n="$want_suite" '$1 == n && !found { print; found = 1 }')"
         [ -n "$row" ] || { printf 'error: no suite %s in %s\n' "$want_suite" "$SUITES_FILE" >&2; exit 2; }
         # shellcheck disable=SC2086
         set -- $row "$@"

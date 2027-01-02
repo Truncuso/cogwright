@@ -52,7 +52,7 @@ echo "[trigger-3] SKILL.md description field does NOT reference legacy GSD surfa
 FRONTMATTER=$(awk '/^---$/{c++; if(c==2) exit} c==1' "$SKILL_MD")
 DESCRIPTION=$(printf '%s\n' "$FRONTMATTER" | awk '/^description:/{p=1} p && /^[a-z]/ && !/^description:/{p=0} p{print}')
 for term in "GitHub issues" "triage label" "10-state"; do
-    if printf '%s\n' "$DESCRIPTION" | grep -qiF "$term"; then
+    if grep -qiF "$term" <<<"$DESCRIPTION"; then
         fail "description field must NOT contain '$term'"
     else
         pass "description field has no mention of '$term'"

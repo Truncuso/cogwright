@@ -283,7 +283,7 @@ EOF
     printf -- '---\nroute: wave\n---\n## Goal\n\nanything\n' > "$d/pinwave.md"
     err="$(classify "$d/pinwave.md" 2>&1 >/dev/null)"
     out="$(classify "$d/pinwave.md" 2>/dev/null)"
-    if echo "$err" | grep -q "route: 'wave' is retired" \
+    if grep -q "route: 'wave' is retired" <<<"$err" \
        && [[ "$(field "$out" .route)" == "standard" && "$(field "$out" .confidence)" == "pinned" ]]; then
         ok "F13 pinned wave -> WARN + standard/pinned ok"
     else no "F13 pinned wave -> err='$err' out='$out'"; fi
@@ -293,7 +293,7 @@ EOF
     printf -- '---\nroute: fsat\n---\n## Goal\n\nrename one helper\n' > "$d/badroute.md"
     err="$(classify "$d/badroute.md" 2>&1 >/dev/null)"
     out="$(classify "$d/badroute.md" 2>/dev/null)"
-    if echo "$err" | grep -q "unrecognized route: 'fsat'" \
+    if grep -q "unrecognized route: 'fsat'" <<<"$err" \
        && [[ "$(field "$out" .route)" == "fast" && "$(field "$out" .confidence)" == "clear" ]]; then
         ok "F14 unrecognized route -> WARN + reclassify fast/clear ok"
     else no "F14 unrecognized route -> err='$err' out='$out'"; fi

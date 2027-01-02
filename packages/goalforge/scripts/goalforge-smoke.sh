@@ -290,7 +290,10 @@ assert_end_state() {
     # The --mode flag is documentary at the transition layer (mode defaults to
     # auto); the discriminating evidence for the pinned auto-advance is the
     # signal-scoped reason ON the ready row, asserted together with its mode.
-    grep -F '"to": "ready"' "$LEDGER" | grep -F '"mode": "auto"' | grep -qF 'signal-scoped auto-advance' \
+    # Stored first: in < <(...) a grep that finds nothing would fire the ERR trap.
+    local auto_ready
+    auto_ready="$(grep -F '"to": "ready"' "$LEDGER" | grep -F '"mode": "auto"')" || auto_ready=""
+    grep -qF 'signal-scoped auto-advance' <<<"$auto_ready" \
         || fail "ready row does not carry mode=auto with the signal-scoped auto-advance reason"
 
     local rows

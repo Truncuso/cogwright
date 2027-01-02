@@ -7,7 +7,7 @@
 #   b2  scripts/goalforge-harness-check.sh exit codes per fixture environment,
 #       run under a PATH shim so the outcome never depends on the host toolchain.
 #   b3  execute/SKILL.md and dispatch-resolution.md mark every vocabulary
-#       primitive they name and stay within the 125-line cap.
+#       primitive they name.
 #   b4  the execute-entry invocation span sits before `## 2` and, extracted and
 #       run, reproduces the b2 outcomes.
 #
@@ -111,7 +111,7 @@ check_b1() {
   # ruled name floor, deriving the toolchain from the doctor, not from the vocab
   doctor_deps="$(sed -n 's/^DEPS=(\(.*\))/\1/p' "$DOCTOR")"
   for n in "Agent tool" "Workflow tool" AskUserQuestion PyYAML $doctor_deps; do
-    vocab_names "$vocab" | grep -qxF -- "$n" || { echo "    vocabulary lacks ruled name: $n"; rc=1; }
+    grep -qxF -- "$n" < <(vocab_names "$vocab") || { echo "    vocabulary lacks ruled name: $n"; rc=1; }
   done
   # every session tool has at least one hit (non-empty assertion)
   for n in "Agent tool" "Workflow tool" AskUserQuestion; do
@@ -121,7 +121,7 @@ check_b1() {
   while IFS= read -r name; do
     grep -qwF -- "$name" "$@" 2>/dev/null || continue
     hits=$((hits+1))
-    cut -f1 <<<"$rows" | grep -qxF -- "$name" || { echo "    no table row for named primitive: $name"; rc=1; }
+    grep -qxF -- "$name" < <(cut -f1 <<<"$rows") || { echo "    no table row for named primitive: $name"; rc=1; }
   done < <(vocab_names "$vocab")
   # row shape + hard-required set == the OQ3 floor
   local prim kind avail class needs degrade floor got
@@ -176,7 +176,7 @@ check_b4() {
   [[ -n "$span_ln" ]] || { echo "    no check span in $(basename "$f")"; return 1; }
   [[ -n "$h2_ln" && "$span_ln" -lt "$h2_ln" ]] || { echo "    span not before ## 2"; rc=1; }
   span="$(grep -oE -- "$SPAN_RE" "$f" | head -1)"; span="${span#\`}"; span="${span%\`}"
-  grep -F -- "$span" "$f" | grep -qE 'non-zero exit stops the run per §5.*exit 1.*exit 2' \
+  grep -qE 'non-zero exit stops the run per §5.*exit 1.*exit 2' < <(grep -F -- "$span" "$f") \
     || { echo "    span line lacks the non-zero-exit stop (§5, exit 1/2)"; rc=1; }
   for env in missing-degradable missing-hard-required; do
     case "$env" in missing-degradable) src=env-missing-degradable.txt ;; *) src=env-missing-hard.txt ;; esac
@@ -224,7 +224,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'grep -q "=absent" "$1" && exit 1' 'exit 0' 
 expect_red "(b2) checker trusting declarations, never probing" check_b2 "$T/trusting.sh"
 
 # ── b3 ──────────────────────────────────────────────────────────────────────
-echo "[ b3: markings and line cap ]"
+echo "[ b3: markings ]"
 for f in "$EXEC" "$DISP"; do
   if out="$(check_b3 "$f")"; then ok "$(basename "$f"): every named primitive marked"; else bad "$(basename "$f")"; echo "$out"; fi
   command sed "s#$PTR##g" "$f" > "$T/nopointer-$(basename "$f")"
@@ -232,8 +232,6 @@ for f in "$EXEC" "$DISP"; do
 done
 command sed '/^4\. Before any dispatch/ s/hard-required per `references\/harness-dependencies.md`: /hard-required per `references\/harness-dependencies.md`: Workflow tool, /' "$EXEC" > "$T/exec-wfhard.md"
 expect_red "Workflow tool listed as hard-required" check_b3 "$T/exec-wfhard.md"
-lines="$(wc -l < "$EXEC")"
-[[ $lines -le 125 ]] && ok "execute/SKILL.md $lines lines (cap 125)" || bad "execute/SKILL.md $lines lines"
 
 # ── b4 ──────────────────────────────────────────────────────────────────────
 echo "[ b4: execute-entry invocation ]"

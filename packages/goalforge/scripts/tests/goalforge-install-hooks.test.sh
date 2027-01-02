@@ -548,7 +548,7 @@ y_case() { # <label> <repo>... -- <args...>
   [ "$rc" -eq 1 ] || fine=0
   [[ "$err" == *"usage:"* ]] || fine=0
   for r in "${repos[@]}"; do
-    compgen -G "$r/.git/hooks/*" | grep -qv '\.sample$' && fine=0
+    grep -qv '\.sample$' < <(compgen -G "$r/.git/hooks/*") && fine=0
   done
   if [ "$fine" -eq 1 ]; then ok "y ($label): exit 1, usage line, nothing written"
   else no "y ($label): exit 1, usage line, nothing written (rc=$rc, err=${err//$'\n'/ | })"; fi

@@ -32,28 +32,28 @@ mk "$P/feat-b/wp-01-y" wp-01-y spec
 mkdir -p "$ROOT/empty"
 
 out="$(bash "$STATUS" --json "$P/feat-a" 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && echo "$out" | grep -q '"slug": "feat-a"' && ! echo "$out" | grep -q 'feat-b'; then
+if [[ $rc -eq 0 ]] && grep -q '"slug": "feat-a"' <<<"$out" && ! grep -q 'feat-b' <<<"$out"; then
     ok "feature-dir-arg prints that feature only"
 else
     bad "feature-dir-arg prints that feature only (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 
 out="$(bash "$STATUS" --json "$P" 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && echo "$out" | grep -q '"slug": "feat-a"' && echo "$out" | grep -q '"slug": "feat-b"'; then
+if [[ $rc -eq 0 ]] && grep -q '"slug": "feat-a"' <<<"$out" && grep -q '"slug": "feat-b"' <<<"$out"; then
     ok "plans-root-arg unchanged (all features)"
 else
     bad "plans-root-arg unchanged (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 
 out="$(bash "$STATUS" "$ROOT/empty" 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && echo "$out" | grep -q 'no feature directories found'; then
+if [[ $rc -eq 0 ]] && grep -q 'no feature directories found' <<<"$out"; then
     ok "empty-dir-arg still reports no feature directories"
 else
     bad "empty-dir-arg (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 
 out="$(bash "$STATUS" "$P/feat-a/wp-01-x" 2>&1)"; rc=$?
-if [[ $rc -ne 0 ]] && echo "$out" | grep -q 'pass the plans root or feature dir'; then
+if [[ $rc -ne 0 ]] && grep -q 'pass the plans root or feature dir' <<<"$out"; then
     ok "wp-dir-arg rejected with usage error"
 else
     bad "wp-dir-arg rejected (rc=$rc)"; echo "$out" | sed 's/^/        /'
@@ -67,13 +67,13 @@ echo readme > "$NR/README.md"
 before="$(cd "$NR" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
 out="$(cd "$NR" && env -u SDD_PLANS_DIR HOME="$ROOT/home" bash "$STATUS" 2>&1 >/dev/null)"; rc=$?
 after="$(cd "$NR" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha1sum)"
-if [[ $rc -ne 0 ]] && echo "$out" | grep -q 'SDD_PLANS_DIR' && [[ "$before" == "$after" ]]; then
+if [[ $rc -ne 0 ]] && grep -q 'SDD_PLANS_DIR' <<<"$out" && [[ "$before" == "$after" ]]; then
     ok "no-plans-root refused: non-zero, stderr names SDD_PLANS_DIR, no file changed"
 else
     bad "no-plans-root refused (rc=$rc)"; echo "$out" | sed 's/^/        /'
 fi
 out="$(cd "$NR" && SDD_PLANS_DIR="$P" HOME="$ROOT/home" bash "$STATUS" --json 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && echo "$out" | grep -q '"slug": "feat-a"'; then
+if [[ $rc -eq 0 ]] && grep -q '"slug": "feat-a"' <<<"$out"; then
     ok "no-plans-root allow: SDD_PLANS_DIR set reads the named root"
 else
     bad "no-plans-root allow (rc=$rc)"; echo "$out" | sed 's/^/        /'
@@ -85,7 +85,7 @@ mk "$P5/feat-g" feat-g active
 mk "$P5/feat-g/wp-01-i" wp-01-i implemented
 mk "$P5/feat-g/wp-02-a" wp-02-a abandoned
 out="$(bash "$STATUS" "$P5" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
-if echo "$out" | grep -q '◕ implemented' && echo "$out" | grep -q '⊘ abandoned' && ! echo "$out" | grep -q '? \(implemented\|abandoned\)'; then
+if grep -q '◕ implemented' <<<"$out" && grep -q '⊘ abandoned' <<<"$out" && ! grep -q '? \(implemented\|abandoned\)' <<<"$out"; then
     ok "d05-implemented-abandoned-glyphs"
 else
     bad "d05-implemented-abandoned-glyphs"; echo "$out" | sed 's/^/        /'

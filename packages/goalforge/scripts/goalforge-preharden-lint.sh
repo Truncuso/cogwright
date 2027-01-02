@@ -185,7 +185,7 @@ command_shaped() {
     case "$s" in
         true|false) CMDLINT_REASON="boolean literal '$s', not an executable command"; return 1 ;;
     esac
-    if printf '%s' "$s" | grep -q '—'; then
+    if grep -q '—' <<<"$s"; then
         CMDLINT_REASON="em-dash narrative clause, not a command"
         return 1
     fi
@@ -193,7 +193,7 @@ command_shaped() {
     case "$first" in
         bash|sh|zsh|python|python3|node|bun|npm|npx|yarn|make|pytest|go|cargo|deno|tsc|jest|vitest|uv|poetry|cmake|ctest|./*|../*|/*) ;;
         *)
-            if ! printf '%s' "$first" | grep -q '/'; then
+            if ! grep -q '/' <<<"$first"; then
                 CMDLINT_REASON="first token '$first' is not command-shaped (prose?)"
                 return 1
             fi
@@ -204,13 +204,13 @@ command_shaped() {
     for seg in "${_segs[@]:-}"; do
         seg="$(printf '%s' "$seg" | sed 's/^[[:space:]]*//')"
         [ -z "$seg" ] && continue
-        printf '%s' "$seg" | grep -qE '^(echo|printf)\b' || { echo_only=0; break; }
+        grep -qE '^(echo|printf)\b' <<<"$seg" || { echo_only=0; break; }
     done
     if [ "$echo_only" -eq 1 ]; then
         CMDLINT_REASON="echo/printf only — no executable check"
         return 1
     fi
-    if printf '%s' "$s" | grep -qE -- '--help' && [ "$(printf '%s' "$s" | wc -w)" -le 3 ]; then
+    if grep -qE -- '--help' <<<"$s" && [ "$(printf '%s' "$s" | wc -w)" -le 3 ]; then
         CMDLINT_REASON="bare --help probe"
         return 1
     fi
@@ -310,8 +310,8 @@ lint_wp_behaviors() {
     [ -n "$rows" ] || return 0
     while IFS="$(printf '\t')" read -r bid atext; do
         [ -n "${bid:-}" ] || continue
-        if printf '%s' "$atext" | grep -qE "$V6_LIVE_ROOTS" \
-           && ! printf '%s' "$atext" | grep -qiE "$V6_FIXTURE_TOKENS"; then
+        if grep -qE "$V6_LIVE_ROOTS" <<<"$atext" \
+           && ! grep -qiE "$V6_FIXTURE_TOKENS" <<<"$atext"; then
             warn V6 "$base: $bid: oracle resolves against a live corpus root with no shipped fixture root"
         fi
     done <<EOF
@@ -645,7 +645,7 @@ lint_wp() {
         vb="$(verify_block "$f")"
         [ -n "$vb" ] || continue
 
-        if printf '%s' "$vb" | grep -q '|| true'; then
+        if grep -q '|| true' <<<"$vb"; then
             warn V1 "$base: verify contains '|| true' — check can never fail"
         fi
 
@@ -654,20 +654,20 @@ lint_wp() {
         cmds="$(printf '%s\n' "$vb" | grep -vE '^\s*(#|$)')"
         if [ -n "$cmds" ]; then
             # V2: every referenced path token that exists points inside the WP's own docs
-            if printf '%s\n' "$cmds" | grep -qE '(grep|cat|test -f|\[ -f)' \
-               && ! printf '%s\n' "$cmds" | grep -vE '(overview\.md|task-[a-z0-9-]*\.md|findings\.md|todo\.md)' | grep -qE '(grep|cat|test -f|\[ -f|bash|python3|pytest|sh |git )'; then
+            if grep -qE '(grep|cat|test -f|\[ -f)' <<<"$cmds" \
+               && ! grep -qE '(grep|cat|test -f|\[ -f|bash|python3|pytest|sh |git )' < <(grep -vE '(overview\.md|task-[a-z0-9-]*\.md|findings\.md|todo\.md)' <<<"$cmds"); then
                 warn V2 "$base: verify only inspects the WP's own planning docs (self-referential)"
             fi
             # V3: only echo/printf lines
             echo_only=1
             while IFS= read -r line; do
-                printf '%s' "$line" | grep -qE '^\s*(echo|printf)\b' || { echo_only=0; break; }
+                grep -qE '^\s*(echo|printf)\b' <<<"$line" || { echo_only=0; break; }
             done <<EOF
 $cmds
 EOF
             [ "$echo_only" -eq 1 ] && warn V3 "$base: verify has no executable check (echo/printf only)"
             # V4: sole command is a --help probe
-            if [ "$(printf '%s\n' "$cmds" | grep -c .)" -eq 1 ] && printf '%s' "$cmds" | grep -q -- '--help'; then
+            if [ "$(printf '%s\n' "$cmds" | grep -c .)" -eq 1 ] && grep -q -- '--help' <<<"$cmds"; then
                 warn V4 "$base: verify is a bare --help probe"
             fi
         fi
@@ -713,7 +713,7 @@ self_test() {
     out="$(warn_count=0; lint_wp "$d/dirty")"; rc=$?
     [ "$rc" -eq 1 ] && ok "dirty WP -> exit 1" || no "dirty WP -> exit $rc (want 1)"
     for tag in P1 V1 V2 V3 V4; do
-        printf '%s' "$out" | grep -q "\[$tag\]" && ok "dirty WP trips $tag" || no "dirty WP misses $tag ($out)"
+        grep -q "\[$tag\]" <<<"$out" && ok "dirty WP trips $tag" || no "dirty WP misses $tag ($out)"
     done
 
     # clean fixture: real check, repo file, no anchors

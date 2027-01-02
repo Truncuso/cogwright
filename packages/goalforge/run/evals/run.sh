@@ -153,11 +153,11 @@ check_contract "a push is a boundary come-back" "looks like the next step:** sto
 
 # ROUTING: every feature status of the schema enum has a row in the table.
 SCHEMA="$SKILL_DIR/../references/schema.md"
-FEATURE_STATUSES="$(sed -n 's/^status: \(draft|spec|ready|active[a-z|]*\)$/\1/p' "$SCHEMA" | head -1 | tr '|' ' ')"
+FEATURE_STATUSES="$(sed -n '/^status: \(draft|spec|ready|active[a-z|]*\)$/{s//\1/p;q;}' "$SCHEMA" | tr '|' ' ')"
 missing_rows() { # <SKILL.md> -> the feature statuses without a row
   local st
   for st in $FEATURE_STATUSES; do
-    grep -E '^ *\|[^|]*\| feature \|' "$1" | cut -d'|' -f2 | grep -qF "\`$st\`" || printf '%s ' "$st"
+    grep -qF "\`$st\`" < <(grep -E '^ *\|[^|]*\| feature \|' "$1" | cut -d'|' -f2) || printf '%s ' "$st"
   done
 }
 NO_ACTIVE="$(mktemp)"
@@ -219,7 +219,7 @@ ROUTER_OUT="$(cd "$WRAPPER_HOME" && env -u CLAUDE_SKILLS_ROOT HOME="$WRAPPER_HOM
   bash "$SKILL_DIR/scripts/goalforge-router.sh" --dry-run goalforge-run-wrapper-probe 2>&1)" || ROUTER_RC=$?
 RESOLVED_STEPS="$(printf '%s\n' "$ROUTER_OUT" | grep -c ': RESOLVED ' || true)"
 if [ "$ROUTER_RC" -eq 0 ] && [ "$RESOLVED_STEPS" -eq 7 ] \
-   && ! printf '%s\n' "$ROUTER_OUT" | grep -q 'UNRESOLVED'; then
+   && ! grep -q 'UNRESOLVED' <<<"$ROUTER_OUT"; then
   echo "  PASS [WRAPPER]: router --dry-run resolves all 7 chain steps"
   PASS=$((PASS+1))
 else
@@ -251,7 +251,7 @@ H_OUT="$(CLAUDE_SKILLS_ROOT="$HERMETIC_ROOT" SDD_PLANS_DIR="$HERMETIC_PLANS" bas
   --dry-run hermetic-probe 2>&1)" || H_RC=$?
 H_RESOLVED="$(printf '%s\n' "$H_OUT" | grep -c ': RESOLVED ' || true)"
 if [ "$H_RC" -eq 0 ] && [ "$H_RESOLVED" -eq 7 ] \
-   && ! printf '%s\n' "$H_OUT" | grep -q 'UNRESOLVED'; then
+   && ! grep -q 'UNRESOLVED' <<<"$H_OUT"; then
   echo "  PASS [HERMETIC]: router resolves all 7 steps against the fixture skills tree"
   PASS=$((PASS+1))
 else
@@ -263,12 +263,12 @@ fi
 # Deliberately broken fixture tree: one step's SKILL.md removed. The resolver
 # must report it UNRESOLVED and exit non-zero — the failure path the installed
 # tree can never exercise.
-BROKEN_STEP="$(printf '%s\n' "$CHAIN_STEPS" | head -1)"
+BROKEN_STEP="$(head -1 <<<"$CHAIN_STEPS")"
 rm -f "$HERMETIC_ROOT/$BROKEN_STEP/SKILL.md"
 B_RC=0
 B_OUT="$(CLAUDE_SKILLS_ROOT="$HERMETIC_ROOT" SDD_PLANS_DIR="$HERMETIC_PLANS" bash "$SKILL_DIR/scripts/goalforge-router.sh" \
   --dry-run hermetic-probe 2>&1)" || B_RC=$?
-if [ "$B_RC" -ne 0 ] && printf '%s\n' "$B_OUT" | grep -q "^$BROKEN_STEP: UNRESOLVED$"; then
+if [ "$B_RC" -ne 0 ] && grep -q "^$BROKEN_STEP: UNRESOLVED$" <<<"$B_OUT"; then
   echo "  PASS [HERMETIC]: a missing step SKILL.md is UNRESOLVED and exits non-zero"
   PASS=$((PASS+1))
 else

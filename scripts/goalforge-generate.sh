@@ -18,8 +18,8 @@
 #   **/tests/**                                       -> EXCLUDED (they resolve fixtures through ../evals/, which is excluded
 #                                                       above, so a shipped copy is unrunnable-by-construction and reports
 #                                                       fixture-missing failures that read as real defects; they are dev-tree
-#                                                       suites, run by hand under packages/. CI does not execute them in
-#                                                       either tree -- it runs the hooks' --self-test entrypoints, the smoke
+#                                                       suites: CI runs them under packages/ through evals/run.sh. Of the
+#                                                       plugin tree it runs the hooks' --self-test entrypoints, the smoke
 #                                                       and doctor scripts, and `claude plugin validate --strict`.)
 #   **/__pycache__/**, *.pyc                          -> EXCLUDED (and ignored by --check at any depth, so a
 #                                                       gitignored interpreter-written pyc never reads as drift)
@@ -99,7 +99,7 @@ PLUGIN_DESC="Goal-and-verification-driven development chain for Claude Code — 
 # hard abort rather than a silently omitted field.
 [ -d "$SRC" ] || { echo "FATAL: source not found: $SRC" >&2; exit 1; }
 PLUGIN_VERSION="$(awk '/^---$/{f++;next} f==1 && /^  version:/{gsub(/[" ]/,"",$2);print $2;exit}' "$SRC/SKILL.md")"
-printf '%s' "$PLUGIN_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$PLUGIN_VERSION" \
     || { echo "FATAL: packages/goalforge/SKILL.md metadata.version is absent or not semver: '$PLUGIN_VERSION'" >&2; exit 1; }
 
 # Author attribution is DERIVED from the marketplace owner — one authority, never

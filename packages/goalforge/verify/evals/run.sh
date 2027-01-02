@@ -104,7 +104,7 @@ EMIT_TPL="--event '{\"type\":\"gate.result\",\"wp\":\"<wp-id>\",\"gate\":\"A|B|C
 PARK='Park the WP at `implemented` (come-back: `stuck`); name the disabled gate in `<wp>/findings.md` and do not transition'
 HUMAN='`--override` is the human'"'"'s decision'
 RERUN='Gates A, B and C all re-run after any return to `implemented`'
-pin_emit()   { grep -F -- "--event '" "$1" | grep -qF -- "$EMIT_TPL"; }
+pin_emit()   { grep -qF -- "$EMIT_TPL" < <(grep -F -- "--event '" "$1"); }
 pin_park()   { [[ "$(tr -s '[:space:]' ' ' <"$1")" == *"$PARK"* ]]; }
 pin_human()  { grep -qF -- "$HUMAN" "$1"; }
 pin_rerun()  { grep -qF -- "$RERUN" "$1"; }

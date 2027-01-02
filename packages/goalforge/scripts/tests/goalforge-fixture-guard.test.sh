@@ -47,7 +47,7 @@ block_case() {
     local emitter="$1" cwd="$2" arg="$3" resolved="$4" err rc
     err="$(cd "$cwd" && python3 "$emitter" --feature-dir "$arg" --event "$EVENT" 2>&1 >/dev/null)"; rc=$?
     if [ "$rc" -eq 2 ] \
-       && printf '%s\n' "$err" | grep -F 'goalforge-trace-emit: rejected:' | grep -qF "$resolved" \
+       && grep -qF "$resolved" < <(grep -F 'goalforge-trace-emit: rejected:' <<<"$err") \
        && [ ! -e "$resolved" ] && [ ! -e "$resolved/trace-events.jsonl" ] \
        && [ ! -e "$resolved/trace-events.lock" ]; then
         echo pass

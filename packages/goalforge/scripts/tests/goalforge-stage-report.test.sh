@@ -109,8 +109,8 @@ echo "=== b6 overflow rule ==="
 N="$(gfr "$REPORT" harden wp-07 --json "$FX/nine-issues.json" --repo "$R" | wc -l)"
 [ "$N" -le 40 ] && ok "nine-issue fixture renders in $N <= 40 lines" \
   || bad "nine-issue fixture renders $N lines (> 40)"
-gfr "$REPORT" harden wp-07 --json "$FX/nine-issues.json" --repo "$R" \
-  | grep -qE '^\- \+[0-9]+ more \(' \
+NINE="$(gfr "$REPORT" harden wp-07 --json "$FX/nine-issues.json" --repo "$R")"; NINE_RC=$?
+[ "$NINE_RC" -eq 0 ] && grep -qE '^\- \+[0-9]+ more \(' <<<"$NINE" \
   && ok "the overflow line fires and names the collapsed ids" \
   || bad "the overflow line fires and names the collapsed ids"
 
@@ -127,18 +127,19 @@ R7="$(mkrepo)"
 mkdir -p "$R7/.memory/user/reader-fixture"
 cp "$RFX/profile-seen.md" "$R7/.memory/user/reader-fixture/goalforge-communication-profile.md"
 OUT7="$(gfr "$REPORT" harden wp-07 --json "$FX/assumed-known-gate.json" --repo "$R7")"
-echo "$OUT7" | grep -q 'GATE-ASK-SENTINEL' && A=pass || A=fail
+grep -q 'GATE-ASK-SENTINEL' <<<"$OUT7" && A=pass || A=fail
 chk "the next_gate ask survives a populated assumed_known" "$A"
-echo "$OUT7" | grep -q 'harden/SKILL.md#The' && A=pass || A=fail
+grep -q 'harden/SKILL.md#The' <<<"$OUT7" && A=pass || A=fail
 chk "the next_gate ref survives a populated assumed_known" "$A"
-echo "$OUT7" | grep -qE '^\- (wp-02|ticket-48) — already seen' && A=pass || A=fail
+grep -qE '^\- (wp-02|ticket-48) — already seen' <<<"$OUT7" && A=pass || A=fail
 chk "seen ids moved into ## Assumed known" "$A"
 
 GAT="$(mkcopy)"
 sed -i 's|+ gate_block + known))|+ ([] if payload.get("assumed_known") else gate_block) + known))|' \
   "$GAT/scripts/goalforge-stage-report.sh"
-gfr "$GAT/scripts/goalforge-stage-report.sh" harden wp-07 \
-    --json "$FX/assumed-known-gate.json" --repo "$R7" | grep -q 'GATE-ASK-SENTINEL' \
+NOGATE="$(gfr "$GAT/scripts/goalforge-stage-report.sh" harden wp-07 \
+    --json "$FX/assumed-known-gate.json" --repo "$R7")"; NOGATE_RC=$?
+[ "$NOGATE_RC" -eq 0 ] && grep -q 'GATE-ASK-SENTINEL' <<<"$NOGATE" \
   && bad "known-bad: an emitter that drops next_gate must lose the ask" \
   || ok "known-bad: an emitter that drops next_gate loses the ask"
 

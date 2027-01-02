@@ -79,7 +79,7 @@ resolves() { grep -qxF "$1" "$universe_file"; }
 # A positive prompt must carry its argument in the prompt text: a plans/ path, a
 # wp-NN id, or a backticked feature/WP name. Nothing else is resolvable on a
 # Skill-only surface rooted at an empty cwd.
-literal_arg() { printf '%s' "$1" | grep -Eq 'plans/|wp-[0-9]+|`[^`]+`'; }
+literal_arg() { grep -Eq 'plans/|wp-[0-9]+|`[^`]+`' <<<"$1"; }
 
 # --- the converter's negative-phrase list (single source: the converter) -----
 sed -n '/^NEGATIVE_PHRASES = ($/,/^)$/p' "$HERE/convert-canonical.py" \

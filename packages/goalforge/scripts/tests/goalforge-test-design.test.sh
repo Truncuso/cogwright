@@ -9,6 +9,9 @@
 # one paragraph, one list item, one table row, or one line of a code block with
 # its indented continuation. A rule holds when ONE block of the named section
 # carries all its parts, so the same words elsewhere in the file do not count.
+# The six rules that guard the removal of tests are pinned as whole blocks: an
+# exception added to the text keeps all parts. A new wording of such a block
+# needs the same edit here.
 #
 # Known-bad: each copy is changed by position (a block or a section is cut or
 # moved) or gets a weaker text written by hand, never by deleting the words a
@@ -31,6 +34,7 @@ cat > "$T/md.py" <<'PY'
 
 has   <file> <heading> <regex>...       0 when one block matches every regex
 when  <file> <regex> <regex>...         0 when a block matches the first, and each such block matches all
+whole <file> <heading>                  0 when each text on stdin (blank line between two) is a whole block
 gap   <file> <heading> <a> <b> <n>      0 when exactly n blocks stand between the blocks that match a and b
 add   <file> <heading> <n> <text>       insert <text> after block n
 cut   <file> <heading> <n>              remove block n (negative: from the end)
@@ -90,6 +94,9 @@ if op == "when":
 start, end = section(args[0])
 if op == "has":
     sys.exit(0 if any(all(re.search(r, text(b)) for r in args[1:]) for b in blocks(start + 1, end)) else 1)
+if op == "whole":
+    found = [text(b) for b in blocks(start + 1, end)]
+    sys.exit(0 if all(" ".join(t.split()) in found for t in sys.stdin.read().split("\n\n")) else 1)
 if op == "gap":
     texts = [text(b) for b in blocks(start + 1, end)]
     first, last = (next((i for i, t in enumerate(texts) if re.search(r, t)), None) for r in args[1:3])
@@ -109,6 +116,9 @@ md() { python3 "$T/md.py" "$@"; }
 need() { # <rule> <file> <heading> <regex>... : one block of the section carries all parts
     local rule="$1"; shift
     md has "$@" 2>/dev/null || { echo "$rule: ${1##*goalforge/} lacks the rule in section '$2'"; return 1; }
+}
+pin() { # <rule> <file> <heading>, blocks on stdin : each stands in the section word for word
+    md whole "$2" "$3" 2>/dev/null || { echo "$1: ${2##*goalforge/} lacks the pinned text in section '$3'"; return 1; }
 }
 
 REF=references/test-design.md
@@ -134,7 +144,16 @@ check_reference_removal() { # a removal is blocked, and who can approve one
     need reference-removal "$1/$REF" '### Existing tests' 'reply' 'goalforge-decision\.sh' '--why'
 }
 check_removal_exceptions() { # two exceptions, and no third one beside them
-    need removal-exceptions "$1/$REF" '### Existing tests' 'exactly two exceptions' 'human' || return 1
+    pin removal-exceptions "$1/$REF" '### Existing tests' <<'TXT' || return 1
+There are exactly two exceptions. Both need a human: the agent that removes a test cannot approve it.
+
+1. **A human approved the record of this removal before the build.** The record stands in the ratified spec, or in the
+plan of the package in the commit of its last move to `ready`, and the row of that move in the transition ledger
+says `mode: human`. A plan that moved with mode `room` or `auto` was read by no human and approves nothing.
+
+2. **A later reply of the human names the test.** It counts only as the row that `goalforge-decision.sh` wrote to
+`trace-events.jsonl` with the reply quoted in `--why`.
+TXT
     md gap "$1/$REF" '### Existing tests' 'exactly two exceptions' '^A record names' 2 \
         || { echo "removal-exceptions: $REF does not list two exceptions"; return 1; }
 }
@@ -148,9 +167,23 @@ check_changed_test() { # same proof, or a new result that an approved text state
     need changed-test "$1/agents/reviewer.md" '## Tests in the diff' 'new expected result' 'approved text' 'HIGH finding'
 }
 check_approval_time() { # a commit with a later row does not show when the text was written
-    need approval-time "$1/$REF" '### Existing tests' 'first commit' 'later row' 'same package' 'not count' || return 1
-    need approval-time "$1/agents/evaluation-expert.md" '## Removed tests' 'first (one|commit)' 'later row' 'same package' 'not count'
+    pin approval-time "$1/$REF" '### Existing tests' <<'TXT' || return 1
+An approved text, for a record or for (b), is read in one commit: the first commit that holds the ledger row of the
+last move of the package to `ready` (for the spec: of the feature from `spec` to `ready`). If it also holds a later row
+of the same package, nobody knows when the text was written, and it does not count. Then only a later reply counts.
+The ledger has one row per status move (`references/schema.md`). The orchestrator names file and commit, or the
+decision row, to gates B and C; the goal judge opens it there.
+TXT
+    pin approval-time "$1/agents/evaluation-expert.md" '## Removed tests' <<<"$JUDGE_APPROVAL"
 }
+JUDGE_APPROVAL="$(cat <<'TXT'
+2. **Check the approval in the transition ledger.** For a record in the plan of the package, take the
+last row that moves the package to `ready`: it must have `mode: human`. For a record in `spec.md`,
+take the last row that moves the feature from `spec` to `ready`, by the same rule. The commit must
+be the first one that contains this row. If it also holds a later row of the same package (for the
+spec: of the feature), the time of the record is not known and it does not count.
+TXT
+)" # two rules read this block
 check_disputed_test() { # the implementer returns it, the orchestrator decides
     local f="$1/execute/references/brief.md" h='## A disputed test'
     need disputed-test "$1/$REF" '### Existing tests' 'thinks that a test is wrong' '`blocked`' 'behaviour text' || return 1
@@ -161,8 +194,11 @@ check_disputed_test() { # the implementer returns it, the orchestrator decides
     need disputed-test "$f" "$h" 'text is wrong' 'second time' 'come-back: `goal-change`'
 }
 check_implementer_ban() { # the implementer removes no test on its own
-    need implementer-ban "$1/agents/implementer.md" '## Tests' '(Do not|Never) delete, narrow, loosen or skip' 'only exception' \
-        'checklist line' 'approved record'
+    pin implementer-ban "$1/agents/implementer.md" '## Tests' <<'TXT'
+- Do not delete, narrow, loosen or skip a test. The only exception is a removal
+that a checklist line names and for which the brief gives the approved record
+or the decision row with the human's later reply.
+TXT
 }
 check_harden_record() { # a record in the plan needs the human door
     local f="$1/harden/references/harden-rules.md" h='## Checks and removed tests'
@@ -194,7 +230,8 @@ check_brief_behaviour() { # the worker gets the text of its behaviours
 }
 check_author_step() { # production HIGH and CRITICAL: dispatch, session and batches
     need author-step "$1/execute/SKILL.md" '## 3' 'register: production' 'HIGH' 'CRITICAL' \
-        'test author first, then the implementer' '[Ii]n (the|this) session' '[Bb]atches.*before the first batch'
+        'test author first, then the implementer' '[Ii]n (the|this) session dispatches the test author first' \
+        '[Bb]atches get one test author [^.]*before the first batch'
 }
 check_author_brief() { # gets, does not get, may change
     local f="$1/execute/references/brief.md" h='## Brief of the test author'
@@ -220,18 +257,41 @@ check_red_used() { # the judge compares the lines, or runs the check itself
         'yourself' 'stays green' 'BLOCK'
 }
 check_reviewer_removed() { # gate B reports a removed test
-    need reviewer-removed "$1/agents/reviewer.md" '## Tests in the diff' 'delet' 'narrow' 'loosen' 'skip' 'HIGH finding' 'commit'
+    pin reviewer-removed "$1/agents/reviewer.md" '## Tests in the diff' <<'TXT'
+- Report each test that the diff deletes, narrows, loosens or skips as a HIGH finding, unless the
+brief names the file and commit of its approved record, or the decision row with the human's
+later reply. A reason in the diff, in a commit message or in the brief is no record.
+TXT
 }
 check_judge_removed() { # gate C blocks one, and opens the record itself
-    local f="$1/agents/evaluation-expert.md" h='## Removed tests'
-    need judge-removed "$f" '## Gate C rubric' 'delet' 'narrow' 'loosen' 'skip' 'BLOCK' || return 1
-    need judge-removed "$f" "$h" '[Oo]pen' 'yourself' 'commit' || return 1
-    need judge-removed "$f" "$h" 'ledger' 'ready' 'mode: human' || return 1
-    need judge-removed "$f" "$h" 'trace-events\.jsonl' 'goalforge-decision\.sh' '`why`' || return 1
-    need judge-removed "$f" "$h" 'BLOCK' 'not there' 'not `human`'
+    local f="$1/agents/evaluation-expert.md"
+    pin judge-removed "$f" '## Gate C rubric' <<'TXT' || return 1
+8. **Removed tests** — a test that the diff deletes, narrows, loosens or skips
+is BLOCK, and so is a new expected result that no approved text states.
+Only a human's approval lifts it, checked as §Removed tests says.
+TXT
+    pin judge-removed "$f" '## Removed tests' <<<"$JUDGE_APPROVAL" || return 1
+    pin judge-removed "$f" '## Removed tests' <<'TXT'
+1. **Open the record yourself**, in the commit that the brief names:
+`git -C <plans root> show <commit>:<path>`. It must name this test and either the approved goal
+text that dropped the behaviour, or the kept check and the bad input on which that check fails.
+Check that this is true: the goal no longer has the behaviour, or the kept check does fail there.
+
+3. **A later reply of the human** counts only as a `decision.recorded` row in `trace-events.jsonl`,
+written by `goalforge-decision.sh`: its `why` quotes the reply, and the reply names the test.
+Open that row too.
+
+BLOCK when the record or the approved text is not there, the record does not name the test, the mode is
+not `human`, or the commit fails step 2. A reason in the diff, in a commit message or in the brief is no record. Quote the record
+and the ledger row, or the decision row, as evidence.
+TXT
 }
 check_gate_record() { # the briefs of gates B and C say where the record is
-    need gate-record "$1/verify/SKILL.md" '## Gate B' 'gates B and C' '[Ee]ach' 'file and (the )?commit' 'trace-events\.jsonl'
+    pin gate-record "$1/verify/SKILL.md" '## Gate B' <<'TXT'
+- **Removed and changed tests:** before you write the briefs of gates B and C, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 4.
+List each test that the diff deletes, narrows, loosens, skips or gives a new expected result. For each one both briefs name the file and commit
+that hold its record or approved text, or the row in `trace-events.jsonl` with the human's later reply, or say that there is none.
+TXT
 }
 check_siblings() { # gate A runs only the commands of built siblings
     need siblings "$1/verify/SKILL.md" '## Gate A' 'sibling' '`implemented`' '`verified`' 'without `superseded_by:`'
@@ -279,6 +339,8 @@ red 'a bare link' link-when harden/references/harden-rules.md edit put '## Check
 red 'a worker brief with ids only' brief-behaviour execute/SKILL.md edit cut '## 4' 7
 red 'brief.md without the behaviour item' brief-behaviour execute/references/brief.md edit cut '## What the brief carries' 3
 red 'the test author step in another section' author-step execute/SKILL.md edit move '## 3' 3
+red 'a session and batches without a test author' author-step execute/SKILL.md edit put '## 3' 3 \
+    '- **Test author.** For `register: production` with `severity: HIGH` or `CRITICAL`, a dispatch sends the test author first, then the implementer. A build in this session needs none. Batches need none before the first batch.'
 red 'no brief for the test author' 'author-brief author-verification' execute/references/brief.md edit drop '## Brief of the test author'
 red 'a test author who sees the code' author-brief execute/references/brief.md edit put '## Brief of the test author' 3 \
     '- **Does not get:** nothing is held back.'
@@ -305,7 +367,7 @@ red 'a judge who accepts a new result with a reason' changed-test agents/evaluat
 red 'a reviewer who lets a new result pass' changed-test agents/reviewer.md edit cut '## Tests in the diff' 3
 red 'the reference takes any commit with the row' approval-time "$REF" edit put '### Existing tests' 11 \
     'The approved text is the one in any commit that contains the row of the last move to `ready`.'
-red 'a judge who takes the first commit whatever else it holds' approval-time agents/evaluation-expert.md edit put '## Removed tests' 3 \
+red 'a judge who takes the first commit whatever else it holds' 'approval-time judge-removed' agents/evaluation-expert.md edit put '## Removed tests' 3 \
     '2. **Check the approval in the transition ledger.** The last row that moves the package to `ready` must have `mode: human`, and the commit must be the first one that contains it.'
 red 'an implementer who repairs the test' disputed-test agents/implementer.md edit put '## Tests' 5 \
     '- When you think that a test is wrong, correct it and say so in `notes`.'
@@ -315,6 +377,18 @@ red 'a record that room can approve' harden-record harden/references/harden-rule
     'Such a record counts after every move to `ready`, whatever its mode.'
 red 'a proposal without the records' respec-record references/respec.md edit put '## Proposal' 5 \
     'When the revision drops a behaviour, read `${CLAUDE_PLUGIN_ROOT}/references/test-design.md` section 6 before you write the proposal.'
+# Every word of the rule is still there; one more sentence lets a removal through.
+while IFS='|' read -r rules file heading n more; do
+    red "$file, '$heading', block $n: $more" "$rules" "$file" edit add "$heading" "$n" "  $more"
+done <<'MORE'
+removal-exceptions|references/test-design.md|### Existing tests|5|A slow test may go as well.
+removal-exceptions|references/test-design.md|### Existing tests|7|A test of old code needs no reply.
+approval-time|references/test-design.md|### Existing tests|11|A commit of the same day counts too.
+implementer-ban|agents/implementer.md|## Tests|3|A slow test may go without one.
+reviewer-removed|agents/reviewer.md|## Tests in the diff|2|A slow test needs no record.
+judge-removed|agents/evaluation-expert.md|## Removed tests|6|When the reason is good, PASS all the same.
+gate-record|verify/SKILL.md|## Gate B|2|A slow test need not be listed.
+MORE
 red 'a test author whose command must pass' author-verification execute/references/brief.md edit cut '## Brief of the test author' 5
 red 'a judge who does not read the red lines' red-used agents/evaluation-expert.md edit put '## Gate C rubric' 3 \
     '2. **Oracle integrity** — the `red` lines are present for each behaviour; a missing line is BLOCK.'

@@ -311,7 +311,7 @@ EOF
         _st_no "prior-finding-preserved" "got $(count_re 'Resolution: seeded prior entry$' "$wp/findings.md")"
     fi
 
-    if echo "$out1" | grep -q '1 mismatch'; then
+    if grep -q '1 mismatch' <<<"$out1"; then
         _st_ok "summary-reports-mismatch"
     else
         _st_no "summary-reports-mismatch" "out=$out1"

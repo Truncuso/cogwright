@@ -30,7 +30,7 @@ cp -r "$FIXTURE" "$WP"
 OUT="$(bash "$CHANGELOG" append "$WP" outcome "old outcome" "new outcome" --reason "known-good fixture append")"
 RC=$?
 N_ROWS="$(grep -Ec '^- v[0-9]+ ' "$WP/overview.md" || true)"
-if [[ "$RC" -eq 0 ]] && echo "$OUT" | grep -q '^append: v1 facet=outcome' \
+if [[ "$RC" -eq 0 ]] && grep -q '^append: v1 facet=outcome' <<<"$OUT" \
    && [[ "$N_ROWS" -eq 1 ]] \
    && grep -Eq '^- v1 [0-9]{4}-[0-9]{2}-[0-9]{2} facet=outcome old outcome→new outcome; reason: known-good fixture append$' "$WP/overview.md"; then
     ok "known-good: valid-facet append exits 0 and appends exactly one row"

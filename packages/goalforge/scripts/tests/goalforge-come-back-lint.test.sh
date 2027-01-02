@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # goalforge-come-back-lint.test.sh — the prose of the chain stops only at the
-# seven come-backs. Reads the shipped text; every check also runs on a
+# seven come-backs. Reads the shipped text. The functions that search for one
+# text prove themselves first, on small good and bad texts written by hand, and
+# refuse a text that they cannot search for. Every other check also runs on a
 # known-bad copy, which it must reject.
 #
 #   ids       the table "The seven" in references/come-backs.md lists exactly the
@@ -84,6 +86,62 @@ red() { # <label> <original> <copy> <fn> args... : the copy differs and fails
     elif "$@" >/dev/null 2>&1; then bad "known-bad: $label (check stayed green)"
     else ok "known-bad: $label"; fi
 }
+
+# ── search functions and their self-test ────────────────────────────────────
+check_cite() { grep -qF 'references/come-backs.md' "$1"; }
+joined() { tr -s '[:space:]' ' ' < "$1"; }
+name_of() { echo "${1#"$PKG"/}"; }
+check_stop_id() { grep -qF "come-back: \`$3\`" <<<"$(grep -F -- "$2" "$1")"; }
+# Matched on whitespace-joined text, so a clause may wrap.
+check_clause() { grep -qF -- "$2" <<<"$(joined "$1")"; }
+check_gone() { local text; text="$(joined "$1")" || return 1; ! grep -qiF -- "$2" <<<"$text"; }
+clause() { # <file> <label> <literal>
+    # grep reads a text of two lines as two texts, and finds an empty one everywhere
+    if [[ -z "$3" || "$3" == *$'\n'* ]]; then bad "clause refused: $2: the text is empty or has two lines"; return; fi
+    good "$(name_of "$1"): $2" check_clause "$1" "$3"
+}
+flip() { # <file> <label> <whole sentence or row> <old> <new> : pinned, so that <new> in place of <old> is found
+    if [[ -z "$4" || "${3//"$4"/"$5"}" == *"$3"* ]]; then bad "flip refused: $2: the sentence with the new text still holds the old one"; return; fi
+    clause "$1" "$2" "$3"
+}
+gone() { # <file> <retired literal>
+    # any other whitespace never matches the joined text
+    if [[ -z "$2" || "$2" != "$(joined <(printf '%s' "$2"))" ]]; then bad "gone refused: '$2' is empty or not in single spaces"; return; fi
+    good "$(name_of "$1"): '$2' is gone" check_gone "$1" "$2"
+}
+
+refused() { # <what is wrong> <fn> args... : fn reports only "<fn> refused: ..." and checks nothing
+    local label="$1" out; shift
+    out="$("$@" 2>&1)"
+    if [[ "$out" == "  FAIL: $1 refused: "* && "$out" != *"  PASS: "* ]]; then ok "self-test: $1 refuses $label"
+    else bad "self-test: $1 does not refuse $label"; fi
+}
+# Texts written by hand: in each bad one the words are nearly there.
+echo "[ self-test ]"
+printf 'The agent reads\nplan.md first. Never push.\n' > "$T/self-clause.md"
+printf 'The agent reads\nplan-md first. Never push.\n' > "$T/self-noclause.md"
+printf 'Never push. In a\nhurry, push.\n' > "$T/self-retired.md"
+printf 'The stops are in references/come-backs.md.\n' > "$T/self-cite.md"
+printf 'The stops are in references/comebacks.md.\n' > "$T/self-nocite.md"
+printf 'Budget exit 4: stop (come-back: `stuck`).\nA push: stop (come-back: `boundary`).\n' > "$T/self-id.md"
+printf 'Budget exit 4: stop (come-back: `boundary`).\nA push: stop (come-back: `stuck`).\n' > "$T/self-otherid.md"
+good "self-test: check_clause finds a clause that wraps" check_clause "$T/self-clause.md" 'reads plan.md first'
+red "self-test: check_clause on a text without the clause" "$T/self-clause.md" "$T/self-noclause.md" check_clause "$T/self-noclause.md" 'reads plan.md first'
+good "self-test: check_gone passes without the retired text" check_gone "$T/self-clause.md" 'in a hurry'
+red "self-test: check_gone on a retired text that wraps, with a capital" "$T/self-clause.md" "$T/self-retired.md" check_gone "$T/self-retired.md" 'in a hurry'
+good "self-test: check_cite finds the citation" check_cite "$T/self-cite.md"
+red "self-test: check_cite on another file name" "$T/self-cite.md" "$T/self-nocite.md" check_cite "$T/self-nocite.md"
+good "self-test: check_stop_id finds the id on the line" check_stop_id "$T/self-id.md" 'Budget exit 4' stuck
+red "self-test: check_stop_id with the id on another line" "$T/self-id.md" "$T/self-otherid.md" check_stop_id "$T/self-otherid.md" 'Budget exit 4' stuck
+refused "an empty text" clause "$T/self-clause.md" x ''
+refused "a text of two lines" clause "$T/self-clause.md" x $'Never\npush.'
+refused "an empty text" gone "$T/self-clause.md" ''
+refused "a text of two lines" gone "$T/self-clause.md" $'in a\nhurry'
+refused "a text with two spaces in a row" gone "$T/self-clause.md" 'in a  hurry'
+refused "an empty old text" flip "$T/self-clause.md" x 'Never push.' '' 'Always'
+refused "an old text from another sentence" flip "$T/self-clause.md" x 'Never push.' 'reads' 'skips'
+refused "an old text equal to the new one" flip "$T/self-clause.md" x 'Never push.' 'Never' 'Never'
+refused "a new text that keeps the whole sentence" flip "$T/self-clause.md" x 'Never push.' 'push.' 'push. In a hurry, push.'
 
 # ── ids ─────────────────────────────────────────────────────────────────────
 enum_ids() { # <trace-events.md> -> the come_back.raised kind enum, one per line
@@ -190,18 +248,12 @@ sed 's/^| upgrade that changes a lockfile.*/&\n| the agent is unsure | all stage
 red "a row the list does not know" "$CB" "$T/map-extra.md" check_mapping "$T/map-extra.md"
 
 # ── cites, phrase ───────────────────────────────────────────────────────────
-check_cite() { grep -qF 'references/come-backs.md' "$1"; }
-joined() { tr -s '[:space:]' ' ' < "$1"; }
 # Read the whole text before grep -q sees it: grep -q ends early, and under pipefail
 # the broken pipe of the writer would fail a match and pass a negated check.
 check_phrase() { local text; text="$(joined "$1")" || return 1; ! grep -qiF 'in doubt, park' <<<"$text"; }
-name_of() { echo "${1#"$PKG"/}"; }
 echo "[ cites and retired phrase ]"
 for f in "${CITE_FILES[@]}"; do
-    n="$(name_of "$f")"
-    good "$n cites references/come-backs.md" check_cite "$f"
-    sed 's#references/come-backs\.md##g' "$f" > "$T/nocite.md"
-    red "$n without the citation" "$f" "$T/nocite.md" check_cite "$T/nocite.md"
+    good "$(name_of "$f") cites references/come-backs.md" check_cite "$f"
 done
 for f in "${PHRASE_FILES[@]}"; do good "$(name_of "$f") has no 'in doubt, PARK'" check_phrase "$f"; done
 { cat "$POLICY"; printf 'Taste parks. In doubt,\nPARK.\n'; } > "$T/doubt.md"
@@ -271,12 +323,8 @@ sed 's/ (come-back: `boundary`)//' "$T/reentry.md" > "$T/reentry-bad.md"
 red "§Re-entry with an unmarked stop" "$T/reentry.md" "$T/reentry-bad.md" check_stops "$T/reentry-bad.md"
 
 # the id on the line that names the case
-check_stop_id() { grep -qF "come-back: \`$3\`" <<<"$(grep -F -- "$2" "$1")"; }
 while IFS='|' read -r file needle id; do
-    f="$PKG/$file"
-    good "$file: '$needle' comes back as $id" check_stop_id "$f" "$needle" "$id"
-    sed "s/come-back: \`$id\`/come-back: \`other\`/" "$f" > "$T/stopid.md"
-    red "$file: '$needle' with another id" "$f" "$T/stopid.md" check_stop_id "$T/stopid.md" "$needle" "$id"
+    good "$file: '$needle' comes back as $id" check_stop_id "$PKG/$file" "$needle" "$id"
 done <<'IDS'
 run/SKILL.md|blocking dependency|stuck
 run/SKILL.md|the script refuses|stuck
@@ -312,29 +360,6 @@ references/respec.md|**Every other case:**|stuck
 IDS
 
 # ── clauses ─────────────────────────────────────────────────────────────────
-# Matched on whitespace-joined text, so a clause may wrap. Known-bad: the same
-# text with that clause cut out.
-check_clause() { grep -qF -- "$2" <<<"$(joined "$1")"; }
-check_gone() { local text; text="$(joined "$1")" || return 1; ! grep -qiF -- "$2" <<<"$text"; }
-clause() { # <file> <label> <literal>
-    local n; n="$(name_of "$1")"
-    good "$n: $2" check_clause "$1" "$3"
-    joined "$1" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace(sys.argv[1], ""))' "$3" > "$T/clause.md"
-    if check_clause "$1" "$3"; then red "$n without: $2" "$1" "$T/clause.md" check_clause "$T/clause.md" "$3"; fi
-}
-flip() { # <file> <label> <whole sentence or row> <old> <new> : pinned, and red once <old> reads <new>
-    local n; n="$(name_of "$1")"
-    clause "$1" "$2" "$3"
-    joined "$1" | python3 -c 'import sys; s, a, b = sys.argv[1:]; sys.stdout.write(sys.stdin.read().replace(s, s.replace(a, b)))' "$3" "$4" "$5" > "$T/flip.md"
-    red "$n inverted: $2" "$1" "$T/flip.md" check_clause "$T/flip.md" "$3"
-}
-gone() { # <file> <retired literal>
-    local n; n="$(name_of "$1")"
-    good "$n: '$2' is gone" check_gone "$1" "$2"
-    { cat "$1"; printf '%s\n' "$2"; } > "$T/gone.md"
-    red "$n carrying '$2'" "$1" "$T/gone.md" check_gone "$T/gone.md" "$2"
-}
-
 echo "[ execute clauses ]"
 clause "$EXEC" "one gate A row per finished attempt, pass or fail" 'record the run as one gate A row, pass or fail'
 clause "$EXEC" "the row's reason starts with execute:" '"gate":"A","result":"pass|fail","reason":"execute: <text>"'
@@ -380,7 +405,10 @@ flip "$VERIFY" 'a failed done report leaves the feature active' \
     'Any other exit follows the exit 2 rule above, and the feature stays `active`.' \
     'stays `active`' 'is `completed`'
 gone "$VERIFY" 'attempts >= 2'
-clause "$VERIFY" "a blocking integration finding keeps the feature active" 'the feature stays `active`'
+ACTIVE='**Blocking finding:** the feature stays `active`.' # the last words stand in another place too
+clause "$VERIFY" "a blocking integration finding keeps the feature active" "$ACTIVE"
+sed 's/\(\*\*Blocking finding:\*\*\) the feature stays `active`\./\1/' "$VERIFY" > "$T/blocking.md"
+red "a blocking integration finding that does not name the status" "$VERIFY" "$T/blocking.md" check_clause "$T/blocking.md" "$ACTIVE"
 clause "$VERIFY" "exit codes of the gate budget" '# 0 run, 4 disabled, 2 error'
 clause "$VERIFY" "exit codes of the stuck rule" '# 0 fix round, 3 come back, 2 error'
 clause "$CB" "finding register columns" '| n | severity | confidence | where | finding | route | status | resolved_by |'
@@ -430,7 +458,7 @@ clause "$POLICY" "attended: call without asking" 'make the call without asking'
 clause "$POLICY" "unattended: never call, skip and go on" 'never call; record it as skipped and continue'
 clause "$POLICY" "unattended: a withheld second opinion is no stop" 'The second opinion is never a reason to come back here'
 
-# Whole sentences and rows: each one also runs with its rule turned around.
+# Whole sentences and rows: each call names the words that would turn the rule around.
 echo "[ inverted rules ]"
 flip "$CB" 'boundary row' \
     '| `boundary` | the next step is irreversible, publishes something (push, pull request, release), sends repository context out of the session without a standing approval, or spends more than the approved budget |' \

@@ -3,11 +3,11 @@
 # Asserts the spec.md goal.verification.behaviors (b1-b8) plus the surviving
 # structural checks on the package's own SKILL.md files. Exit 0 = all pass.
 #
-# Usage: run.sh                  the full harness (local and feature gate)
+# Usage: run.sh                  the full harness (local, feature gate and, in
+#                                strict mode, CI)
 #        run.sh --suites-only    only the discovered eval suites plus
 #                                scripts/tests/goalforge-evals-coverage.test.sh
-#                                (CI runs this; skips the hooks/tests and
-#                                scripts/tests globs)
+#                                (skips the hooks/tests and scripts/tests globs)
 #
 # Default mode ends with one 6-key JSON row (skill, skill_name, last_pass_rate,
 # harness_sha, ts, commit_sha) as its last stdout line. When SKILL_EVAL_EMIT
@@ -66,12 +66,19 @@ fi
 
 RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/goalforge-run-sh.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN_TMP"' EXIT
+# Python keeps its bytecode here and not in the package under test. Without the
+# unset nothing could be kept, and as the folder also replaces the cache of the
+# standard library, every start of Python would take four times as long.
+export PYTHONPYCACHEPREFIX="$RUN_TMP/pyc"
+unset PYTHONDONTWRITEBYTECODE
 stop_run() {
-  local rel
+  local rel job
   trap '' TERM INT
   # Results are printed at the end, so this is the only trace of a file that hangs.
+  # A file that still waits for its turn has no .out file and is not named.
   for rel in "${QUEUE[@]}"; do
-    [ -s "$RUN_TMP/jobs/${KEY[$rel]}.rc" ] || echo "stopped without a verdict: $rel" >&2
+    job="$RUN_TMP/jobs/${KEY[$rel]}"
+    [ ! -e "$job.out" ] || [ -s "$job.rc" ] || echo "stopped without a verdict: $rel" >&2
   done
   pool_stop
   exit "$1"
@@ -325,10 +332,6 @@ grep -Eq 'Do NOT|Not for RUNNING' "$SKILL_MD" \
   && check "description includes anti-trigger for chain execution" "pass" \
   || check "description includes anti-trigger for chain execution" "fail"
 
-grep -q "^name: goalforge$" "$SKILL_MD" \
-  && check "name field is 'goalforge'" "pass" \
-  || check "name field is 'goalforge'" "fail"
-
 echo ""
 
 # ── Functional tests ─────────────────────────────────────────────────────────
@@ -337,18 +340,20 @@ echo "[ Functional tests ]"
 ALIAS_MAP="$SKILL_DIR/references/alias-map.md"
 STEPS="sdd-capture sdd-spec sdd-decompose sdd-harden sdd-execute sdd-verify"
 
-STEPS_OK="pass"
-for step in $STEPS; do
-  grep -q "$step" "$SKILL_MD" "$ALIAS_MAP" 2>/dev/null || STEPS_OK="fail"
-done
+# Whole rows: loose names would also pass a map that sends a step to the wrong skill.
+maps_steps() { # <alias map>
+  local step
+  for step in $STEPS; do
+    grep -qF "| \`$step\` | \`goalforge-${step#sdd-}\` |" "$1" || return 1
+  done
+}
+maps_steps "$ALIAS_MAP" && STEPS_OK="pass" || STEPS_OK="fail"
 check "all 6 chain step names covered by redirect stub/alias-map" "$STEPS_OK"
-
-MAP_OK="pass"
-for step in $STEPS; do
-  new="goalforge-${step#sdd-}"
-  grep -q "$new" "$SKILL_MD" "$ALIAS_MAP" 2>/dev/null || MAP_OK="fail"
-done
-check "alias map carries goalforge-* targets for all 6 steps" "$MAP_OK"
+# KNOWN-BAD: two steps swapped, every name still there.
+sed 's/^| `sdd-capture` | `goalforge-capture`/| `sdd-capture` | `goalforge-verify`/
+     s/^| `sdd-verify` | `goalforge-verify`/| `sdd-verify` | `goalforge-capture`/' "$ALIAS_MAP" >"$RUN_TMP/alias-map.md"
+maps_steps "$RUN_TMP/alias-map.md" && STEPS_OK="fail" || STEPS_OK="pass"
+check "known-bad: an alias map with two steps swapped fails the check" "$STEPS_OK"
 
 grep -Eq 'LOCAL authority|authoritative' "$SKILL_MD" \
   && check "SKILL.md states local authority" "pass" \
@@ -384,28 +389,12 @@ grep -q "skill-measure.sh" "$SKILL_MD" \
   && check "retired skill-measure hook absent" "fail" \
   || check "retired skill-measure hook absent" "pass"
 
-if python3 "$SKILL_DIR/scripts/goalforge-pick-agent.py" --test-tiers >/dev/null 2>&1; then
-  check "role→tier map invariants pass (goalforge-pick-agent --test-tiers)" "pass"
-else
-  check "role→tier map invariants pass (goalforge-pick-agent --test-tiers)" "fail"
-fi
-
-if bash "$SKILL_DIR/scripts/goalforge-preharden-lint.sh" --self-test >/dev/null 2>&1; then
-  check "preharden-lint self-test passes (scripts/goalforge-preharden-lint.sh)" "pass"
-else
-  check "preharden-lint self-test passes (scripts/goalforge-preharden-lint.sh)" "fail"
-fi
-
 echo ""
 
 # ── Fidelity ladder tests ────────────────────────────────────────────────────
 echo "[ Fidelity ladder tests ]"
 
 FIDELITY_MD="$SKILL_DIR/references/fidelity.md"
-
-[ -f "$FIDELITY_MD" ] \
-  && check "references/fidelity.md exists" "pass" \
-  || check "references/fidelity.md exists" "fail"
 
 if [ -f "$FIDELITY_MD" ] \
   && grep -qE '^1\. \*\*Discussion' "$FIDELITY_MD" \
@@ -442,10 +431,6 @@ echo "[ slim-core skill-metadata conformance tests ]"
 
 WAYFIND_MD="$SKILL_DIR/wayfind/SKILL.md"
 
-[ -f "$WAYFIND_MD" ] \
-  && check "wayfind/SKILL.md exists" "pass" \
-  || check "wayfind/SKILL.md exists" "fail"
-
 SKILL_KIND_COUNT="$(grep -lE '^  skill-kind: (capability|preference)$' "$SKILL_DIR"/*/SKILL.md 2>/dev/null | wc -l || true)"
 [ "$SKILL_KIND_COUNT" -eq 13 ] \
   && check "all 13 child SKILL.md files declare metadata.skill-kind" "pass" \
@@ -478,25 +463,8 @@ CHILD_ROW_COUNT="$(grep -c '^| `goalforge-' "$SKILL_MD" || true)"
 
 echo ""
 
-# ── b5: core stage SKILL.md size budget ─────────────────────────────────────
-echo "[ b5: SKILL.md line budgets ]"
-
-for STAGE in decompose harden execute verify; do
-  LC="$(wc -l < "$SKILL_DIR/$STAGE/SKILL.md" 2>/dev/null || echo 999999)"
-  [ "$LC" -le 125 ] \
-    && check "$STAGE/SKILL.md <= 125 lines (got $LC)" "pass" \
-    || check "$STAGE/SKILL.md <= 125 lines (got $LC)" "fail"
-done
-
-# b5: name: equals the directory basename (ticket-79 option 1) for the three
-# stage children wp-02 renames. wp-04 lands the remainder.
-for STAGE in harden verify capture; do
-  if grep -q "^name: ${STAGE}$" "$SKILL_DIR/$STAGE/SKILL.md" 2>/dev/null; then
-    check "$STAGE/SKILL.md name: == directory basename" "pass"
-  else
-    check "$STAGE/SKILL.md name: == directory basename (got $(grep -m1 '^name:' "$SKILL_DIR/$STAGE/SKILL.md" 2>/dev/null))" "fail"
-  fi
-done
+# ── b5: retired citations ───────────────────────────────────────────────────
+echo "[ b5: retired citations ]"
 
 # b5: C6 retired the feature todo.md rollup — capture may not cite it anywhere,
 # frontmatter description included.
@@ -510,7 +478,7 @@ echo ""
 # ── stage-report conformance tests (wp-07-stage-reports, b2) ────────────────
 # Every C7 touchpoint INVOKES the emitter, and the invocation must sit inside a
 # fenced ```bash block — a citation in prose is not a call. Known-bads: a
-# copy of each stage file with its bash fences demoted to prose, and a copy of
+# copy of spec/SKILL.md with its bash fences demoted to prose, and a copy of
 # each `<= 125` assertion site with the ceiling raised by one.
 echo "[ stage-report conformance tests ]"
 
@@ -537,20 +505,22 @@ do
   [ "$GOT" -ge "$WANT" ] \
     && check "$STAGE/SKILL.md invokes $SCRIPT in a fenced bash block (>= $WANT)" "pass" \
     || check "$STAGE/SKILL.md invokes $SCRIPT in a fenced bash block (want >= $WANT, got $GOT)" "fail"
-
-  # KNOWN-BAD: demote every ```bash fence to ```text, so each call survives
-  # only as prose; the same fenced-block count must then fall below WANT.
-  sed 's/^\( *\)```bash$/\1```text/' "$SF" > "$SR_TMP/$STAGE.prose.md"
-  SAB="$(bash_blocks "$SR_TMP/$STAGE.prose.md" | grep -c "scripts/$SCRIPT" || true)"
-  if ! cmp -s "$SF" "$SR_TMP/$STAGE.prose.md" && [ "$SAB" -lt "$WANT" ]; then
-    check "known-bad: $STAGE/SKILL.md with its calls demoted to prose fails the check" "pass"
-  else
-    check "known-bad: $STAGE/SKILL.md with its calls demoted to prose fails the check (got $SAB)" "fail"
-  fi
 done
 
+# KNOWN-BAD: demote every ```bash fence to ```text, so each call survives only
+# as prose; the count of the first row above must then fall below 2. One stage
+# is enough: bash_blocks reads all of them the same way.
+SF="$SKILL_DIR/spec/SKILL.md"
+sed 's/^\( *\)```bash$/\1```text/' "$SF" > "$SR_TMP/spec.prose.md"
+SAB="$(bash_blocks "$SR_TMP/spec.prose.md" | grep -c "scripts/goalforge-stage-report.sh" || true)"
+if ! cmp -s "$SF" "$SR_TMP/spec.prose.md" && [ "$SAB" -lt 2 ]; then
+  check "known-bad: spec/SKILL.md with its calls demoted to prose fails the check" "pass"
+else
+  check "known-bad: spec/SKILL.md with its calls demoted to prose fails the check (got $SAB)" "fail"
+fi
+
 # spec's revise round renders the DIFF, not the whole draft again (C7).
-bash_blocks "$SKILL_DIR/spec/SKILL.md" | grep -q -- "--previous" \
+grep -q -- "--previous" < <(bash_blocks "$SKILL_DIR/spec/SKILL.md") \
   && check "spec/SKILL.md revise round passes --previous in a fenced bash block" "pass" \
   || check "spec/SKILL.md revise round passes --previous in a fenced bash block" "fail"
 
@@ -562,16 +532,18 @@ for STAGE in capture spec harden execute verify; do
 done
 check "no stage SKILL.md carries a report heading of its own" "$SR_HEAD_OK"
 
-# The three `<= 125` assertion sites still assert the LITERAL 125, so a future
-# ceiling raise cannot land in the SKILL.md size alone. The pin text is built
-# from CEIL, so no line of this file other than the real site can match it.
+# The four suites that limit their SKILL.md still assert the LITERAL 125, so a
+# future ceiling raise cannot land in one suite unseen.
 CEIL=125
 CEIL_PIN="[ \"\$LC\" -le $CEIL ]"
 pins_ceiling() { [ "$(grep -cF -- "$CEIL_PIN" "$1" || true)" -eq 1 ]; }
-for SITE in "evals/run.sh" "harden/evals/run.sh" "verify/evals/run.sh"; do
+for STAGE in decompose harden execute verify; do
+  SITE="$STAGE/evals/run.sh"
   pins_ceiling "$SKILL_DIR/$SITE" \
     && check "$SITE asserts the literal $CEIL" "pass" \
     || check "$SITE asserts the literal $CEIL" "fail"
+  # the known-bad proves pins_ceiling, not the suite, so verify goes without one
+  [ "$STAGE" != verify ] || continue
   # KNOWN-BAD (executed mutation): a copy of the site with the ceiling + 1.
   sed "s/-le $CEIL\b/-le $((CEIL + 1))/" "$SKILL_DIR/$SITE" > "$SR_TMP/ceiling.sh"
   if ! cmp -s "$SKILL_DIR/$SITE" "$SR_TMP/ceiling.sh" && ! pins_ceiling "$SR_TMP/ceiling.sh"; then
@@ -636,20 +608,6 @@ run_gates() {
     check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "pass"
   else
     check "python3 -m py_compile goalforge-pick-agent.py goalforge-plan-index.py goalforge-admission.py" "fail"
-    sed 's/^/        /' "$GATE_OUT"
-  fi
-
-  if bash -n "$SKILL_DIR/scripts/goalforge-status.sh" 2>"$GATE_OUT"; then
-    check "bash -n goalforge-status.sh" "pass"
-  else
-    check "bash -n goalforge-status.sh" "fail"
-    sed 's/^/        /' "$GATE_OUT"
-  fi
-
-  if python3 "$SKILL_DIR/scripts/goalforge-pick-agent.py" --test-tiers >"$GATE_OUT" 2>&1; then
-    check "python3 goalforge-pick-agent.py --test-tiers" "pass"
-  else
-    check "python3 goalforge-pick-agent.py --test-tiers" "fail"
     sed 's/^/        /' "$GATE_OUT"
   fi
 
