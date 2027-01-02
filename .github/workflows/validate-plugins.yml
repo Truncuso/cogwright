@@ -129,8 +129,18 @@ jobs:
       - name: goalforge doctor self-test
         run: bash plugins/goalforge/scripts/goalforge-doctor.sh --self-test
 
-      # D4: the hermetic eval suites plus the coverage test; the full
-      # evals/run.sh stays the local gate. evals/selection.test.sh needs the
-      # jq that ubuntu-latest ships.
-      - name: goalforge eval suites
-        run: bash packages/goalforge/evals/run.sh --suites-only
+      # Pinned: a new release can report new findings and turn a commit red that
+      # changed nothing. The first start of pyright downloads its program, so it
+      # happens here and not inside the timed step below.
+      - name: Install pinned ruff and pyright
+        run: |
+          pip install ruff==0.17.6 pyright==1.1.414
+          ruff --version
+          pyright --version
+
+      # The full suite. Strict: a missing tool or a skipped check that run.sh does
+      # not list is a failure. goalforge-evals-coverage.test.sh checks this step.
+      # jq and Node come with ubuntu-latest.
+      - name: goalforge full test suite
+        run: GOALFORGE_EVAL_STRICT=1 bash packages/goalforge/evals/run.sh
+        timeout-minutes: 8

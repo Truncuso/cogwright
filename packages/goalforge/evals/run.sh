@@ -3,11 +3,11 @@
 # Asserts the spec.md goal.verification.behaviors (b1-b8) plus the surviving
 # structural checks on the package's own SKILL.md files. Exit 0 = all pass.
 #
-# Usage: run.sh                  the full harness (local and feature gate)
+# Usage: run.sh                  the full harness (local, feature gate and, in
+#                                strict mode, CI)
 #        run.sh --suites-only    only the discovered eval suites plus
 #                                scripts/tests/goalforge-evals-coverage.test.sh
-#                                (CI runs this; skips the hooks/tests and
-#                                scripts/tests globs)
+#                                (skips the hooks/tests and scripts/tests globs)
 #
 # Default mode ends with one 6-key JSON row (skill, skill_name, last_pass_rate,
 # harness_sha, ts, commit_sha) as its last stdout line. When SKILL_EVAL_EMIT
@@ -66,12 +66,19 @@ fi
 
 RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/goalforge-run-sh.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN_TMP"' EXIT
+# Python keeps its bytecode here and not in the package under test. Without the
+# unset nothing could be kept, and as the folder also replaces the cache of the
+# standard library, every start of Python would take four times as long.
+export PYTHONPYCACHEPREFIX="$RUN_TMP/pyc"
+unset PYTHONDONTWRITEBYTECODE
 stop_run() {
-  local rel
+  local rel job
   trap '' TERM INT
   # Results are printed at the end, so this is the only trace of a file that hangs.
+  # A file that still waits for its turn has no .out file and is not named.
   for rel in "${QUEUE[@]}"; do
-    [ -s "$RUN_TMP/jobs/${KEY[$rel]}.rc" ] || echo "stopped without a verdict: $rel" >&2
+    job="$RUN_TMP/jobs/${KEY[$rel]}"
+    [ ! -e "$job.out" ] || [ -s "$job.rc" ] || echo "stopped without a verdict: $rel" >&2
   done
   pool_stop
   exit "$1"

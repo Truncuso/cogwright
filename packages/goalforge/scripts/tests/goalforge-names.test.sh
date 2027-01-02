@@ -10,17 +10,20 @@
 #           directory; no `name:` key at all). The conformant stub must rate 0
 #           and BOTH offenders non-zero. This is the half that proves the
 #           validator is actually discriminating rather than rubber-stamping.
+#           A replacement that rejects everything must reject the good stub too.
 #   PART B  the RATCHET: every shipped packages/goalforge/*/SKILL.md rates 0,
 #           and `scripts/goalforge-generate.sh --check` exits 0.
 #
-# The validator is a HOST file (~/.claude/scripts/validate-skill.py). Its
-# absence is a REQUIREMENT failure, not a skip: exit 2, the same posture the
+# The validator is scripts/validate-skill.py of this repository, so the result
+# does not depend on the home directory; GOALFORGE_VALIDATE_SKILL replaces it.
+# Its absence is a REQUIREMENT failure, not a skip: exit 2, the same posture the
 # package takes for node/bun. A gate that silently skips is not a gate.
 set -uo pipefail
 
 PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO="$(cd "$PKG/../.." && pwd)"
-VALIDATOR="${GOALFORGE_VALIDATE_SKILL:-$HOME/.claude/scripts/validate-skill.py}"
+# The one place that chooses the validator; read at each call, so a case can replace it.
+validator() { printf '%s' "${GOALFORGE_VALIDATE_SKILL:-$REPO/scripts/validate-skill.py}"; }
 GENERATE="$REPO/scripts/goalforge-generate.sh"
 PASS=0; FAIL=0
 ok()  { echo "  PASS: $1"; PASS=$((PASS+1)); }
@@ -30,8 +33,8 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "  REQUIREMENT UNMET: python3 not on PATH" >&2
     exit 2
 fi
-if [ ! -f "$VALIDATOR" ]; then
-    echo "  REQUIREMENT UNMET: validate-skill.py not found at $VALIDATOR" >&2
+if [ ! -f "$(validator)" ]; then
+    echo "  REQUIREMENT UNMET: validate-skill.py not found at $(validator)" >&2
     echo "  (set GOALFORGE_VALIDATE_SKILL to point at it; this is a requirement, not a skip)" >&2
     exit 2
 fi
@@ -39,7 +42,7 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-rate() { python3 "$VALIDATOR" "$1" >/dev/null 2>&1; printf '%s' "$?"; }
+rate() { python3 "$(validator)" "$1" >/dev/null 2>&1; printf '%s' "$?"; }
 
 # ── PART A: the stub tree — the half that can fail on an unmodified tree ──
 echo "[ PART A: validator discriminates on a stub skill tree ]"
@@ -61,6 +64,10 @@ missing="$(mk_stub nameless "$(printf 'description: A stub with no name key at a
     || bad "name != directory rated 0 — the validator is not checking the rule"
 [ "$(rate "$missing")" != 0 ] && ok "missing name: key rates non-zero" \
     || bad "missing name: key rated 0 — the validator is not checking the rule"
+echo 'raise SystemExit(1)' > "$WORK/reject-all.py"
+replaced="$(GOALFORGE_VALIDATE_SKILL="$WORK/reject-all.py" rate "$good")"
+[ "$replaced" = 1 ] && ok "GOALFORGE_VALIDATE_SKILL replaces the validator: one that rejects all rejects the conformant stub" \
+    || bad "conformant stub rated $replaced with a validator that rejects all — GOALFORGE_VALIDATE_SKILL is ignored"
 
 echo ""
 
@@ -73,13 +80,13 @@ for d in "$PKG"/*/; do
     if [ "$(rate "${d%/}")" = 0 ]; then
         ok "$base/SKILL.md validates (name == directory)"
     else
-        bad "$base/SKILL.md fails validate-skill.py: $(python3 "$VALIDATOR" "${d%/}" 2>&1 | head -n 3)"
+        bad "$base/SKILL.md fails validate-skill.py: $(python3 "$(validator)" "${d%/}" 2>&1 | head -n 3)"
     fi
 done
 if [ "$(rate "$PKG")" = 0 ]; then
     ok "front-door SKILL.md validates"
 else
-    bad "front-door SKILL.md fails: $(python3 "$VALIDATOR" "$PKG" 2>&1 | head -n 3)"
+    bad "front-door SKILL.md fails: $(python3 "$(validator)" "$PKG" 2>&1 | head -n 3)"
 fi
 
 # T6: the plugin regenerates clean, so the commit needs no skill-validation

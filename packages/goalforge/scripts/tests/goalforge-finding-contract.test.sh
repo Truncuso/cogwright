@@ -20,7 +20,8 @@ bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 # check <name> <expect: valid|invalid> <python expr on dicts det, model>
 check() {
   local out
-  out="$(python3 -I - "$SCHEMA" "$DOC" "$EMIT" "$3" <<'PY'
+  # -I ignores the PYTHON variables, so -B keeps bytecode out of scripts/
+  out="$(python3 -I -B - "$SCHEMA" "$DOC" "$EMIT" "$3" <<'PY'
 import copy, importlib.util, json, re, sys
 from importlib.machinery import SourceFileLoader
 schema_p, doc_p, emit_p, expr = sys.argv[1:5]

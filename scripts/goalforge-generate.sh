@@ -18,8 +18,8 @@
 #   **/tests/**                                       -> EXCLUDED (they resolve fixtures through ../evals/, which is excluded
 #                                                       above, so a shipped copy is unrunnable-by-construction and reports
 #                                                       fixture-missing failures that read as real defects; they are dev-tree
-#                                                       suites, run by hand under packages/. CI does not execute them in
-#                                                       either tree -- it runs the hooks' --self-test entrypoints, the smoke
+#                                                       suites: CI runs them under packages/ through evals/run.sh. Of the
+#                                                       plugin tree it runs the hooks' --self-test entrypoints, the smoke
 #                                                       and doctor scripts, and `claude plugin validate --strict`.)
 #   **/__pycache__/**, *.pyc                          -> EXCLUDED (and ignored by --check at any depth, so a
 #                                                       gitignored interpreter-written pyc never reads as drift)

@@ -3,8 +3,10 @@
 # the pool helper evals/lib/pool.sh that it uses.
 #
 # b4   same results with 1 and 8 jobs, no lost verdict; TERM and INT stop the jobs
+#      and name only the files that were running
 # b5   time line, slowest files, WARN for a file over the limit
-# b9   strict mode: absent tools, unlisted gap and SKIP lines, stale list
+# b9   strict mode: absent tools, unlisted gap and SKIP lines, stale list;
+#      no Python bytecode in the package
 # b13  log folder; a test file sees neither the strict switch nor the folder
 # b14  the names test runs no child suite; no test starts the real evals/run.sh
 #      or a whole child suite of the real package
@@ -201,6 +203,20 @@ for sig in TERM:143 INT:130; do
   grep -qx 'stopped without a verdict: alpha/evals/run.sh' "$S.out.err"
   verdict $? "b4: after ${sig%:*} the file that was running is named" "$S.out"
 done
+# With 1 job the files run one by one, the biggest first: beta has ended, alpha
+# sleeps, and all others still wait. Only alpha explains why the run hangs.
+S="$W/one-job"
+stub "$S" beta/evals/run.sh "# $(printf '%04000d' 0)"
+STUB_RAN="$S.ran" GOALFORGE_EVAL_JOBS=1 start_full "$S" 60
+until_ok 400 test -e "$S.pids" && kill -s TERM "$RUN_PID"
+until_ok 400 gone "$RUN_PID" || kill -KILL "$RUN_PID"
+wait "$RUN_PID" 2>/dev/null
+echo $? >"$S.out.rc"
+diff <(printf '%s\n' beta/evals/run.sh alpha/evals/run.sh) "$S.ran" >/dev/null
+verdict $? "b4: control: with 1 job beta ended, alpha was running and no other file had started" "$S.out"
+grep '^stopped without a verdict: ' "$S.out.err" >"$S.named"
+diff <(echo 'stopped without a verdict: alpha/evals/run.sh') "$S.named" >/dev/null
+verdict $? "b4: after TERM with 1 job only the running file is named, not the ended one and not the waiting ones" "$S.named"
 S="$W/nosignal"
 start_full "$S" 0
 wait "$RUN_PID"
@@ -259,6 +275,35 @@ strict_case unlisted "$U" "$TOOLS" \
   "strict: evals/sib/run.sh: gap: b7 baseline comparison skipped (listed for another file)" "strict: evals/pass-rate-row.test.sh: gap: b8 skipped"
 grep -qxF '        SKIP: x needs another user' "$W/b9.unlisted.off"
 verdict $? "b9: the SKIP line of a passing file is shown like a gap line" "$W/b9.unlisted.off"
+
+# ── b9: no Python bytecode in the package ───────────────────────────────────
+# A cache folder in the package is a change that the next check of the package
+# sees. The stub imports a module that lies beside it and writes down what it saw.
+K="$W/bytecode"
+make_fixture "$K"
+stub "$K" alpha/evals/run.sh 'cd "$(dirname "$0")" && python3 -c "import helper" || exit 1' \
+  'printf "%s\n" "${PYTHONDONTWRITEBYTECODE-unset}" "${PYTHONPYCACHEPREFIX-unset}" >"$SEEN"'
+echo 'VALUE = 1' >"$K/alpha/evals/helper.py"
+cp -r "$K" "$W/bytecode-set"
+cp -r "$K" "$W/bytecode-direct"
+no_bytecode() { find "$1" -name __pycache__ -o -name '*.pyc' >"$1.found" && cmp -s /dev/null "$1.found"; }
+# The suite that starts this file sets these variables too; then a run.sh that
+# does nothing about bytecode would pass.
+(
+  unset PYTHONDONTWRITEBYTECODE PYTHONPYCACHEPREFIX
+  SEEN="$W/b9.direct.seen" capture "$W/b9.direct" bash "$W/bytecode-direct/alpha/evals/run.sh"
+  run "$W/b9.bytecode" "$K" SEEN="$W/b9.bytecode.seen"
+  run "$W/b9.bytecode-set" "$W/bytecode-set" SEEN="$W/b9.bytecode-set.seen" PYTHONDONTWRITEBYTECODE=1
+)
+[ "$(rc "$W/b9.direct")" = 0 ] && ! no_bytecode "$W/bytecode-direct"
+verdict $? "b9: control: the stub on its own, without run.sh, leaves bytecode" "$W/b9.direct"
+is_green "$W/b9.bytecode" && [ -s "$W/b9.bytecode.seen" ] && no_bytecode "$K"
+verdict $? "b9: run.sh leaves no bytecode in the package" "$K.found"
+# Both variables together make every start of Python about four times slower.
+{ read -r dont_write && read -r prefix; } <"$W/b9.bytecode-set.seen"
+is_green "$W/b9.bytecode-set" && no_bytecode "$W/bytecode-set" && [ "$dont_write" = unset ] \
+  && [[ "$prefix" == /* && "$prefix/" != "$W/bytecode-set/"* ]]
+verdict $? "b9: the same when the caller sets PYTHONDONTWRITEBYTECODE=1: a test file sees it unset, and a cache folder outside the package" "$W/b9.bytecode-set.seen"
 
 # ── b13: log folder ─────────────────────────────────────────────────────────
 L="$W/b13"
